@@ -1,6 +1,6 @@
-//! Human-readable per-frame summaries built on iriun-proto typed codecs.
+//! Human-readable per-frame summaries built on phone-as-webcam-proto typed codecs.
 
-use iriun_proto::{
+use phone_as_webcam_proto::{
     AudioFrame, Button, CameraList, Challenge, Codec, DeviceBlock, Diagnostic, ExpBiasInfo,
     ExpTimeInfo, FocusDistance, FocusPoint, FormatList, FormatSelect, Frame, HostConstants,
     IsoInfo, ProtoError, StatusIndicator, TimingAck, VideoFrame, WbInfo, BUTTON_AE_AWB_LOCK,
@@ -49,7 +49,7 @@ pub const fn msg_type_label(msg_type: u8) -> &'static str {
     }
 }
 
-/// Summarize one frame payload using the typed iriun-proto codecs.
+/// Summarize one frame payload using the typed phone-as-webcam-proto codecs.
 ///
 /// # Errors
 ///
@@ -345,7 +345,7 @@ pub fn format_tx_line(timestamp_ms: u64, frame: &Frame, codec: Codec) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iriun_proto::{
+    use phone_as_webcam_proto::{
         AudioFrame, Button, CameraList, Challenge, DeviceBlock, ExpBiasInfo, ExpTimeInfo,
         FocusDistance, FormatEntry, FormatList, Frame, IsoInfo, WbInfo, MSG_FORMAT_LIST,
     };

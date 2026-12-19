@@ -1,7 +1,7 @@
 //! Video access-unit inspection: Annex B vs length-prefixed NAL framing and
 //! NAL type classification for H.264 / HEVC.
 
-use iriun_proto::Codec;
+use phone_as_webcam_proto::Codec;
 
 use crate::hex::hex_prefix;
 

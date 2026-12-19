@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use iriun_proto::TimingAck;
+use phone_as_webcam_proto::TimingAck;
 
 /// Tracks ack statistics for a session that sends `0x09` on receive.
 #[derive(Debug, Clone, Default)]

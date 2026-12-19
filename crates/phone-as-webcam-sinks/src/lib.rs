@@ -1,0 +1,31 @@
+//! OS-facing media output sinks for the phone-as-webcam clean-room host.
+//!
+//! - [`audio`]: bounded PCM playback via `cpal` (WASAPI on Windows) with
+//!   resampling and clock-drift control supplied by [`phone_as_webcam_media`].
+//! - [`shm`]: triple-buffered canonical NV12 frame publisher over named
+//!   shared memory, plus a reader for sinks/tests.
+//!
+//! This crate confines its `unsafe` code to the shared-memory mapping/atomic
+//! access in [`shm`]; `phone-as-webcam-winmedia` separately confines its
+//! Media Foundation COM/D3D11 `unsafe` code to its `mf` module, and the core
+//! proto, media, transport, host, ui, and wire-probe crates remain
+//! `#![forbid(unsafe_code)]`.
+
+#![deny(unsafe_code)]
+#![allow(clippy::doc_markdown, clippy::missing_errors_doc)]
+
+pub mod audio;
+pub mod error;
+pub mod shm;
+
+pub use audio::{
+    list_output_devices, AudioDeviceInfo, AudioOutput, AudioSelection, AudioStreamErrorMonitor,
+    AudioStreamErrors,
+};
+pub use error::SinkError;
+pub use shm::{
+    cross_session_shm_dir, reader_lock_dir, validate_shm_name, CrossSessionShmPublisher,
+    CrossSessionShmReader, ShmFrameInfo, ShmFramePublisher, ShmFrameReader, ShmLayout,
+    CROSS_SHM_DIR_ENV, DEFAULT_CROSS_SHM_DIR, SHM_HEADER_SIZE, SHM_MAGIC, SHM_SLOT_COUNT,
+    SHM_VERSION,
+};

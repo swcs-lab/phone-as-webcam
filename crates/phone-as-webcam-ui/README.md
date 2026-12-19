@@ -1,0 +1,137 @@
+# phone-as-webcam-ui
+
+Clean-room desktop GUI for the `phone-as-webcam` host, built with **nsh (Native Shell) 0.10**.
+It embeds the host's UI bridge (`phone_as_webcam_host::{new_ui_session, run_session_ui, UiHandle, ...}`),
+renders decoded NV12 preview frames through a wgpu `gpu_view`, and drives the phone's camera controls.
+
+## Build & run
+
+```powershell
+# From the workspace root (D:\Documents\Projects\phone-as-webcam)
+cargo build -p phone-as-webcam-ui
+cargo run -p phone-as-webcam-ui
+
+# Tests, lints and formatting for this crate
+cargo test -p phone-as-webcam-ui
+cargo clippy -p phone-as-webcam-ui --all-targets --no-deps -- -D warnings
+cargo fmt -p phone-as-webcam-ui -- --check
+```
+
+`--no-deps` keeps clippy focused on this crate; without it, Cargo also lints the path dependencies
+(`phone-as-webcam-host`, `phone-as-webcam-winmedia`, ...), which are maintained separately. `cargo fmt --all`
+similarly formats/lints every workspace member.
+
+The binary is `target\debug\phone-as-webcam-ui.exe` (title `phone-as-webcam`, initial size 1120x800).
+Diagnostics go to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam-ui.log` (append mode); if that directory cannot be
+created it falls back to `phone-as-webcam-ui.log` in the working directory, and to stderr if no file can be opened.
+The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `shader` feature).
+
+## Features
+
+- **Connection panel**: editable endpoint (default `192.168.1.8:4699`), optional passcode field, codec selector
+  (H.264 / HEVC), audio output selector (None / System default / enumerated output devices with **Refresh**),
+  and **Connect** / **Disconnect**. Endpoint, passcode, codec, audio output and Connect are locked while a session is
+  active (the inputs use `readonly` in addition to `disabled`, because nsh 0.10's Windows text input ignores
+  `disabled` for focus/editing, and Enter-submit is guarded). Disconnect requests a clean `ControlCommand::Stop`.
+- **Passcode-required reconnect**: when the initial session fails with `passcode_required`, the app shows the nsh
+  `alert_dialog` with an input field. On platforms whose alert has no text field (Windows/Linux), the alert
+  resolves with `value = null`; the app then opens an in-app passcode dialog (`nsh_base::dialog`, a focus-trapped
+  modal layer) with a real text input so the code can still be typed, and reconnects with it. The dialog submits on
+  Enter/Reconnect and cancels on Escape or Cancel; if the reconnect cannot be started it stays open with the
+  specific error and the entered code preserved (the Connection form's passcode is only updated after a successful
+  start).
+- **Live preview**: `gpu_view` with a custom `GpuRenderer` (`src/renderer.rs`) that uploads tightly packed NV12
+  (`width*height` Y bytes + interleaved UV pairs) into `R8Unorm` / `Rg8Unorm` textures with 256-byte row padding,
+  samples them with a BT.601 limited-range shader and draws the frame as an aspect-fit quad (two triangles strictly
+  inside the image rectangle, so non-16:9 frames are letterboxed/pillarboxed cleanly without edge smearing). Textures
+  are recreated when the frame resolution changes (initial format or mid-stream `0x0b` change) and released when the
+  preview is cleared; uploads happen only when the preview sequence changes. The GPU view's `tick` prop is bumped
+  only when a new frame arrives or the preview is cleared, while a ~30 Hz ticker polls the backend only while a
+  session/preview is active. With no frame, the view shows the dark placeholder with phase-specific status text.
+- **Tap-to-focus**: clicking the preview maps the press to normalized coordinates inside the aspect-fit video area
+  (letterbox bars are ignored) and sends `FocusPoint { x, y, action: TapLock }` while streaming. **AF at center**
+  is available as a button fallback.
+- **Status / stats**: phase pill, endpoint, peer name and UID, selected format/codec/audio, last phone button event
+  (`snapshot.last_button`), last error, stop reason, live counters (video decoded / published / publish errors /
+  epoch resets, audio decoded / samples / dropped), FPS estimate (sliding-window rate meter), and the shared-memory
+  name (`phone_as_webcam_nv12_v1`) with a hint that the `phone-as-webcam Virtual Camera` shim consumes it.
+- **Activity log**: timestamped in-app history (last 40 entries) in a scrollable pane; the newest entry is on top and
+  long entries wrap onto a second line.
+- **Formats**: advertised formats from `snapshot.formats` as clickable buttons (`WxH @ fps`). Clicking sends
+  `ControlCommand::ChangeFormat { width, height, fps }` while connected/streaming; the current
+  `snapshot.selected` format is highlighted.
+- **Cameras**: camera list as buttons (`index: name`, current index highlighted) sending
+  `Button { button: 14, value: index }`, plus **Next camera** (`button: 5`). An empty list shows
+  "Phone did not report a camera list".
+- **Controls**:
+  - Mic toggle -> `Button { button: 10, value: 0 }`
+  - Mirror toggle -> `Button { button: 3, value: 0 }`
+  - AE/AWB lock toggle -> `Button { button: 1, value: 1 }` (lock) / `0` (unlock)
+  - Flash toggle -> `Button { button: 2, value: 0 }`
+  - Zoom 0..100 -> clickable bar and `−` / `+` (+/-5) -> `Button { button: 4, value }`
+  - Focus auto/unlock -> `FocusDistance { flags: 0, distance: -1.0 }`
+  - Focus point -> `FocusPoint { x, y, TapLock }`
+- **Lifecycle**: each Connect spawns a supervisor thread running `run_session_ui`; the UI thread polls
+  `UiHandle` without blocking. Finished session threads are joined on a detached reaper thread. The tray icon has
+  **Quit**; `desktop::on_app_quit` sends `Stop` and waits up to 150 ms (nsh's quit timeout is 200 ms) for the session
+  thread so the connection and shared-memory publisher normally close first. If the wait times out (for example a
+  slow WASAPI teardown or a stalled connect), the join is handed to a detached reaper and the process exits.
+  Closing the window follows the nsh quit path as well.
+
+## Threading model
+
+- **UI/engine thread**: nsh component, signals (`Ui` in `src/controller.rs`), ticker, event handlers.
+- **Session thread** (`pw-session-N`): created by `Backend::start` (`src/backend.rs`), runs
+  `phone_as_webcam_host::run_session_ui(&HostConfig, UiRuntime)` and sends its `Result<RunSummary, HostError>`
+  through an `mpsc` channel when it finishes.
+- **Reaper thread** (`pw-session-reaper`): joins a finished session thread off the UI thread.
+- **Renderer thread**: nsh's GPU render thread runs `Nv12Renderer`; it reads the latest frame from a
+  `Mutex<SlotInner>` (`PreviewSlot`) shared with the UI thread. Only cheap `Arc` clones cross threads; the host
+  copies decoded pixels only when the UI ticker calls `handle.latest_preview()` (and only when
+  `PreviewHub::seq()` advanced). Frames whose byte length or dimensions do not form a valid NV12 layout are
+  ignored (warning logged once per session) so they cannot evict the last valid frame.
+
+## Controls summary
+
+| UI control | Wire effect |
+|---|---|
+| Connect / Disconnect | starts session / `ControlCommand::Stop` |
+| Format button | `ControlCommand::ChangeFormat { width, height, fps }` |
+| Camera button / Next camera | `Button 14 (index)` / `Button 5 (0)` |
+| Mic / Mirror / Flash | `Button 10 / 3 / 2` (value 0; phone toggles) |
+| AE/AWB lock | `Button 1` with `1` (lock) or `0` (unlock) |
+| Zoom bar / − / + | `Button 4` with `0..=100` |
+| AF at center / preview click | `FocusPoint { x, y, TapLock }` |
+| Focus auto (unlock) | `FocusDistance { flags: 0, distance: -1.0 }` |
+| Endpoint / Passcode / Codec / Audio output | applied to `HostConfig` at the next Connect (locked while active) |
+
+## Limitations
+
+- **Windows only** in this crate (uses `nsh-platform-windows` 0.10; nsh 0.10.1 sources were the compile target).
+- **HEVC**: selecting HEVC sends `codec_raw = 2` and uses the host's native Media Foundation decoder (auto
+  preference: hardware Direct3D 11 first, software fallback). It requires a registered Windows HEVC decoder MFT such
+  as Microsoft HEVC Video Extensions; without one, session start fails before the handshake and the failure is shown
+  in the status/activity log. The GUI always uses the host's `auto` preference (no hardware/software toggle in the UI;
+  use `phone-as-webcam --video-decoder` from the CLI if needed).
+- **Native alert dialog text input**: on Windows/Linux the nsh `alert_dialog` renders no text field (its result has
+  `value = null`), so passcode entry falls back to the in-app modal after the alert's Connect action.
+- **In-app passcode dialog**: uses `nsh_base::dialog` (keyboard focus stays inside the dialog; Escape/back,
+  Cancel and Enter/Reconnect work). Clicking the dimmed backdrop does not dismiss it.
+- **Initial TCP connect is not cancellable**: the GUI passes `read_timeout_ms = 100`, so Disconnect (including while
+  `Connecting`, waiting for the phone's format list) stops the session within roughly one read timeout — the host
+  polls the UI command channel for `Stop` before the handshake, and uses its control thread afterwards. The initial
+  blocking TCP connect itself (up to `connect_timeout_ms` = 5 s per resolved address, e.g. to an unreachable host or
+  multi-address hostname) cannot be interrupted: `Stop` is delivered as soon as the connect succeeds or times out,
+  and the window can still be closed promptly.
+- **Audio device matching**: the host/sinks crate matches `AudioOutputMode::Device(name)` by ASCII
+  case-insensitive substring against enumerated device names. The GUI passes the full selected device name, but if
+  one enumerated name is a substring of another, the first containing device wins.
+- **Fixed preview viewport**: the GPU preview is a 700x394 (16:9) viewport; frames with other aspect ratios are
+  letterboxed/pillarboxed inside it.
+- **No minimum window size**: nsh 0.10's `AppOptions` has no `min_size`; shrinking the window below about 1084 px
+  width clips the sidebar (content is `overflow_hidden`).
+- Zoom/toggle states are optimistic UI state for the current session and reset on every Connect; the phone does not
+  report zoom/AE/mirror state back over this UI bridge. `snapshot.last_button` is shown separately.
+- Passcodes are masked in the inputs and never logged (only character counts); leading/trailing whitespace is trimmed
+  before use.
+- Manual focus distance is not exposed as a slider (only auto/unlock and tap-to-focus).

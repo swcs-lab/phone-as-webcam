@@ -1,11 +1,11 @@
 # wire-probe
 
-Phase 0 throwaway capture/probe CLI for the clean-room Iriun Webcam host.
-It connects to a real phone running Iriun Webcam Android v2.9.7 (or any peer
-speaking the documented wire protocol), captures raw wire fixtures, and prints
-typed frame summaries using the pure `iriun-proto` crate.
+Phase 0 throwaway capture/probe CLI for the clean-room phone-as-webcam host.
+It connects to a real phone running the reference Android v2.9.7 webcam sender
+(or any peer speaking the documented wire protocol), captures raw wire fixtures,
+and prints typed frame summaries using the pure `phone-as-webcam-proto` crate.
 
-- Zero external dependencies (only `iriun-proto` via path dependency).
+- Zero external dependencies (only `phone-as-webcam-proto` via path dependency).
 - Edition 2021, workspace lints, `#![forbid(unsafe_code)]`.
 - Hand-rolled argument parser; std-only networking, files, threads and timing.
 
@@ -51,7 +51,7 @@ Capture stops at the first of: `--seconds` elapsed from connect, peer close or
 reset, `--max-bytes` raw RX bytes received (default 50 MiB), or the handshake
 idle-abort grace after an impossible handshake (missing passcode or empty
 format list). Writes use a 2 s write timeout. Reads use bounded 64 KiB chunks
-fed to `iriun_proto::FrameBuffer`, which rejects invalid lengths before
+fed to `phone_as_webcam_proto::FrameBuffer`, which rejects invalid lengths before
 allocating (max frame 0x4c4b40 = 5,000,000 bytes); capture files are written
 incrementally, so memory stays bounded. A partial trailing frame at stop is
 reported and ignored. Malformed framing exits nonzero; typed decode failures
@@ -59,7 +59,7 @@ for known frame types are logged in the summary and also make the session exit
 nonzero after the raw bytes are captured. A 0x0a that cannot be decoded aborts
 negotiation (no 0x11/0x0b) and exits nonzero.
 
-Every received frame is decoded and summarized with `iriun-proto` typed codecs:
+Every received frame is decoded and summarized with `phone-as-webcam-proto` typed codecs:
 `0x01` device, `0x07` audio (reserved, Opus length and TOC/mode/bandwidth/
 duration), `0x08` video (pts, access-unit length, Annex B vs length-prefixed
 framing, listed NAL types, keyframe/SPS/PPS flags, first-byte prefix), `0x0a`

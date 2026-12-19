@@ -1,0 +1,4 @@
+LIBRARY phone_as_webcam_mf_vcam
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

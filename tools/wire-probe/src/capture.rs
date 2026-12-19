@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use iriun_proto::Frame;
+use phone_as_webcam_proto::Frame;
 
 /// Name of the raw concatenated RX byte stream file.
 pub const STREAM_RAW_FILE: &str = "stream_raw.bin";
@@ -147,7 +147,7 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iriun_proto::DeviceBlock;
+    use phone_as_webcam_proto::DeviceBlock;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

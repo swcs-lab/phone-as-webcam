@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use iriun_proto::{
+use phone_as_webcam_proto::{
     passcode_hash, Challenge, Codec, FormatEntry, FormatList, Frame, FrameBuffer, VideoFrame,
     MSG_CHALLENGE, MSG_FORMAT_LIST, MSG_VIDEO,
 };
@@ -619,7 +619,7 @@ mod tests {
     use super::*;
     use crate::args::{parse_args, Command};
     use crate::capture::{frame_file_name, STREAM_RAW_FILE, SUMMARY_FILE};
-    use iriun_proto::{
+    use phone_as_webcam_proto::{
         AudioFrame, CameraList, DeviceBlock, FormatSelect, FrameHeader, HostConstants, TimingAck,
     };
     use std::fs;

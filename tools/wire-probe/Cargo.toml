@@ -5,10 +5,10 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.80"
 publish = false
-description = "Phase 0 Iriun v2.9.7 wire probe and fixture capture CLI"
+description = "Phase 0 clean-room wire probe and fixture capture CLI for compatible Android v2.9.7 peers"
 
 [lints]
 workspace = true
 
 [dependencies]
-iriun-proto = { path = "../../crates/iriun-proto" }
+phone-as-webcam-proto = { path = "../../crates/phone-as-webcam-proto" }

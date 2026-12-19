@@ -1,19 +1,24 @@
-# Iriun Open — Clean-Room Implementation Plan
+# phone-as-webcam — Clean-Room Implementation Plan
 
-Status: reviewed and corrected implementation plan (no code scaffolded yet).
+Status: implemented through Phase 4/5 core (protocol, native Media Foundation hardware H.264/HEVC decode with software fallback, mid-stream format/epoch resync, discovery/USB, SHM NV12 publisher + reader + cross-session file-backed mirror, `cpal` audio output, Windows 11 Media Foundation virtual camera `phone-as-webcam (Windows Virtual Camera)` via `MFCreateVirtualCamera` in `sinks/win-vcam-mf`, legacy per-user DirectShow `phone-as-webcam Virtual Camera` shim in `sinks/win-vcam`, nsh desktop GUI with live preview + controls + passcode dialog); OS-specific virtual-camera shims for Linux/macOS, virtual-audio-cable routing automation, hardware HEVC decode without an installed MFT extension, and soak/fuzz hardening remain (see `README.md`).
+
+> Compatibility note: `phone-as-webcam` is an independent clean-room project,
+> not affiliated with or endorsed by the vendor of the reference app;
+> third-party names/identifiers are used only to describe compatibility and
+> interoperability.
 
 This plan is derived from the confirmed protocol behavior in:
 
-- `IRIUN_CLEANROOM_SPEC.md` (Windows host / `engine.dll` behavior)
-- `IRIUN_ANDROID_CLEANROOM_SPEC.md` (Android v2.9.7 phone behavior)
+- `DESKTOP_PROTOCOL_SPEC.md` (Windows host / `engine.dll` behavior)
+- `ANDROID_PROTOCOL_SPEC.md` (Android v2.9.7 phone behavior)
 
-The implementation should live in a **separate clean-room repository** (e.g. `iriun-open/`) outside the reverse-engineering workspace. Clean-room developers should work from these two behavioral documents only; do not copy or reference decompiled source/assembly dumps or internal structure offsets from the appendices.
+The implementation should live in a **separate clean-room repository** (e.g. `phone-as-webcam/`) outside the reverse-engineering workspace. Clean-room developers should work from these two behavioral documents only; do not copy or reference decompiled source/assembly dumps or internal structure offsets from the appendices.
 
 ---
 
 ## 1. Goals and scope
 
-- Build a clean-room desktop receiver compatible with Iriun Webcam Android v2.9.7 (and tolerant of the legacy PC-side message set).
+- Build a clean-room desktop receiver compatible with the reference Android v2.9.7 webcam sender (and tolerant of the legacy PC-side message set).
 - Phase order minimizes risk: wire format first, then a direct-TCP vertical slice, then discovery/USB, then virtual camera/audio sinks, then controls/UI/hardening.
 - Optional later: a clean-room Android sender app for end-to-end replacement.
 - Non-goals for v1: kernel-mode drivers, iOS usbmuxd support (feature-flagged later), HEVC as the default, protocol encryption.
@@ -23,17 +28,19 @@ The implementation should live in a **separate clean-room repository** (e.g. `ir
 ## 2. Repository layout
 
 ```text
-iriun-open/
+phone-as-webcam/
 ├─ Cargo.toml
 ├─ crates/
-│  ├─ iriun-proto/        # Pure wire codecs, framing, FNV-1a64, state machine (no I/O)
-│  ├─ iriun-transport/    # UDP multicast, DNS-SD, TCP 4699/4697, ADB watcher, optional usbmuxd
-│  ├─ iriun-media/        # FFmpeg decode, swscale, Opus decode, PCM ring buffer + resampler, SHM frame publisher
-│  └─ iriun-host/         # CLI runner (v1), then optional egui/eframe preview + control UI
+│  ├─ phone-as-webcam-proto/        # Pure wire codecs, framing, FNV-1a64, state machine (no I/O)
+│  ├─ phone-as-webcam-transport/    # UDP multicast, DNS-SD, TCP 4699/4697, ADB watcher, optional usbmuxd
+│  ├─ phone-as-webcam-media/        # H.264/Opus decode, PCM ring buffer + resampler + drift control
+│  ├─ phone-as-webcam-sinks/        # cpal audio output + triple-buffered NV12 shared-memory publisher/reader
+│  └─ phone-as-webcam-host/         # CLI runner (v1), then optional egui/eframe preview + control UI
 ├─ sinks/                 # Thin OS-specific virtual camera shims reading shared memory
-│  ├─ win-mf-vcam/        # C++20 COM DLL (Win11 22H2+) or OBS source plugin / DirectShow filter
-│  ├─ linux-v4l2/         # v4l2loopback writer + PipeWire/PulseAudio virtual source
-│  └─ macos-cmio/         # CoreMediaIO camera extension + CoreAudio AudioServerPlugIn
+│  ├─ win-vcam-mf/        # Windows 11 Media Foundation virtual camera (MFCreateVirtualCamera, C++20)
+│  ├─ win-vcam/           # Legacy per-user DirectShow virtual camera filter (C++20)
+│  ├─ linux-v4l2/         # (not implemented) v4l2loopback writer + PipeWire/PulseAudio virtual source
+│  └─ macos-cmio/         # (not implemented) CoreMediaIO camera extension + CoreAudio AudioServerPlugIn
 ├─ android/               # Optional phone sender (Kotlin + small C++20 NDK module)
 └─ tools/
    └─ wire-probe/         # Throwaway capture/replay/probe tool for Phase 0 fixtures
@@ -50,7 +57,7 @@ iriun-open/
 | Language / concurrency | Rust, `std::thread`, bounded `crossbeam-channel` / `std::sync::mpsc::sync_channel`, `AtomicBool` | Memory-safe parsing of untrusted binary frames; no async runtime needed |
 | Networking / discovery | `std::net` + `socket2` + `if-addrs` (or `network-interface`) + `mdns-sd` | Per-adapter multicast joins, IPv6 scope IDs, 500 ms timeouts; `mdns-sd` runs its own thread, no Bonjour DLL dependency |
 | USB | `std::process::Command` for `adb`; optional `usbmuxd` behind a Cargo feature | ADB is the reliable Android USB transport |
-| Video | `ffmpeg-next` (`libavcodec` + `libswscale`), software first; HW decode later | H.264 + HEVC with in-band parameter sets; probe fixtures confirm packet framing; scale to canonical NV12 in `iriun-media` |
+| Video | `ffmpeg-next` (`libavcodec` + `libswscale`), software first; HW decode later | H.264 + HEVC with in-band parameter sets; probe fixtures confirm packet framing; scale to canonical NV12 in `phone-as-webcam-media` |
 | Audio | `audiopus` (or `opus`) + `ringbuf` + `cpal` + `rubato` (or linear fallback) | 48 kHz mono Opus → int16 PCM ring buffer → resample to device rate if needed → output device (e.g. VB-Cable on Windows); watermark-based drift control |
 | Shared memory | `shared_memory` or `memmap2` + OS event/futex | Triple-buffered **NV12** (single canonical v1 format) frame slot + header `{seq, w, h, pts, format}`; sinks convert only if they need another format |
 | Diagnostics | `thiserror`, `tracing`, `tracing-subscriber`, `clap` | Frame/latency logging, `--connect`, `--dump-raw`, `--audio-device` |
@@ -213,7 +220,7 @@ Confirmed Android v2.9.7 connection behavior:
 
 ### Phase 0 — Ground-truth wire probe (≤1 day)
 
-Write a throwaway `tools/wire-probe/` connecting to a real phone running Iriun v2.9.7 on TCP 4699; save raw frames as fixtures (`connect`, `0x01`, `0x0a`, `0x18`, `0x08` video incl. parameter sets, `0x07` audio, control telemetry, passcode challenge/reply).
+Write a throwaway `tools/wire-probe/` connecting to a real phone running the reference Android v2.9.7 app on TCP 4699; save raw frames as fixtures (`connect`, `0x01`, `0x0a`, `0x18`, `0x08` video incl. parameter sets, `0x07` audio, control telemetry, passcode challenge/reply).
 
 Already answered from specs (do not re-litigate):
 - UID byte order and uppercase hex DNS-SD naming.
@@ -230,7 +237,7 @@ Probe targets that remain genuinely useful:
 
 Done when: fixtures exist for all message types above, are sanitized (or kept local/ignored), and are committed under tests/fixtures.
 
-### Phase 1 — `iriun-proto` (1–2 days)
+### Phase 1 — `phone-as-webcam-proto` (1–2 days)
 
 Pure no-I/O crate:
 - Framing codec with strict bounds `4 <= total_len <= 0x4c4b40`.
@@ -245,7 +252,7 @@ Done when: fixtures round-trip and fuzzing runs cleanly.
 
 ### Phase 2 — Direct TCP vertical slice (2–3 days)
 
-`iriun-host --connect <phone-ip>:4699` (no discovery/UI/sinks):
+`phone-as-webcam --connect <phone-ip>:4699` (no discovery/UI/sinks):
 - `TCP_NODELAY`; handle incoming optional `0x17` then `0x01`, `0x0a`, `0x18`.
 - Send `0x11 {12,17}`, skip optional `0x0c`, send `0x0b {audio=1, codec=1, w, h, fps}` (always codec nonzero), optionally omit `0x1a`.
 - Decode `0x08` H.264 via FFmpeg software first; byte-bounded compressed queue (~7–8 MB; drop-and-wait-for-IDR on true overflow, never block RX); video worker sends `0x09` using the Phase 0-validated policy; decoded-frame queue small (2–4) with FIFO default (make latest-wins selectable and document the latency trade-off); guard `0x07` length and decoded frame count.
@@ -267,7 +274,7 @@ Done when: phone auto-appears over Wi-Fi and USB, and switching/unplugging updat
 
 ### Phase 4 — Virtual camera sink and audio routing (3–5 days)
 
-- Triple-buffered SHM publisher publishing **one canonical format: NV12** in v1. Do not convert to NV12 + BGRA + YUYV inside `iriun-media`; a sink converts to its required format only if needed.
+- Triple-buffered SHM publisher publishing **one canonical format: NV12** in v1. Do not convert to NV12 + BGRA + YUYV inside `phone-as-webcam-media`; a sink converts to its required format only if needed.
 - Implement one sink first: OBS Virtual Camera source plugin is fastest to verify; `MFCreateVirtualCamera` COM DLL (Win11 22H2+, plus COM registration/elevation and Frame Server caching friction during iteration) or a DirectShow filter as the broad-compatibility Windows path; v4l2loopback + PipeWire on Linux.
 - Route `cpal` output to VB-Cable (Windows) / PipeWire virtual source (Linux); handle mono→stereo mapping and the resampler/watermark drift control from Phase 2.
 - Done when Google Meet/Zoom/OBS sees both video and audio with acceptable A/V sync.

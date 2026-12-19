@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use iriun_proto::{Codec, FormatEntry};
+use phone_as_webcam_proto::{Codec, FormatEntry};
 
 /// Default TCP port of the phone info server (`block`).
 pub const BLOCK_PORT: u16 = 4697;
@@ -90,7 +90,7 @@ pub struct SessionArgs {
 
 /// Full CLI help text printed by `wire-probe --help`.
 pub const HELP: &str = "\
-wire-probe - Phase 0 Iriun v2.9.7 wire probe and fixture capture
+wire-probe - Phase 0 clean-room wire probe and fixture capture for compatible Android v2.9.7 peers
 
 USAGE:
   wire-probe --help
@@ -106,7 +106,7 @@ COMMANDS:
       Connect to the phone info server (TCP 4697 by default) and read one raw
       0x118-byte device block within --timeout-ms (the budget covers TCP
       connect plus the block read). The block is validated and
-      decoded with iriun-proto and the probe prints type/len, UID hex,
+      decoded with phone-as-webcam-proto and the probe prints type/len, UID hex,
       category, constant and name. With --out, the exact 0x118-byte block is
       saved as device_block_4697.bin. A truncated, timed-out or invalid block
       exits nonzero with a clear error.
@@ -115,7 +115,7 @@ COMMANDS:
       Connect to the phone session server (TCP 4699 by default) and capture
       the framed phone->PC stream until --seconds elapse, the peer closes the
       connection, --max-bytes are received, or an impossible handshake aborts.
-      Every complete frame is decoded and summarized through iriun-proto
+      Every complete frame is decoded and summarized through phone-as-webcam-proto
       typed codecs (0x01, 0x07, 0x08, 0x0a, 0x10, 0x13-0x19, 0x17, 0x18,
       legacy types and unknown types). Malformed framing exits nonzero.
 
@@ -170,7 +170,7 @@ HANDSHAKE:
   challenge is answered when a usable --passcode was given.
 
 OUTPUT AND MEMORY:
-  Reads use bounded 64 KiB chunks with iriun-proto's FrameBuffer (frame
+  Reads use bounded 64 KiB chunks with phone-as-webcam-proto's FrameBuffer (frame
   length capped at 0x4c4b40). Capture files are written incrementally, so
   memory stays bounded. A partial trailing frame at stop is reported and
   ignored. Write timeout is 2 seconds.

@@ -1,12 +1,17 @@
-# Iriun Open — clean-room webcam receiver
+# phone-as-webcam — clean-room webcam receiver
 
-Clean-room implementation compatible with Iriun Webcam Android v2.9.7 and the
-documented desktop wire protocol.
+Clean-room implementation compatible with the Android v2.9.7 webcam sender wire
+protocol documented in `docs/ANDROID_PROTOCOL_SPEC.md` and the desktop host
+protocol documented in `docs/DESKTOP_PROTOCOL_SPEC.md`.
+
+phone-as-webcam is an independent clean-room project, not affiliated with or
+endorsed by the vendor of the reference app; third-party names/identifiers are
+used only to describe compatibility/interoperability.
 
 The clean-room behavioral specifications live in `docs/`:
 
-- `docs/IRIUN_CLEANROOM_SPEC.md` — desktop host protocol and behavior
-- `docs/IRIUN_ANDROID_CLEANROOM_SPEC.md` — Android v2.9.7 sender behavior (incl. Phase 0 real-device observations)
+- `docs/DESKTOP_PROTOCOL_SPEC.md` — desktop host protocol and behavior
+- `docs/ANDROID_PROTOCOL_SPEC.md` — Android v2.9.7 sender behavior (incl. Phase 0 real-device observations)
 - `docs/IMPLEMENTATION_PLAN.md` — phased implementation plan
 
 Implementation code in this repository is derived from those behavioral
@@ -15,49 +20,97 @@ original application.
 
 ## Layout
 
-- `crates/iriun-proto` — pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
-- `crates/iriun-media` — OpenH264 H.264 → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
-- `crates/iriun-sinks` — OS-facing output sinks: `cpal` audio playback (mono→device channels) and triple-buffered NV12 shared-memory frame publisher/reader (`shared_memory`)
-- `crates/iriun-transport` — UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
-- `crates/iriun-host` — direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, `0x09` timing feedback, raw dumps, native decoders
+- `crates/phone-as-webcam-proto` — pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
+- `crates/phone-as-webcam-media` — OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
+- `crates/phone-as-webcam-winmedia` — Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
+- `crates/phone-as-webcam-sinks` — OS-facing output sinks: `cpal` audio playback (mono→device channels), triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
+- `crates/phone-as-webcam-transport` — UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
+- `crates/phone-as-webcam-host` — direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
+- `crates/phone-as-webcam-ui` — desktop GUI built with **nsh 0.10** (connection/format/audio selection, live NV12 GPU preview, passcode modal, camera/format/zoom/focus/mic controls, stats/activity log)
+- `sinks/win-vcam-mf` — Windows 11 **Media Foundation virtual camera** (`MFCreateVirtualCamera` software camera source, shown as `phone-as-webcam (Windows Virtual Camera)`) consuming the host's cross-session file-backed NV12 mirror; visible to MF/WinRT apps (Windows Camera, Chromium/Chrome/Discord/Teams) and DirectShow apps via the FrameServer proxy. One-time elevated setup (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm` IPC dir) plus a per-user camera registration; see its README
+- `sinks/win-vcam` — legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
 - `tools/wire-probe` — Phase 0 capture/probe CLI
 - `tools/ask-antigravity.ps1` — Antigravity Gemini Helium xhigh verifier helper
 
-Core crates (`iriun-proto`, `iriun-media`, `iriun-transport`, `iriun-host`, `wire-probe`)
-are `#![forbid(unsafe_code)]`. `iriun-sinks` keeps `unsafe_code = "deny"` at the
-crate level and confines audited `allow(unsafe_code)` blocks to the shared-memory
-mapping/atomic helpers in `src/shm.rs`.
+Core safe crates (`phone-as-webcam-proto`, `phone-as-webcam-media`, `phone-as-webcam-transport`, `phone-as-webcam-host`, `phone-as-webcam-ui`, `wire-probe`)
+are `#![forbid(unsafe_code)]`. `phone-as-webcam-sinks` and `phone-as-webcam-winmedia` keep
+`#![deny(unsafe_code)]` at crate level with scoped audited `#[allow(unsafe_code)]` helpers
+(shared-memory mapping in `sinks/src/shm.rs`; COM/D3D11 Media Foundation in `winmedia/src/mf/`).
+The C++ virtual cameras in `sinks/win-vcam` (DirectShow filter) and `sinks/win-vcam-mf`
+(Media Foundation FrameServer custom media source) have their own scoped COM/DirectShow/
+Media Foundation interface code.
 
 ## Build and test
 
 Prerequisites: Rust >= 1.90, CMake (the vendored libopus build needs
 `CMAKE_POLICY_VERSION_MINIMUM=3.5`, already set in `.cargo/config.toml`).
 OpenH264 builds bundled C++ source; install NASM on `PATH` for SIMD speedups.
+Windows GUI/HEVC/virtual-camera pieces target Windows 10/11 (Media Foundation, DirectShow,
+nsh Windows backend); the virtual cameras need VS 2022 Build Tools + Windows SDK + CMake.
+The Media Foundation virtual camera (`sinks/win-vcam-mf`) requires Windows 11 build 22000+
+(`MFCreateVirtualCamera`) and a one-time administrator approval for registration; the
+legacy DirectShow filter (`sinks/win-vcam`) stays per-user with no admin rights.
 
 ```powershell
 cargo test --workspace
-cargo run -p iriun-host -- --help
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p phone-as-webcam-host -- --help
+cargo run -p phone-as-webcam-ui
 ```
+
+The `phone-as-webcam-host` package builds the `phone-as-webcam` binary; the
+`cargo run -p phone-as-webcam-host -- ...` invocations below are equivalent to
+running `phone-as-webcam ...` (or `target\debug\phone-as-webcam ...`) directly.
 
 ## Quick usage
 
 ```powershell
-# List available audio output devices (name/default format)
-cargo run -p iriun-host -- audio-devices
+# Desktop GUI (nsh 0.10): endpoint/passcode/codec/audio selection, live preview, controls
+cargo run -p phone-as-webcam-ui
 
-# Direct TCP: native H.264/Opus decode, play audio to an output device and
-# publish decoded NV12 frames to triple-buffered shared memory
-cargo run -p iriun-host -- --connect 192.168.1.8:4699 --seconds 10 --audio-output default --video-sink shm --shm-name iriun_open_nv12_v1 --dump out\capture
+# List available audio output devices (name/default format)
+cargo run -p phone-as-webcam-host -- audio-devices
+
+# Direct TCP: native H.264/Opus decode (Media Foundation hardware with software fallback),
+# play audio to an output device and publish NV12 frames to triple-buffered shared memory
+cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 10 --audio-output default --video-sink shm --shm-name phone_as_webcam_nv12_v1 --dump out\capture
+
+# Native HEVC capture + decode (requires HEVC decoder MFT, e.g. HEVC Video Extensions)
+cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 10 --codec 2
+# Choose acceleration preference: auto (default), hardware, or software
+cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 10 --video-decoder hardware
 
 # Count-only diagnostics (no audio device / shared memory)
-cargo run -p iriun-host -- --connect 192.168.1.8:4699 --seconds 5 --audio-output none --video-sink none
+cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 5 --audio-output none --video-sink none
 
-# Read frames from the SHM publisher from another process
-cargo run -p iriun-sinks --example shm_reader -- iriun_open_nv12_v1 5
+# Read frames from the SHM publisher from another process (single reader at a time)
+cargo run -p phone-as-webcam-sinks --example shm_reader -- phone_as_webcam_nv12_v1 5
+
+# Recommended on Windows 11 22H2+ (build 22000+): build + register the Media Foundation
+# virtual camera. register.ps1 prompts for UAC once to install the DLL under Program Files,
+# register the HKLM COM class, and create the C:\ProgramData\phone-as-webcam\shm IPC dir
+# (the host automatically mirrors decoded frames there); it then registers the per-user
+# virtual camera, shown in apps as "phone-as-webcam (Windows Virtual Camera)".
+cd sinks\win-vcam-mf
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
+powershell -ExecutionPolicy Bypass -File .\register.ps1
+.\build\bin\mf-vcam-selftest.exe
+cd ..\..
+
+# Legacy/fallback Windows 10+ per-user DirectShow virtual camera ("phone-as-webcam Virtual
+# Camera", HKCU + HKCU video-input category, no admin). On Windows 11 22H2+ the MF camera
+# also appears to DirectShow apps, so keep only one registered to avoid duplicate entries.
+cd sinks\win-vcam
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
+powershell -ExecutionPolicy Bypass -File .\register.ps1
+cd ..\..
+
+# Synthetic cross-session SHM publisher (for testing the MF camera without a phone)
+cargo run -p phone-as-webcam-sinks --example cross_shm_writer -- C:\ProgramData\phone-as-webcam\shm phone_as_webcam_nv12_v1 15 1280 720
 
 # Discover on Wi-Fi/DNS-SD/ADB, then connect by UID (prefers USB ADB forward)
-cargo run -p iriun-host -- discover --seconds 5
-cargo run -p iriun-host -- discover --connect-uid <32-hex-UID> --discover-seconds 5 --run-seconds 10 --audio-output default
+cargo run -p phone-as-webcam-host -- discover --seconds 5
+cargo run -p phone-as-webcam-host -- discover --connect-uid <32-hex-UID> --discover-seconds 5 --run-seconds 10 --audio-output default
 ```
 
 Phase 0 capture probe:
@@ -67,8 +120,13 @@ cargo run -p wire-probe -- block --host 192.168.1.8 --out tools/fixtures/raw/blo
 cargo run -p wire-probe -- session --host 192.168.1.8 --out tools/fixtures/raw/session --seconds 8
 ```
 
-See crate READMEs for details. Phase 4 provides the headless audio output sink
-(`cpal`, resampling + drift control) and the canonical NV12 triple-buffered
-shared-memory frame publisher with a reader example; a virtual-camera consumer
-shim (OBS plugin / Windows Media Foundation virtual camera / DirectShow filter)
-and a GUI are still future work.
+See crate READMEs, `sinks/win-vcam-mf/README.md`, and `sinks/win-vcam/README.md` for details.
+Implemented: native H.264/HEVC decoding with Media Foundation hardware acceleration + software
+fallback, mid-stream resolution/parameter-set/timestamp epoch resync, 48 kHz/device-rate audio
+playback with drift control, triple-buffered NV12 SHM publisher + cross-session mirror, the
+Windows 11 Media Foundation virtual camera (`phone-as-webcam (Windows Virtual Camera)`), the
+legacy DirectShow virtual camera (`phone-as-webcam Virtual Camera`), and the nsh desktop GUI.
+Audio routing into meeting apps that expect
+a virtual microphone still requires a virtual audio cable (e.g. VB-Cable) as described in
+the plan; the built-in audio output plays to any `cpal` output device (selectable in the GUI
+or `--audio-output`).

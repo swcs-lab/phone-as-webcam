@@ -1,0 +1,537 @@
+//! Pure UI state, host-config builders and formatting helpers.
+//!
+//! Nothing in this module touches nsh or wgpu, so every rule here is covered
+//! by ordinary unit tests.
+
+use std::fmt::Write as _;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use phone_as_webcam_host::{
+    AudioOutputMode, AudioOutputSummary, ControlCommand, DecoderKind, HostConfig, SelectedFormat,
+    UiPhase, VideoSinkMode, DEFAULT_SHM_NAME,
+};
+use phone_as_webcam_proto::{FocusAction, FormatEntry};
+use phone_as_webcam_sinks::AudioDeviceInfo;
+
+/// Window title and product name (clean-room `phone-as-webcam`).
+pub const APP_TITLE: &str = "phone-as-webcam";
+/// Endpoint shown by default in the connection panel.
+pub const DEFAULT_ENDPOINT: &str = "192.168.1.8:4699";
+/// Shared-memory mapping the host publishes canonical NV12 frames into.
+pub const SHM_NAME: &str = DEFAULT_SHM_NAME;
+/// Hint shown next to the shared-memory name.
+pub const SHM_HINT: &str = "The phone-as-webcam Virtual Camera shim consumes decoded NV12 frames from this shared-memory mapping.";
+
+/// Preview viewport width in points (16:9).
+pub const PREVIEW_W: f32 = 700.0;
+/// Preview viewport height in points.
+pub const PREVIEW_H: f32 = 394.0;
+/// Minimum sidebar width in points.
+pub const SIDEBAR_MIN_W: f32 = 348.0;
+/// Width of the clickable zoom track in points.
+pub const ZOOM_TRACK_W: f32 = 190.0;
+/// Maximum zoom value accepted by phone button 4.
+pub const ZOOM_MAX: i32 = 100;
+/// Zoom step for the `-` / `+` buttons.
+pub const ZOOM_STEP: i32 = 5;
+// Phone button ids come straight from the protocol crate (single source of truth).
+pub use phone_as_webcam_proto::{
+    BUTTON_AE_AWB_LOCK, BUTTON_FLASH, BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA,
+    BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
+};
+
+static APP_START: OnceLock<Instant> = OnceLock::new();
+
+/// Process start instant used for the in-app activity log timestamps.
+pub fn app_started() -> Instant {
+    *APP_START.get_or_init(Instant::now)
+}
+
+/// Formats an elapsed duration as `mm:ss`.
+pub fn format_elapsed(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+/// Audio playback selection exposed by the connection panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudioChoice {
+    /// Decode audio without opening a playback device.
+    None,
+    /// Play to the system default output device.
+    Default,
+    /// Play to the enumerated device with this name.
+    Device(String),
+}
+
+impl AudioChoice {
+    /// Short label for the selector button.
+    pub fn label(&self) -> String {
+        match self {
+            Self::None => "None (no playback)".to_owned(),
+            Self::Default => "System default".to_owned(),
+            Self::Device(name) => name.clone(),
+        }
+    }
+
+    /// Host configuration mode for this choice.
+    pub fn to_mode(&self) -> AudioOutputMode {
+        match self {
+            Self::None => AudioOutputMode::None,
+            Self::Default => AudioOutputMode::Default,
+            Self::Device(name) => AudioOutputMode::Device(name.clone()),
+        }
+    }
+}
+
+/// All audio choices for a dropdown: None, Default, then each enumerated device.
+pub fn audio_choices(devices: &[AudioDeviceInfo]) -> Vec<AudioChoice> {
+    let mut choices = vec![AudioChoice::None, AudioChoice::Default];
+    for device in devices {
+        let choice = AudioChoice::Device(device.name.clone());
+        if !choices.contains(&choice) {
+            choices.push(choice);
+        }
+    }
+    choices
+}
+
+/// Label for an audio choice, annotating the system default or a missing device.
+pub fn audio_choice_label(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> String {
+    match choice {
+        AudioChoice::None | AudioChoice::Default => choice.label(),
+        AudioChoice::Device(name) => match devices.iter().find(|device| device.name == *name) {
+            Some(device) if device.is_default => format!("{name} (system default)"),
+            Some(_) => name.clone(),
+            None => format!("{name} (not found)"),
+        },
+    }
+}
+
+/// One-line description of the finished session's audio sink.
+pub fn audio_output_summary_label(summary: &AudioOutputSummary) -> String {
+    format!(
+        "{} ({} Hz, {} ch)",
+        summary.device, summary.sample_rate, summary.channels
+    )
+}
+
+/// Connection form contents, converted into a [`HostConfig`] at connect time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConnectForm {
+    pub endpoint: String,
+    pub passcode: String,
+    pub codec_raw: u32,
+    pub audio: AudioChoice,
+}
+
+impl ConnectForm {
+    /// Validates the user-editable fields before a session is started.
+    pub fn validate(&self) -> Result<(), String> {
+        let endpoint = self.endpoint.trim();
+        if endpoint.is_empty() {
+            return Err("Endpoint is required (for example 192.168.1.8:4699)".to_owned());
+        }
+        if endpoint.chars().any(char::is_whitespace) {
+            return Err("Endpoint must not contain whitespace".to_owned());
+        }
+        if !matches!(self.codec_raw, 1 | 2) {
+            return Err(format!("Unsupported codec id {}", self.codec_raw));
+        }
+        Ok(())
+    }
+
+    /// Builds the [`HostConfig`] for a UI session.
+    ///
+    /// `seconds` is `None` (stream until the peer closes or Disconnect is
+    /// pressed), the video sink is always the canonical NV12 shared memory
+    /// mapping, and `read_timeout_ms` is 100 so Stop and controls stay
+    /// responsive.
+    pub fn to_host_config(&self) -> Result<HostConfig, String> {
+        self.validate()?;
+        let passcode = self.passcode.trim();
+        Ok(HostConfig {
+            connect: self.endpoint.trim().to_owned(),
+            codec_raw: self.codec_raw,
+            audio: true,
+            passcode: if passcode.is_empty() {
+                None
+            } else {
+                Some(passcode.to_owned())
+            },
+            seconds: None,
+            audio_output: self.audio.to_mode(),
+            video_sink: VideoSinkMode::Shm,
+            shm_name: SHM_NAME.to_owned(),
+            decoder: DecoderKind::Native,
+            read_timeout_ms: 100,
+            ..HostConfig::default()
+        })
+    }
+}
+
+/// Clean-room codec label (`1` = H.264, `2` = HEVC).
+pub fn codec_name(codec_raw: u32) -> &'static str {
+    match codec_raw {
+        1 => "H.264",
+        2 => "HEVC",
+        _ => "unknown codec",
+    }
+}
+
+/// Human-readable phase label.
+pub fn phase_label(phase: UiPhase) -> &'static str {
+    match phase {
+        UiPhase::Idle => "Idle",
+        UiPhase::Connecting => "Connecting",
+        UiPhase::Connected => "Connected",
+        UiPhase::Streaming => "Streaming",
+        UiPhase::Ended => "Ended",
+        UiPhase::Error => "Error",
+    }
+}
+
+/// Formats an fps value without trailing `.0` noise (30, 29.97, ...).
+pub fn format_fps(fps: f32) -> String {
+    if !fps.is_finite() {
+        return "?".to_owned();
+    }
+    if (fps - fps.round()).abs() < 0.005 {
+        format!("{fps:.0}")
+    } else {
+        let text = format!("{fps:.2}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// `1280x720 @ 30 fps` label for a format button or selection line.
+pub fn format_label(width: u32, height: u32, fps: f32) -> String {
+    format!("{width}x{height} @ {} fps", format_fps(fps))
+}
+
+/// Format entry label (`1280x720 @ 30 fps`).
+pub fn format_entry_label(entry: &FormatEntry) -> String {
+    format_label(entry.width, entry.height, entry.fps)
+}
+
+/// Snapshot-friendly copy of the selected format (`SelectedFormat` only
+/// derives `Debug + Clone`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectedInfo {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f32,
+    pub codec_raw: u32,
+    pub audio_enable: bool,
+}
+
+impl SelectedInfo {
+    /// Projects a host [`SelectedFormat`] into UI state.
+    pub fn from_selected(selected: &SelectedFormat) -> Self {
+        let selection = selected.selection;
+        Self {
+            width: selection.width,
+            height: selection.height,
+            fps: selection.fps,
+            codec_raw: selection.codec.to_raw(),
+            audio_enable: selection.audio_enable,
+        }
+    }
+
+    /// Whether `entry` is the selected format (fps compared with a small tolerance).
+    pub fn matches(&self, entry: &FormatEntry) -> bool {
+        self.width == entry.width
+            && self.height == entry.height
+            && (self.fps - entry.fps).abs() < 0.05
+    }
+
+    /// `1280x720 @ 30 fps · H.264 · audio on`
+    pub fn label(&self) -> String {
+        format!(
+            "{} · {} · audio {}",
+            format_label(self.width, self.height, self.fps),
+            codec_name(self.codec_raw),
+            if self.audio_enable { "on" } else { "off" }
+        )
+    }
+}
+
+/// First status line: phase, endpoint and peer identity when known.
+pub fn status_headline(
+    phase: UiPhase,
+    endpoint: &str,
+    peer_name: Option<&str>,
+    peer_uid: Option<&str>,
+) -> String {
+    let endpoint = if endpoint.is_empty() {
+        "not connected"
+    } else {
+        endpoint
+    };
+    let mut line = format!("{} · {endpoint}", phase_label(phase));
+    if let Some(name) = peer_name {
+        let _ = write!(line, " · Peer {name}");
+    }
+    if let Some(uid) = peer_uid {
+        let _ = write!(line, " · UID {uid}");
+    }
+    line
+}
+
+/// Second status line: selected format/codec/audio plus the audio output choice.
+pub fn selected_line(selected: Option<&SelectedInfo>, audio_output_label: &str) -> String {
+    match selected {
+        Some(selected) => format!(
+            "Selected: {} · output {audio_output_label}",
+            selected.label()
+        ),
+        None => format!("Selected: — · output {audio_output_label}"),
+    }
+}
+
+/// Describes a phone-originated button state event for the status panel.
+pub fn last_button_description(button: u32, value_bits: u32) -> String {
+    let name = match button {
+        BUTTON_AE_AWB_LOCK => "AE/AWB lock",
+        BUTTON_FLASH => "Flash",
+        BUTTON_MIRROR => "Mirror",
+        BUTTON_ZOOM => "Zoom",
+        BUTTON_NEXT_CAMERA => "Next camera",
+        6 => "ISO",
+        7 => "Exposure time",
+        8 => "Exposure bias",
+        9 => "White balance",
+        BUTTON_MIC => "Mic",
+        11 => "Close app",
+        12 => "Focus enable",
+        13 => "Battery",
+        BUTTON_SELECT_CAMERA => "Select camera",
+        _ => return format!("Button {button}: {value_bits} (0x{value_bits:08x})"),
+    };
+    match button {
+        7 | 8 => {
+            let value = f32::from_bits(value_bits);
+            if value.is_finite() {
+                format!("{name}: {value:.3}")
+            } else {
+                format!("{name}: 0x{value_bits:08x}")
+            }
+        }
+        _ => format!("{name}: {}", value_bits.cast_signed()),
+    }
+}
+
+/// `Last phone button: Zoom: 50` or `Last phone button: —`.
+pub fn last_button_line(last: Option<(u32, u32)>) -> String {
+    match last {
+        Some((button, value_bits)) => {
+            format!(
+                "Last phone button: {}",
+                last_button_description(button, value_bits)
+            )
+        }
+        None => "Last phone button: —".to_owned(),
+    }
+}
+
+/// Placeholder title shown over the dark preview while no frame is displayed.
+pub fn placeholder_title(phase: UiPhase) -> &'static str {
+    match phase {
+        UiPhase::Idle => "No preview yet",
+        UiPhase::Connecting => "Connecting to phone…",
+        UiPhase::Connected => "Connected — waiting for video",
+        UiPhase::Streaming => "Waiting for the first frame…",
+        UiPhase::Ended => "Session ended",
+        UiPhase::Error => "Session error",
+    }
+}
+
+/// Placeholder hint shown under [`placeholder_title`].
+pub fn placeholder_hint(phase: UiPhase, endpoint: &str) -> String {
+    let where_to = if endpoint.is_empty() {
+        "the phone"
+    } else {
+        endpoint
+    };
+    match phase {
+        UiPhase::Idle => "Connect to a phone to see its live camera feed here.".to_owned(),
+        UiPhase::Connecting => format!("Opening a TCP session to {where_to}…"),
+        UiPhase::Connected => {
+            "Handshake done. Frames appear as soon as the phone starts encoding.".to_owned()
+        }
+        UiPhase::Streaming => "The phone is streaming; decoding the first frame.".to_owned(),
+        UiPhase::Ended => "Press Connect to start a new session.".to_owned(),
+        UiPhase::Error => "See the status panel below for the error details.".to_owned(),
+    }
+}
+
+/// Truncates `text` to at most `max_chars` characters, appending `…` when cut.
+pub fn truncate_label(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Maps a press at `x` points on a track `width` points wide to zoom `0..=100`.
+pub fn zoom_from_track_x(x: f32, width: f32) -> i32 {
+    if width <= 0.0 || !x.is_finite() || !width.is_finite() {
+        return 0;
+    }
+    let fraction = (x / width).clamp(0.0, 1.0);
+    (fraction * 100.0).round() as i32
+}
+
+/// Converts a press in preview-view coordinates to normalized coordinates
+/// (`0..=1`) inside the aspect-fit video image. Returns `None` when the press
+/// lands on the letterbox bars or the frame size is invalid.
+pub fn normalize_preview_point(
+    px: f32,
+    py: f32,
+    view_w: f32,
+    view_h: f32,
+    frame_w: u32,
+    frame_h: u32,
+) -> Option<(f32, f32)> {
+    if !px.is_finite() || !py.is_finite() || view_w <= 0.0 || view_h <= 0.0 {
+        return None;
+    }
+    if frame_w == 0 || frame_h == 0 {
+        return None;
+    }
+    let frame_w = frame_w as f32;
+    let frame_h = frame_h as f32;
+    let scale = (view_w / frame_w).min(view_h / frame_h);
+    let disp_w = frame_w * scale;
+    let disp_h = frame_h * scale;
+    let x0 = (view_w - disp_w) / 2.0;
+    let y0 = (view_h - disp_h) / 2.0;
+    if px < x0 || px > x0 + disp_w || py < y0 || py > y0 + disp_h {
+        return None;
+    }
+    let nx = ((px - x0) / disp_w).clamp(0.0, 1.0);
+    let ny = ((py - y0) / disp_h).clamp(0.0, 1.0);
+    Some((nx, ny))
+}
+
+/// Validates canonical tightly-packed NV12 dimensions and data length.
+pub fn valid_nv12_layout(width: u32, height: u32, len: usize) -> bool {
+    if width < 2 || height < 2 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+        return false;
+    }
+    let Some(luma) = (width as usize).checked_mul(height as usize) else {
+        return false;
+    };
+    luma.checked_mul(3).is_some_and(|bytes| len == bytes / 2)
+}
+
+/// Builds a tap/lock focus command for normalized coordinates, or `None` for
+/// non-finite input.
+pub fn focus_tap_command(x: f32, y: f32) -> Option<ControlCommand> {
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    Some(ControlCommand::FocusPoint {
+        x: x.clamp(0.0, 1.0),
+        y: y.clamp(0.0, 1.0),
+        action: FocusAction::TapLock,
+    })
+}
+
+/// Builds the "auto / unlock" focus distance command.
+pub fn focus_auto_command() -> ControlCommand {
+    ControlCommand::FocusDistance {
+        flags: 0,
+        distance: -1.0,
+    }
+}
+
+/// UI-local state for the phone controls (optimistic, reset on every connect).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientState {
+    pub zoom: i32,
+    pub ae_locked: bool,
+    pub mic_on: bool,
+    pub mirror: bool,
+    pub flash_on: bool,
+}
+
+impl Default for ClientState {
+    fn default() -> Self {
+        Self {
+            zoom: 0,
+            ae_locked: false,
+            mic_on: true,
+            mirror: false,
+            flash_on: false,
+        }
+    }
+}
+
+impl ClientState {
+    /// Clamps and stores the zoom value.
+    pub fn set_zoom(&mut self, value: i32) -> i32 {
+        self.zoom = value.clamp(0, ZOOM_MAX);
+        self.zoom
+    }
+
+    /// Applies a relative zoom step and returns the clamped value.
+    pub fn step_zoom(&mut self, delta: i32) -> i32 {
+        self.set_zoom(self.zoom.saturating_add(delta))
+    }
+}
+
+/// Sliding-window FPS estimator driven by the host's decoded-frame counter.
+#[derive(Debug, Clone, Default)]
+pub struct RateMeter {
+    last_counter: u64,
+    window_start: Option<Instant>,
+    window_frames: u64,
+    fps: f32,
+}
+
+impl RateMeter {
+    /// Clears all state (new session or after disconnect).
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Feeds the latest cumulative counter at `now` and returns the smoothed FPS.
+    pub fn update(&mut self, counter: u64, now: Instant) -> f32 {
+        if counter < self.last_counter {
+            self.last_counter = counter;
+            self.window_start = Some(now);
+            self.window_frames = 0;
+            self.fps = 0.0;
+            return self.fps;
+        }
+        let delta = counter - self.last_counter;
+        self.last_counter = counter;
+        let start = *self.window_start.get_or_insert(now);
+        self.window_frames = self.window_frames.saturating_add(delta);
+        let elapsed = now.saturating_duration_since(start).as_secs_f32();
+        if elapsed >= 0.5 {
+            let sample = self.window_frames as f32 / elapsed;
+            self.fps = if self.fps <= 0.0 {
+                sample
+            } else {
+                self.fps * 0.6 + sample * 0.4
+            };
+            self.window_frames = 0;
+            self.window_start = Some(now);
+        }
+        self.fps
+    }
+
+    /// Last smoothed estimate.
+    pub fn fps(&self) -> f32 {
+        self.fps
+    }
+}

@@ -3,7 +3,9 @@
 
 use std::fmt;
 
-use iriun_proto::{Codec, FormatEntry, FormatList, FormatSelect, Frame, HostConstants, ProtoError};
+use phone_as_webcam_proto::{
+    Codec, FormatEntry, FormatList, FormatSelect, Frame, HostConstants, ProtoError,
+};
 
 /// Preferred auto-selected formats in priority order.
 pub const PREFERRED_FORMATS: [(u32, u32, f32); 2] = [(1280, 720, 30.0), (640, 480, 30.0)];
@@ -144,7 +146,7 @@ pub fn plan_handshake(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iriun_proto::{FormatSelect, MSG_FORMAT_SELECT, MSG_HOST_CONSTANTS};
+    use phone_as_webcam_proto::{FormatSelect, MSG_FORMAT_SELECT, MSG_HOST_CONSTANTS};
 
     fn list(entries: &[(u32, u32, f32)]) -> FormatList {
         FormatList::new(

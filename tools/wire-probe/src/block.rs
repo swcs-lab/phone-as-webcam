@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use iriun_proto::{DeviceBlock, FrameHeader, ProtoError, DEVICE_BLOCK_LEN, HEADER_LEN};
+use phone_as_webcam_proto::{DeviceBlock, FrameHeader, ProtoError, DEVICE_BLOCK_LEN, HEADER_LEN};
 
 use crate::args::BlockArgs;
 
@@ -26,7 +26,7 @@ pub enum BlockError {
         /// Why reading stopped.
         reason: &'static str,
     },
-    /// Header or device block failed iriun-proto validation.
+    /// Header or device block failed phone-as-webcam-proto validation.
     Protocol(ProtoError),
 }
 
@@ -96,7 +96,7 @@ pub fn read_device_block(stream: &mut TcpStream, timeout: Duration) -> Result<Ve
     Ok(buf.to_vec())
 }
 
-/// Validate and decode a raw 0x118-byte block using iriun-proto raw block
+/// Validate and decode a raw 0x118-byte block using phone-as-webcam-proto raw block
 /// APIs, returning the decoded block and parsed header.
 ///
 /// # Errors

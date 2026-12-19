@@ -1,4 +1,5 @@
-//! `wire-probe`: Phase 0 Iriun v2.9.7 wire probe and fixture capture CLI.
+//! `wire-probe`: Phase 0 clean-room wire probe and fixture capture CLI for
+//! compatible Android v2.9.7 peers.
 
 #![forbid(unsafe_code)]
 

@@ -1,0 +1,15 @@
+[package]
+name = "phone-as-webcam-sinks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cpal = "0.18"
+fs2 = "0.4"
+phone-as-webcam-media = { path = "../phone-as-webcam-media" }
+shared_memory = "0.12"
