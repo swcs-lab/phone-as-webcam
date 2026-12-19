@@ -22,6 +22,8 @@ Implementation code in this repository is derived from those behavioral
 documents only. Do not copy code or data from decompiled binaries or the
 original application.
 
+**Contributing:** read the [contributing guidelines](#contributing-guidelines) and [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
+
 ## Layout
 
 - `crates/phone-as-webcam-proto` — pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
@@ -146,6 +148,17 @@ The project's visual identity is **Outpaw** — a viewfinder with its fourth cor
 - Brand colours: Signal `#FF4F1F` · Ink `#111111` · Paper `#F7F7F4` ([`brand/colors.json`](brand/colors.json), [`brand/colors.css`](brand/colors.css))
 - Type: Space Grotesk + JetBrains Mono (SIL OFL 1.1, files in [`brand/fonts/`](brand/fonts/))
 
-## Contributing
+## Contributing guidelines
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR: it covers the clean-room rules, development setup for the Rust workspace / Android sender / Windows virtual cameras, verification commands, commit and review conventions, and how to report bugs or security issues. Proposed features are tracked in [`docs/FEATURE_REQUESTS.md`](docs/FEATURE_REQUESTS.md).
+Contributions are welcome. Read the full guide in [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR — it covers setup for the Rust workspace, Android sender and Windows virtual cameras, verification commands, commit/PR conventions, and reporting. The essentials:
+
+- **Clean-room only.** Derive code and assets from the behavioral specs in `docs/` and public platform APIs — never from decompiled binaries, leaked sources or reference-app assets. Do not paste vendor captures or disassembly into issues, tests or fixtures.
+- **Keep the wire compatible.** Protocol work must reference and update `docs/ANDROID_PROTOCOL_SPEC.md` / `docs/DESKTOP_PROTOCOL_SPEC.md`, add tests in `phone-as-webcam-proto`, and explain compatibility with Android v2.9.7 / desktop peers. Don't invent messages or repurpose fields without a spec change.
+- **Verify before review.** Run `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`; build the Android sender with Gradle 8.14.9; run `mf-vcam-selftest.exe` or target-app checks when touching virtual cameras. State exactly what you tested and on which device/OS.
+- **Respect the unsafe boundary.** Core crates stay `#![forbid(unsafe_code)]`; `sinks` and `winmedia` allow scoped, audited `unsafe` helpers only as documented in the guide.
+- **Keep changes focused.** One concern per PR, match the surrounding style, update READMEs/specs with behavior changes, and use Conventional Commits with scopes (`feat(android): ...`, `fix(host): ...`, `docs: ...`). PR notes should say what changed, why, how it was tested and what is not covered.
+- **Protect privacy.** Never commit or attach passcodes, device UIDs, LAN IPs, raw camera/audio dumps, `.pcap` or `.bin` captures. `tools/fixtures/raw/` and `tools/fixtures/personal/` are gitignored for this reason.
+- **Security reports are private.** Use a GitHub security advisory or contact the maintainers directly; do not open a public issue for a vulnerability.
+- **Brand and docs.** Follow [`brand/guidelines.md`](brand/guidelines.md) for logo, icon and banner work; third-party names/marks are not used as branding.
+
+New features: check [`docs/FEATURE_REQUESTS.md`](docs/FEATURE_REQUESTS.md) first (battery percentage, microphone routing, landscape/portrait detection are already proposed) and follow its FR format. Bugs and questions: open an issue at <https://github.com/swcs-lab/phone-as-webcam/issues> with steps, environment and redacted logs. Maintainers review PRs on a best-effort basis; there is no CI pipeline yet, so the author's verification notes and a reviewer's checks are the gate.
