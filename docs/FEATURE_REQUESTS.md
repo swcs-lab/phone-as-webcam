@@ -1,13 +1,13 @@
-# Feature requests — battery %, microphone, orientation, format pickers and multi-device
+# Feature requests — battery %, microphone, orientation, pickers, multi-device, failover, tray, transforms, cross-platform and dual cameras
 
 | | |
 |---|---|
 | **Status** | Proposed — open for triage |
 | **Requested** | 2026-12-20 |
 | **Requested by** | Project owner |
-| **Surfaces** | Windows host / desktop GUI; Android sender for FR-003 and for FR-005 (QR scanner and device-name setting) |
-| **Protocol impact** | None for FR-001–FR-004 (FR-004 consumes the existing `0x0a` format list); FR-005 needs a new local QR pairing/multi-device flow — both specs, `phone-as-webcam-proto` tests and a compatibility note — plus an Android QR scanner; FR-006 is host/UI only |
-| **Related docs** | [`README.md`](../README.md), [`DESKTOP_PROTOCOL_SPEC.md`](DESKTOP_PROTOCOL_SPEC.md), [`ANDROID_PROTOCOL_SPEC.md`](ANDROID_PROTOCOL_SPEC.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`ANDROID_IMPLEMENTATION_PLAN.md`](ANDROID_IMPLEMENTATION_PLAN.md), [`android/README.md`](../android/README.md), [`SECURITY.md`](../SECURITY.md), [`brand/guidelines.md`](../brand/guidelines.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md) |
+| **Surfaces** | Desktop host + GUI on Windows, Linux and macOS for FR-007–FR-010 (FR-010 is the cross-platform umbrella); Windows virtual camera/mic endpoints for FR-005/FR-011 and per-platform backends in FR-010; Android sender for FR-003, FR-005, FR-007 and FR-011, plus cross-platform builds in FR-010; new iOS sender in FR-010 |
+| **Protocol impact** | None for FR-001–FR-004, FR-008 and FR-009 (FR-004 consumes the existing `0x0a` list; FR-008/FR-009 are local GUI/pipeline changes). FR-005 needs a new local QR pairing/multi-device flow; FR-007 builds on the existing `0x01` UID (identity contract clarified, no new wire message unless failover needs one); FR-006 is host/UI only; FR-010 keeps Android v2.9.7 compatibility and adds an iOS implementation of the same specs; FR-011 needs a negotiated dual-stream and per-stream control extension. Any wire/behavior change updates both specs, adds `phone-as-webcam-proto` tests and a compatibility note. |
+| **Related docs** | [`README.md`](../README.md), [`DESKTOP_PROTOCOL_SPEC.md`](DESKTOP_PROTOCOL_SPEC.md), [`ANDROID_PROTOCOL_SPEC.md`](ANDROID_PROTOCOL_SPEC.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`ANDROID_IMPLEMENTATION_PLAN.md`](ANDROID_IMPLEMENTATION_PLAN.md), [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`SECURITY.md`](../SECURITY.md), [`brand/guidelines.md`](../brand/guidelines.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md) |
 
 ## Summary
 
@@ -19,8 +19,13 @@
 | **FR-004** | Resolution + FPS dropdown pickers with advertised-FPS detection | Desktop host GUI + host format state | P1 | M |
 | **FR-005** | Multi-device connection: device list, QR pairing, automatic virtual camera/mic per device | Host session manager + desktop GUI + transport + Windows virtual endpoints + Android sender | P1 | XL |
 | **FR-006** | Per-device settings accordions and multi-device preview | Desktop GUI + host/UI bridge | P1 | L |
+| **FR-007** | Auto-reconnect and Wi-Fi ↔ USB/ADB failover with stable device identity | Host transport + session supervisor + Android identity + GUI | P1 | L |
+| **FR-008** | System tray, global hotkeys and background mode | Desktop GUI + platform integration | P1 | S–M |
+| **FR-009** | Host-side video transform controls | Host decode/video sink + desktop GUI | P1 | M |
+| **FR-010** | Cross-platform host (Windows/Linux/macOS) and sender (Android/iOS) | Host/UI/platform backends + virtual sinks + Android/iOS apps + build/docs | P1 | XL |
+| **FR-011** | Simultaneous front + back cameras from one phone | Android camera pipeline + proto/host + virtual-camera endpoints + GUI | P1 | XL |
 
-**Suggested order:** FR-001 → FR-004 → FR-003 → FR-002 → FR-005 → FR-006. Battery is a small, self-contained win on data the phone already sends; format dropdowns are a contained host/UI improvement using data already advertised in `0x0a`; orientation fixes a known sender limitation; virtual-microphone routing is the prerequisite decision for per-device virtual microphones; multi-device (FR-005) and its per-device settings/preview (FR-006) are the largest architectural changes and should land last.
+**Suggested order:** FR-001 → FR-004 → FR-003 → FR-008 → FR-009 → FR-002 → FR-005 → FR-006 → FR-007 → FR-011 → FR-010. Battery and format dropdowns are contained wins on data the phone already sends; orientation and host transforms fix common framing problems; tray/hotkeys/background mode improve daily use before multi-device; virtual-microphone routing is the prerequisite decision for per-device virtual microphones; multi-device (FR-005) and its per-device settings/preview (FR-006) make reconnect/failover (FR-007) and dual-camera endpoints (FR-011) much cleaner; cross-platform host and sender support (FR-010) is the largest architectural change and should be phased, while FR-008/FR-009 should keep their platform boundaries clean so the port does not have to unwind Windows-only assumptions.
 
 Sizes are rough t-shirt estimates for planning, not commitments. "P1" means "next user-facing polish", not a guarantee for a specific release.
 
@@ -403,7 +408,7 @@ A desktop can only use one phone at a time, and the only camera/microphone endpo
 #### Virtual camera and microphone per device
 
 - **FR-005.7 — Automatic endpoints.** When a device connects/becomes active, the host automatically creates/enables a virtual camera endpoint and a virtual microphone endpoint for that device — without a per-device manual registration wizard or UAC prompt each time. Endpoints become selectable in Windows apps while the device is connected, and are removed/disabled/cleaned up when the device disconnects or is removed, without disturbing other devices.
-- **FR-005.8 — Naming convention.** Both endpoints display as `P.A.W: <device name>` (prefix exactly `P.A.W: `, then the device name). `<device name>` comes from a name setting in the Android app (the same name shown in the device list and sent in the `0x01` device block). Examples: camera `P.A.W: Pixel 7`, microphone `P.A.W: Pixel 7`.
+- **FR-005.8 — Naming convention.** Both endpoints display as `P.A.W: <device name>` (prefix exactly `P.A.W: `, then the device name). `<device name>` comes from a name setting in the Android app (the same name shown in the device list and sent in the `0x01` device block). Examples: camera `P.A.W: Pixel 7`, microphone `P.A.W: Pixel 7`. When the phone is in FR-011 simultaneous front + back mode, its two virtual camera endpoints are the exception: the base name stays the same and the suffix ` (front)` or ` (back)` is appended at the very end, e.g. `P.A.W: Pixel 7 (front)` and `P.A.W: Pixel 7 (back)`; the virtual microphone keeps the unsuffixed base name.
 - **FR-005.9 — Name sanitization and uniqueness.** Handle missing/empty names with a fallback (e.g. `Android device`), strip/control-character sanitization, UTF-8-safe truncation to the wire field limit (`0x100` bytes including terminator) and Windows endpoint name limits. If two connected devices share a name, disambiguate deterministically (e.g. derived suffix) so both endpoints are distinguishable and stable; the list/accordion shows the same effective name. Reconnecting the same device reuses its endpoints without creating duplicates.
 - **FR-005.10 — Virtual camera isolation.** Each device's camera feeds only its own virtual camera endpoint, with its own per-device SHM slot/name or equivalent isolation (the current single `phone_as_webcam_nv12_v1`/single MF camera CLSID and single cross-session mirror are not sufficient). Update the Rust publisher/reader, both C++ virtual cameras and the SHM contract docs in sync; keep the single-reader lock, header magic/version and triple-buffer semantics per device. Media Foundation virtual camera constraints (Windows 11 22000+, one-time elevated install; legacy DirectShow per-user HKCU) must be respected: automatic per-device creation must not require interactive admin per device; if the OS/privilege state prevents it, show an actionable error/limited mode instead of failing silently.
 - **FR-005.11 — Virtual microphone isolation.** Each device's audio (48 kHz mono Opus decoded/resampled with existing drift control) routes to its own virtual microphone endpoint named `P.A.W: <device name>`, independent of other devices. Users can enable/disable the microphone per device (button 10) with per-device status; one device's mic mute/disconnect does not affect the others. This requires a Windows virtual audio endpoint mechanism that supports multiple named capture endpoints — i.e. the FR-002 Option B virtual audio device (or an explicitly defined equivalent). A single third-party virtual cable (FR-002 Option A) cannot provide automatically created per-device endpoints; document this dependency/limitation honestly.
@@ -548,10 +553,463 @@ Preview
 
 ---
 
+## FR-007 — Auto-reconnect and Wi-Fi ↔ USB/ADB failover with stable device identity
+
+### Summary
+
+Remember every phone by a stable, install-persistent 128-bit device identity, automatically reconnect when a session drops, and fail over between Wi-Fi and USB/ADB for the same phone. The device's identity — not its IP address, port or USB serial — is the key used to recognize it after a transport switch, so plugging in the cable after Wi-Fi drops (or unplugging it and returning to Wi-Fi) resumes the same device, settings and virtual camera/mic endpoints instead of showing a new phone.
+
+### Current behavior
+
+- **Android identity.** The clean-room sender's `SenderService.loadOrCreateUid()` generates a random 16-byte UID on first run and persists its 32-hex form in SharedPreferences (`uid`); the reference v2.9.7 sender stores a `UUID.randomUUID()` split across `pref_id0`/`pref_id1` in SharedPreferences (see `ANDROID_PROTOCOL_SPEC.md` §2). Both expose the same 16 bytes in the `0x01` device block, as the 32-hex DNS-SD instance name, and inside the UDP 4698 / TCP 4697 device blocks. The value survives normal restarts and app updates, but uninstall, clearing app data or a factory reset generates a new one; backup/device transfer could copy it to another device if not excluded.
+- **Host discovery.** `phone-as-webcam-transport` already keys discovered peers by UID and merges DNS-SD, UDP multicast and ADB peers (`adb.rs` reads the phone's device block through a forwarded 4697 port and records the UID). The ADB watcher can forward 4697/4699 and track serials, but the session layer has no persistent device record that uses this key across transports.
+- **Session lifecycle.** `host/src/session.rs` makes one connection attempt chosen by the GUI or CLI (`Connect`, `--connect`, `discover --connect-uid`). On a drop, timeout or network change the session ends/errors and the GUI returns to idle; the user must reconnect manually. Disconnect/Stop is terminal. There is no retry supervisor, backoff, transport preference or Wi-Fi ↔ USB handoff. The GUI also assumes one fixed endpoint field.
+- **Endpoints.** The current single session publishes one fixed SHM name / one virtual camera and has no per-device endpoint registry; FR-005 introduces per-device endpoints and FR-006 the per-device UI. Failover must build on (or design for) that registry from the start.
+
+### Problem
+
+Wi-Fi is occasionally unstable or changes networks, while a USB cable is often plugged in later (or removed after a session starts). Today the host treats each endpoint as a different connection attempt: the user must click Connect again, re-enter or confirm connection settings, and the phone may get new virtual endpoints or be treated as a second device. That defeats the point of a webcam that "just stays connected" during a meeting. The phone also needs a trustworthy identity contract so the host can tell "same phone, new path" from "different phone", without relying on MAC addresses or other restricted/OS-resettable hardware identifiers.
+
+### Goals
+
+1. Give each phone one stable, unique, documented device identity that does not change when the user renames it, switches camera/format, or changes transport.
+2. Automatically reconnect an active/remembered device after an unexpected disconnect with bounded exponential backoff and visible status.
+3. Fail over automatically between Wi-Fi and USB/ADB when the current path drops or when the same phone appears on a better path, preserving identity, endpoint names and settings.
+4. Never duplicate sessions, decoders, SHM writers or virtual camera/mic endpoints during reconnect or failover; keep other devices independent (FR-005).
+5. Keep the existing passcode gate and local-first/security model intact: identity is a routing key, not authentication.
+
+### Non-goals
+
+- Cloud/internet rendezvous, accounts, or connecting devices across different networks.
+- Deriving identity from IMEI, serial number, Bluetooth/Wi-Fi MAC or another restricted hardware identifier; no "guaranteed unique across factory resets" claim.
+- NAT traversal, tunnelling, or new transports beyond the existing Wi-Fi TCP session and ADB port forwarding (iOS USB discovery belongs to FR-010).
+- Making UID a secret or auth bypass; a fresh TCP session still answers `0x17` with the passcode when one is configured.
+- Zero-frame-loss switching; a short handoff gap (target ≤ 5 s to resume frames after the alternate transport is available) is acceptable.
+
+### Requirements
+
+#### Stable device identity
+
+- **FR-007.1 — Canonical identity.** The existing 16-byte UID in `0x01` remains the wire identity. The clean-room Android sender generates it once with a CSPRNG (`SecureRandom`, 128 bits) on first run and persists it in app-private storage that survives restarts and app updates. It must not be derived from hardware identifiers (`IMEI`, `MAC`, serial) or `ANDROID_ID`, and must not depend on display name, locale, camera selection, format, port or transport.
+- **FR-007.2 — Lifecycle boundaries.** Document the exact reset boundaries: clearing app data, uninstall/reinstall, or factory reset creates a new identity (old device settings/endpoints become orphaned and are cleaned or offered for removal). Exclude the identity from Android Auto Backup/device-to-device transfer (for example `noBackupFilesDir` or backup-exclusion rules) so restoring a backup on another phone cannot duplicate the same ID. Provide an explicit advanced "Reset device identity" action only as an opt-in that warns about re-pairing.
+- **FR-007.3 — Uniqueness and collision handling.** 128 random bits provide negligible collision probability; treat collisions as an error, not as the same device. If two live transports/devices report the same UID at once, never merge them silently into one endpoint: log/surface a duplicate-identity warning and keep separate connections or reject the ambiguous second claim deterministically. Update both protocol specs (and the clean-room sender's docs) to state the UID persistence contract; the wire layout does not change.
+
+#### Automatic reconnect
+
+- **FR-007.4 — Retry supervisor.** After an unexpected drop, timeout, TCP error or in-band failure for a device that was connected (or is remembered/reconnecting), the host keeps a supervisor that retries automatically without user action. Use bounded exponential backoff with jitter (suggested 0.5 s, 1 s, 2 s, 4 s, 8 s, 15 s, 30 s cap), attempt counters and timers driven off the session/transport event loop — no busy loop, blocking sleep or RX stall. Explicit Disconnect/Stop/Remove/Quit cancels retries immediately; a manual **Retry now** resets the delay.
+- **FR-007.5 — Re-negotiation.** Every reconnect opens a fresh TCP session and re-runs discovery/handshake: answer a fresh `0x17` challenge with the configured/remembered passcode (prompt or focus the window if it is missing rather than bypassing auth), refresh `0x0a`/`0x18`, and restore the previous format/codec/camera/settings if still advertised; otherwise fall back deterministically as FR-004/FR-006 define and show the fallback. Reconnected identity enables FR-006 per-device state restoration.
+- **FR-007.6 — Scope of retries.** GUI/daemon-style sessions retry by default while the app is running. Preserve the bounded one-shot behavior of `phone-as-webcam --seconds` for scripts/tests; expose a `--reconnect` (or equivalent) switch for CLI users who want the supervisor there. Add a clear per-device state (`Reconnecting (attempt N, next in Xs)`, last error, transport) and let the user cancel/stop.
+
+#### Wi-Fi ↔ USB/ADB failover
+
+- **FR-007.7 — Transport-independent endpoint index.** Maintain known candidate endpoints per UID: IP/host:port from DNS-SD/UDP/direct config, plus ADB serial and locally forwarded port learned from the ADB watcher's 4697 device block. Matching always uses the UID learned from `0x01`/device-info, never the IP/port/serial/name alone. A changed IP or new local ADB forward port updates candidates for the same identity.
+- **FR-007.8 — Failover policy.** When the active path fails, try other available candidates for the same UID immediately before entering backoff (preferring ADB/USB when healthy, otherwise Wi-Fi). When a phone appears on ADB while the host is disconnected/reconnecting for that UID, connect over ADB automatically. When an active Wi-Fi session's phone is plugged into ADB and the same UID is recognized, perform a host-side handoff (establish the new session, then stop the old one) within a short bounded window; if the cable is unplugged, try the known Wi-Fi candidate again. Document the default USB-first preference (and any user override) so behavior is predictable.
+- **FR-007.9 — ADB hygiene.** Use the existing watcher/forwarder; create/remove only forwards owned by the host and never run `adb kill-server`. Handle unauthorized/offline/MIUI USB states as retryable reasons with actionable status. Clean up forwards on handoff, disconnect and exit.
+- **FR-007.10 — No duplicate state.** During handoff only one active video/audio publisher owns the device's endpoints at a time. Tear down the old decoder/queues/publisher before the new one publishes (or atomically swap under the device supervisor) so no two SHM writers or duplicate virtual camera/mic entries appear; reuse the same per-device endpoints/SHM names from FR-005 and preserve FR-006 settings. The old transport is closed even if the new one fails later; on failure, clean up and continue retrying.
+
+#### Security, tests and docs
+
+- **FR-007.11 — Identity is not authentication.** A matching UID never skips `0x17`/passcode authentication or bypasses FR-005 pairing rules. Do not treat UID as a secret, do not log passcodes, and avoid logging real UIDs in committed artifacts; redact per FR-006/privacy rules. Note that an unauthenticated LAN peer can spoof a UID — passcode/pairing remains the trust gate.
+- **FR-007.12 — Tests and docs.** Add pure tests for identity persistence/reload (including malformed stored values), candidate matching by UID across transports, deterministic backoff/jitter with a fake clock, failover/handoff transitions, duplicate-UID detection and endpoint-reuse/no-duplicate guarantees. Manual/integration checks with a real Android phone: Wi-Fi connect → drop Wi-Fi/plug USB → auto resume; unplug USB → return over Wi-Fi; plug USB during Wi-Fi → handoff; cancel/Stop stops retries; passcode-protected reauth; two-device isolation if FR-005 landed. Update `README.md`, `android/README.md`, both protocol specs' identity notes, `IMPLEMENTATION_PLAN.md` and `SECURITY.md` if the threat model text needs the spoofing caveat.
+
+### UX sketch
+
+```
+P.A.W: Pixel 7   Reconnecting… (attempt 3, next in 4 s)
+  Last path: Wi-Fi 192.168.1.8:4699   Last error: connection timed out
+  [ Retry now ]  [ Disconnect ]
+
+After plugging USB:
+P.A.W: Pixel 7   ● Connected via USB/ADB (same device)   1280x720 @ 30
+  Handoff from Wi-Fi complete · virtual camera/mic unchanged
+```
+
+### Acceptance criteria
+
+- [ ] The clean-room sender keeps the same 16-byte UID across app restarts/updates, name changes, camera changes and transport changes; the value is generated once with 128-bit randomness, is not derived from hardware identifiers, is excluded from backup, and its reset boundaries are documented in code/docs.
+- [ ] With a phone connected over Wi-Fi, dropping Wi-Fi and plugging USB/ADB makes the host recognize the same UID and resume the session automatically within the configured retry/handoff window, with the same device entry, settings and virtual endpoints (no second device, no duplicate camera/mic).
+- [ ] Unplugging the USB cable while Wi-Fi is reachable resumes over Wi-Fi; plugging USB while Wi-Fi is active triggers the documented handoff without duplicate sessions/SHM writers; if no path is available the status shows attempts/backoff and manual Retry/Cancel works.
+- [ ] Explicit Disconnect/Stop cancels retries; a passcode-protected phone still requires a valid `0x17` reply after reconnect; UID spoofing does not bypass auth.
+- [ ] Duplicate live UID claims are surfaced deterministically and never silently merge two phones into one endpoint; candidate endpoints update when IP/ADB port changes.
+- [ ] CLI one-shot `--seconds` behavior is unchanged by default; reconnect is opt-in for CLI; GUI auto-reconnect works with hidden/background UI.
+- [ ] Pure tests and real-device Wi-Fi/USB failover evidence are included; docs/spec identity notes updated; no duplicate endpoints or leaked ADB forwards on failure/exit.
+
+### Technical notes
+
+- **Touch points:** `android/app/src/main/java/dev/phoneaswebcam/sender/SenderService.kt` (`loadOrCreateUid`, persist/migrate UID, backup exclusion), `Discovery.kt` (UID hex advertisement), both protocol specs (UID contract), `crates/phone-as-webcam-transport/src/{adb,peers}.rs` (existing UID-keyed peer merge and ADB serial/forward handling), `crates/phone-as-webcam-host/src/{session,ui,args}.rs` (supervisor/retry state, candidate transport loop, device-scoped snapshot/status), and FR-005's device manager/endpoint registry.
+- Prefer a pure `ReconnectPolicy`/`DeviceEndpointIndex` state machine (clock-injected) feeding session attempts; keep all retry work off RX/UI threads and bounded. Reuse the existing session function per attempt; do not leak threads on cancel. Handle ADB forward port allocation/cleanup centrally.
+- On Android, if the existing SharedPreferences UID is present, keep it (wire continuity) and move/ensure a no-backup copy; invalid/empty stored value regenerates once and logs an error without leaking the value. The reference v2.9.7 persistence behavior cannot be changed; document that clearing its data changes its UID too.
+- This is not a wire-layout change; if a future extension adds explicit transport/failover metadata, both specs + proto tests + compatibility note are required first.
+
+### Risks / open questions
+
+- **"Never changes" vs OS reset.** No privacy-respecting app-scoped ID can survive uninstall/factory reset without hardware identifiers; the request is implemented as a durable install identity with explicit reset boundaries and excluded from backup. Confirm that is acceptable or revisit if a user-visible identity-reset flow is desired.
+- **ADB availability.** USB debugging must be enabled/authorized; MIUI and some OEMs restrict ADB; USB tethering without ADB is not the same path. iOS has no ADB (FR-010).
+- **Handoff glitches.** Decoder/SHM/endpoint handoff timing and virtual-camera app caching; target short bounded gap, test with consumer apps.
+- **Security expectations.** UID is spoofable on a LAN; passcode/pairing remains required and the threat model should say so.
+- **Reference sender identity.** Its UID can change when app data is cleared; that is outside clean-room control.
+
+---
+
+## FR-008 — System tray, global hotkeys and background mode
+
+### Summary
+
+Turn the desktop GUI into a proper background-capable tray application: closing the window can keep streaming in the tray, the tray menu exposes the main actions and status, and configurable system-wide hotkeys toggle streaming, mute the microphone and show/hide the window even while another application has focus. Explicit Quit remains the only action that terminates the process.
+
+### Current behavior
+
+- `crates/phone-as-webcam-ui/src/app.rs` uses nsh's `desktop::set_tray(...)` to show a minimal tray icon with a single **Quit** item; `desktop::on_app_quit` stops the session and waits briefly for cleanup. Closing the window follows the same nsh quit path, so the app exits and the session stops.
+- The GUI is Windows-only (`nsh-platform-windows`), has no background/close-to-tray mode, no rich tray menu, no status reflected in the tray, and no global hotkeys. Its controls live in the single window; there is no single-instance guard. FR-005/FR-006 will add multi-device controls; FR-008 should route any tray actions through the same per-device controller.
+
+### Problem
+
+Users run a webcam sender during meetings and often minimize or hide the window; exiting when the window closes kills the camera feed. Opening the GUI to mute the microphone or stop streaming interrupts other work, and there is no way to use the app from the tray or a keyboard shortcut. Conversely, a background app must not leave ghost processes, duplicate instances, leaked hotkeys or a hidden session the user cannot stop.
+
+### Goals
+
+1. A complete tray icon/menu/tooltip that reflects real connection/stream state and exposes Show/Hide, Stop/Start streaming, Mute/Unmute mic, device selection when applicable, and explicit Quit.
+2. A background mode where closing the window hides it to the tray while streaming, audio and virtual endpoints keep running.
+3. User-configurable system-wide hotkeys for at least show/hide window, toggle streaming and toggle microphone mute, with conflict/failure feedback and persistence.
+4. One lifecycle and command path: tray, hotkeys and window controls all go through the same controller/UI bridge commands, with no duplicate instances or silent state drift.
+
+### Non-goals
+
+- Auto-start at login, installer creation or scheduled tasks (can be a later follow-up).
+- A background Windows service or running without a logged-in desktop session.
+- Low-level keyboard hooks/keyloggers, macros, or app-specific automation beyond registered hotkeys.
+- Redesigning the existing panels except for the per-device tray/action mapping required by FR-005/FR-006.
+- Cross-platform tray/hotkey implementations in this FR; FR-010 defines the platform abstraction (FR-008 should use it from the start where practical).
+
+### Requirements
+
+- **FR-008.1 — Tray icon and menu.** Keep a persistent tray icon while the app runs, using an Outpaw asset from `brand/` (per `brand/guidelines.md`). The context menu and tooltip show live state: app/device status (idle/connecting/streaming/reconnecting/error, and transport if FR-007 is present), connected device name(s) and active format when available, plus actions **Show/Hide window**, **Start/Stop streaming** (Connect/Stop using the last saved connection configuration when idle), **Mute/Unmute microphone** (enabled only when a session is active; sends button 10 and follows echo state), device selection for multi-device (FR-005/FR-006), and **Quit**. Disable actions that cannot run in the current state rather than failing silently; menu labels/state refresh from the controller and are not colour-only signals.
+- **FR-008.2 — Background mode and close behavior.** Add a persisted preference for closing the window: **Hide to tray / keep streaming** vs **Quit application**. When hide-to-tray is active (and in background mode), the window hides while the active session, decoding, audio and virtual camera/mic keep running; the preview may pause rendering while hidden to save CPU/GPU but the video sink/SHM path must continue publishing. Tray Show/double-click restores the window. **Quit** from the tray/menu/window (or the quit preference) performs the existing clean shutdown (`Stop`, bounded wait, join/reap), releasing sessions, SHM, tray icon and hotkeys. If no session is active, hiding still leaves the app available in the tray until Quit.
+- **FR-008.3 — Global hotkeys.** Let users configure OS-registered global hotkeys (persisted per user) for at least: show/hide window, toggle streaming (Connect/Stop using the remembered configuration), and mute/unmute microphone; optionally add switch-to-next-device/toggle mirror if exposed. Hotkeys must be blank/disabled by default or use clearly documented defaults that are checked for conflicts; include a key-capture UI that does not fire its own hotkey while being configured. Registration failures/conflicts with other applications must be shown explicitly (which action failed and why) and never silently swallowed; changing/clearing bindings unregisters the old hotkey; all hotkeys unregister on quit. Use documented OS hotkey APIs (for example `RegisterHotKey`/`UnregisterHotKey` on Windows), not low-level keyboard hooks.
+- **FR-008.4 — Single command/lifecycle path.** Tray actions and hotkeys dispatch through the same UI controller/backend commands as window controls (device-scoped where FR-005/FR-006 apply), with current state available whether the window is visible or hidden. Tray/hotkey state updates the visible UI if shown. Guard against double actions while connecting/stopping; hotkeys pressed while the passcode dialog is needed should focus/show the window or report clearly rather than hanging. Enforce a single running app instance per user (focus/show the existing window instead of spawning a second tray icon/session) with a clear mechanism and test.
+- **FR-008.5 — Feedback and errors.** Hotkey/tray actions produce subtle confirmation (tray tooltip/menu state update, and optionally an OS notification for connect/disconnect/errors when hidden), without noisy per-frame notifications. Errors (failed connect, microphone unavailable, hotkey conflict) remain visible in the UI/log and, when hidden, are surfaced via tray/notification or by showing the window.
+- **FR-008.6 — Persistence and platform.** Persist the close-to-tray preference, hotkey bindings and last-used tray/device selection per user; load them safely (invalid/corrupted config falls back to defaults). Keep tray/hotkey code behind a small platform integration layer so FR-010 can supply Linux/macOS backends; if a platform lacks tray/global-hotkey support, explain the limitation and fall back to normal window close behavior instead of crashing.
+- **FR-008.7 — Tests and docs.** Add pure tests for action/tray-menu state mapping, hotkey parsing/validation/conflict reporting, close-to-tray decision and single-instance/action deduplication; manual Windows checks: close window → tray keeps streaming and virtual camera works, tray menu actions match states, hotkeys work while another app is focused, conflicting binding shows an error, second launch focuses the first, Quit stops everything and removes the tray/hotkeys. Update `README.md` and `crates/phone-as-webcam-ui/README.md` (and any tray/hotkey docs) with the preference, default bindings and limitations.
+
+### UX sketch
+
+```
+Tray menu
+  P.A.W · Streaming · P.A.W: Pixel 7 · 1280x720 @ 30
+  Show window
+  Stop streaming
+  Mute microphone
+  Devices ▸
+  Quit
+
+Settings · Hotkeys
+  Show / hide window     [ Ctrl+Alt+W  ]  [ Clear ]
+  Toggle streaming       [ Ctrl+Alt+S  ]
+  Mute microphone        [ Ctrl+Alt+M  ]
+  Close button           ( ) Hide to tray   (•) Quit application
+```
+
+### Acceptance criteria
+
+- [ ] With hide-to-tray enabled, clicking the window close button hides the window while streaming/audio/virtual camera continue; the tray icon remains and Show restores the window; Quit stops the session and exits cleanly.
+- [ ] Tray menu reflects live state (idle/connected/device/format) and its Start/Stop, Mute/Unmute and Show/Hide actions affect the same session as the window controls; disabled states are honest.
+- [ ] Configurable global hotkeys for show/hide, toggle streaming and mute/unmute work while another application has focus, update visible/tray state, and unregister on quit/change; a conflicting registration shows a clear error and no hotkey is silently lost.
+- [ ] A second launch focuses/shows the existing instance instead of creating another tray icon/session; passcode-required/background reconnect behavior does not hang.
+- [ ] Preferences and bindings survive restart; corrupt config falls back safely; hiding pauses only optional preview rendering, never the SHM/virtual-camera feed.
+- [ ] Pure tests and manual Windows verification evidence are included; docs updated; platforms without tray/hotkey support fail gracefully.
+
+### Technical notes
+
+- Current tray code is in `crates/phone-as-webcam-ui/src/app.rs` (`desktop::set_tray`, `desktop::tray()`, `on_app_quit`); nsh 0.10 exposes limited tray support. Verify whether nsh's tray API can host a dynamic menu/icon or add a narrowly scoped platform integration (using the same event loop/command dispatch and brand assets). Avoid low-level keyboard hooks; use `RegisterHotKey` on Windows (or the cross-platform abstraction selected by FR-010). Any new crate must be MIT/Apache-2.0 compatible and reviewed.
+- Route actions through `ui/src/controller.rs`/`backend.rs` signals so tray/hotkeys share state with panels; background/hidden preview is a renderer concern (`PreviewSlot`/`Nv12Renderer`); the host session continues independently.
+- Make the close-to-tray behavior a controller decision rather than scattered window code; single-instance can use a per-user mutex/lock file or window activation handoff; persist settings in the existing per-user app config/log directory.
+- FR-005/FR-006 require device-scoped actions: design the tray command enum with an optional device id now so multi-device does not require a second action path.
+
+### Risks / open questions
+
+- **nsh tray limitations.** The current nsh 0.10 tray may only support a quit item; a dynamic menu/tooltip may require a platform crate or a follow-up when nsh supports it. Validate early on Windows.
+- **Hotkey conflicts.** Default hotkeys can clash with OS/IDE/meeting shortcuts; prefer unset defaults with an easy settings UI, or document defaults clearly. Global hotkeys can be blocked by elevated apps/UAC — report registration failure.
+- **Background resource use.** Hidden preview should pause GPU work when possible, but background streaming must remain reliable; measure CPU/GPU when hidden.
+- **Single-instance UX.** Focusing an existing window across virtual desktops/elevation boundaries can vary; document behavior.
+
+---
+
+## FR-009 — Host-side video transform controls
+
+### Summary
+
+Add per-device video transform controls in the host: rotate in 90° steps, mirror/flip, crop/zoom and fit/fill/letterbox framing. The host applies the transform to decoded NV12 frames before publishing to both the GUI preview and the virtual-camera shared memory, so every consumer sees the same corrected image without changing the phone's encoder or wire protocol.
+
+### Current behavior
+
+- The Android sender bakes rotation/mirror into the encoded video (`VideoPipeline.updateUvMatrix()`, display/sensor rotation, button 3 mirror); the host decodes frames into NV12 and forwards them to `PreviewHub` for the GUI and to `ShmFramePublisher`/`CrossSessionShmPublisher` via `video_sink_loop`. `video_sink_loop` already recreates mappings when frame geometry changes (`video_sink_resizes`), and preview/virtual-camera readers consume the NV12 header's width/height.
+- The desktop GUI renderer aspect-fits NV12 frames into its viewport (letterbox/pillarbox) and maps preview clicks to tap-to-focus coordinates, but has no user controls for rotation, mirror/flip, crop or fit/fill/letterbox; there is no host transform stage between decode and publish. Single-device UI only; FR-006 adds per-device panels.
+
+### Problem
+
+Phone/display orientation can be wrong or stale (FR-003 addresses sensor rotation), and users often need to flip/rotate or reframe a feed without editing settings on the phone or restarting the session. If transform were applied only in the preview, apps consuming the virtual camera would see a different image. Users also need the same framing across preview and virtual camera, with predictable aspect handling and no stretching.
+
+### Goals
+
+1. Per-device controls for rotation (0/90/180/270), horizontal/vertical mirror/flip, crop/zoom and framing mode (fit/letterbox, fill, native/crop), with an identity default.
+2. Apply the same transform to preview and virtual-camera output (before publishing decoded frames), live while streaming, without restarting the phone session or changing the wire.
+3. Preserve aspect ratio and output geometry correctly (even NV12 dimensions, geometry-change path, no distortion/bars where not requested).
+4. Keep tap-to-focus coordinate mapping correct under transforms and preserve bounded, low-allocation frame processing.
+
+### Non-goals
+
+- Video stabilization, face tracking, background blur/replacement, colour grading or 3D perspective correction.
+- Changing the Android encoder's orientation/mirror behavior or adding wire messages; phone-side orientation (FR-003) remains the source input, host transform is an additional layer.
+- Transcoding to a different codec or changing bitrate/audio; audio passes through unchanged.
+- Per-frame GPU shader-only transforms that would not reach the virtual camera SHM; all consumers must receive the transformed NV12 frames.
+- GUI preview redesign beyond adding the transform controls (FR-006 handles per-device accordions/layout).
+
+### Requirements
+
+- **FR-009.1 — Transform controls.** Provide a per-device transform panel with: rotation (`0°`, `90°`, `180°`, `270°`), mirror horizontal (left↔right), flip vertical (top↔bottom), framing mode (`Native/None`, `Fit (letterbox/pillarbox)`, `Fill (center-crop)`), and crop/zoom controls (clamped normalized crop rectangle or zoom value with optional draggable handles/fields). Include a **Reset** action restoring identity. Controls must be keyboard accessible and state visible without colour-only cues; labels/branding follow the existing UI.
+- **FR-009.2 — Single transform stage.** Apply the chosen transform once in the host after decode and before fan-out to preview and video sinks, so preview and virtual camera always match. The transform must be available in both GUI and headless/CLI configurations (pure config/API in host) with the identity default preserving current frames byte-for-byte where practical. Per-device transforms apply only to that device's stream (FR-005/FR-006); switching devices/accordions does not affect others.
+- **FR-009.3 — Geometry and aspect.** Rotation by 90°/270° swaps width and height; mirror/flip and 180° preserve dimensions; crop reduces the source rectangle; fit/fill/letterbox outputs a well-defined target geometry (default rotated/cropped source size, or configurable output frame) with black bars for fit and center-crop for fill. All output dimensions and crop offsets must be even where NV12 requires (`width`, `height` even, positive, ≤ SHM max 8192); invalid values are rejected/clamped deterministically. Use the existing geometry-resize path in `video_sink_loop` and verify both virtual cameras/preview handle resized frames; if a consumer cannot resize, keep a stable output geometry and pad/crop instead, documented.
+- **FR-009.4 — Live updates and ordering.** Changing a transform while streaming applies within a couple of frames without restarting the phone session, camera/encoder or audio. Define and document the fixed operation order (for example phone frame → crop → rotation → flip/mirror → fit/fill into output size) so combined controls are deterministic; crop coordinates refer to the current input orientation before rotation/mirror, or another documented convention, and tests pin it. Reset returns to identity.
+- **FR-009.5 — Coordinate mapping.** Preview tap-to-focus/click mapping must invert the host transform (including letterbox/pillarbox bars, crop and mirror/rotation) so clicks still target the intended phone region; tests cover all rotations/flips and bars. Preview renderer must display transformed frames with aspect-fit without double-applying the same crop/fit (avoid unexpected double bars).
+- **FR-009.6 — Performance and safety.** Transform processing stays bounded and allocation-light (reuse scratch buffers where possible), never panics on malformed/odd/small frames, respects the decoded-frame queue budget and drops/pacing rules, and does not block RX/UI threads. Preserve frame timestamps/sequence semantics for diagnostics; document CPU cost and fall back cleanly if a frame is invalid (drop, log rate-limited, keep last valid).
+- **FR-009.7 — Persistence and multi-device.** Persist the last transform per device where FR-006 persists per-device settings (optional if settings persistence is deferred; at minimum preserve it across collapse/expand and reconnect within a session, or reset visibly). FR-005/FR-006 device disconnect removes its transform state and memory. FR-011 applies transforms per camera stream.
+- **FR-009.8 — Tests and docs.** Pure unit tests for NV12 transforms (Y and interleaved UV planes) across all rotations, horizontal/vertical flips, combined order, odd/even validation, crop clamping, fit/fill/letterbox geometry and black values, inverse tap mapping and serialization/defaults; host/sink tests for resizing/publishing transformed frames; manual verification in GUI preview and at least one virtual-camera consumer app (Windows Camera/Chromium/OBS) for rotation, mirror, crop, fit/fill and live change. Update README/UI docs and note interaction with FR-003 phone-side orientation.
+
+### UX sketch
+
+```
+Transform
+  Rotation   [ 0° ▾ ]   Mirror [ ]   Flip vertical [ ]   [ Reset ]
+  Framing    (•) Native  ( ) Fit (letterbox)  ( ) Fill (center-crop)
+  Crop       X [  0 % ] Y [  0 % ] W [100 % ] H [100 % ]   Zoom [ 1.0x ]
+  Output: 1280x720 NV12 · applied to preview + virtual camera
+```
+
+### Acceptance criteria
+
+- [ ] With identity settings, the decoded/published frame matches today's output (no unintended change).
+- [ ] Rotating 90°/180°/270° and mirror/flip shows the same correct transformed image in preview and in a virtual-camera consumer app; 90°/270° geometry updates to swapped even dimensions (or documented stable fallback) and no stretching occurs.
+- [ ] Fit adds letterbox/pillarbox bars while preserving aspect; Fill center-crops without distortion; Native/Crop behaves as documented; output dimensions remain even and within SHM limits.
+- [ ] Changing transform while streaming applies within a short bounded time without reconnecting the session or affecting audio; invalid geometry/clamping never panics and logs safely.
+- [ ] Tap-to-focus clicks map correctly after rotation, mirror, crop and fit bars; preview does not double-apply framing.
+- [ ] Reset restores identity; per-device transforms are isolated in multi-device mode; disconnect cleanup releases resources; pure tests and real virtual-camera verification are included; docs updated.
+
+### Technical notes
+
+- Insert a pure transform module (e.g. in `phone-as-webcam-media` or a small host helper) producing NV12 frames from `DecodedFrame`/NV12 input with an explicit `VideoTransform` struct (rotation enum, mirror booleans, crop rect, framing mode, output size) and deterministic validation; UI/host share its serializable config. `session.rs` currently feeds decoded frames to `PreviewHub` and the sink queue; apply before both to keep them identical.
+- NV12 layout is tightly packed Y plane + interleaved UV pairs; rotations/mirrors must remap both Y and UV correctly (2×2 chroma alignment), and crop/scale must keep UV pairs aligned. Use limited-range black (`Y=16`, `UV=128`) matching the preview shader if bars are added. Avoid assuming width fits in 16 bits; enforce the existing 8192 SHM maximum and even dimensions.
+- `video_sink_loop` already recreates named/cross-session SHM on geometry change (`video_sink_resizes`); verify `sinks/win-vcam` and `sinks/win-vcam-mf` readers accept the new header geometry. `PreviewHub`/renderer supports changing dimensions; update tap mapping in `ui/src/controller.rs`/renderer accordingly. Transform is host-local — no protocol or Android change.
+- Per-device transform state belongs in the FR-006 device snapshot/controller; the pure math should be testable without GPU/windowing.
+
+### Risks / open questions
+
+- **CPU scaling cost.** Fit/fill rescaling at high resolution/fps can be expensive; benchmark, keep bounded queues/drop rules, and consider GPU assist later without bypassing virtual camera consistency.
+- **Virtual-camera resize behaviour.** Some consumer apps cache camera formats; verify both MF and DirectShow paths and document whether apps must reselect after a rotation that changes output dimensions.
+- **Transform UX complexity.** Crop handles vs numeric fields and the rotation/crop coordinate convention need a clear UI decision; pin with tests and help text.
+- **Interaction with phone-side mirror/orientation.** Users may see two mirror/rotation controls (phone + host); document that they compose and provide a quick reset to identity.
+
+---
+
+## FR-010 — Cross-platform host (Windows/Linux/macOS) and cross-platform sender (Android/iOS)
+
+### Summary
+
+Make the project genuinely cross-platform: desktop host CLI + GUI builds and runs on Windows, Linux and macOS, and the sender exists for both Android and iOS. Core protocol/transport/media logic stays shared, with OS-specific backends for video decode, NV12 shared memory, audio, virtual camera/microphone endpoints, tray/hotkeys and packaging. Existing Windows/Android behavior and Android v2.9.7 wire compatibility remain first-class; platform gaps are explicit and honest rather than crashes.
+
+### Current behavior
+
+- **Windows-first host.** The Rust workspace builds on Windows and has stubs/non-Windows paths: `phone-as-webcam-winmedia` compiles a stub outside Windows; `sinks` uses Windows named shared memory/cross-session `C:\ProgramData\phone-as-webcam\shm` and `cpal` output (documented as WASAPI on Windows); `sinks/win-vcam-mf` and `sinks/win-vcam` are Windows C++ COM/DirectShow/Media Foundation components; `phone-as-webcam-ui` explicitly depends on `nsh-platform-windows` and its README says Windows-only. ADB discovery uses the local `adb` tool (Windows/Linux/macOS availability varies). Some `sinks` lock helpers already have Unix fallback paths, but the product path is not verified there.
+- **Android-only sender.** `android/` is a Kotlin Android app with a small C++ libopus JNI module; there is no iOS app. The Android build prerequisites (SDK/NDK/JDK/Gradle 8.14.9) are documented for a Windows dev machine though Gradle itself can run on other hosts.
+- **No platform matrix.** Build/run/verify docs and tests assume Windows for host/GUI/virtual cameras and Android for sender; no macOS/Linux virtual endpoints, permissions, signing or real-device verification exist.
+
+### Problem
+
+Users outside Windows and outside Android cannot use the project even though the protocol and much of the Rust code are portable. Virtual camera/microphone endpoints, decode backends, GUI shell and packaging are deeply OS-specific, and iOS has a different app lifecycle and local-network permission model than Android. Without an explicit platform architecture, adding features on Windows would keep deepening the coupling and make later ports harder.
+
+### Goals
+
+1. Host CLI and desktop GUI build and run on Windows, Linux and macOS, with core sessions/streaming working and platform-specific features (virtual camera/mic, hardware decode, tray) either implemented via documented backends or explicitly unavailable with guidance.
+2. Android sender keeps working and remains wire-compatible; a clean-room iOS sender implements the same documented protocol and can stream to the host on local networks.
+3. Isolate OS-specific code behind small cfg/trait boundaries so shared `proto`/`transport`/`media`/host state stay portable and `unsafe` remains fenced.
+4. Publish a per-OS feature matrix, prerequisites, build commands, signing/registration/permission steps and known limitations; no silent failures or fake parity.
+5. Keep local-first/privacy/licensing rules: no cloud relay, no restricted hardware IDs, dependencies compatible with `MIT OR Apache-2.0`.
+
+### Non-goals
+
+- Removing or regressing Windows-specific capabilities (MF/DirectShow virtual cameras, HEVC MFT, ADB/Wi-Fi workflows). Windows stays first-class.
+- Promising iOS background camera streaming; iOS app suspension/background camera rules make continuous background capture unsupported as a baseline (foreground streaming first; document any limited modes honestly).
+- iOS USB/ADB-style transport in v1; iOS uses Wi-Fi/QR/local-network discovery first (USB/iDevice libraries can be evaluated separately with licence/privacy review).
+- Shipping one package that installs kernel drivers silently on every OS, or bypassing OS signing/permission/App Store requirements.
+- Emulating Windows-only APIs or third-party virtual-camera drivers on Linux/macOS; platform backends use native/system-supported mechanisms and document external dependencies (e.g. v4l2loopback).
+- Changing Android v2.9.7 wire behavior or inventing vendor-specific protocol extensions.
+
+### Requirements
+
+#### Architecture and shared core
+
+- **FR-010.1 — Platform boundary.** Keep `phone-as-webcam-proto` pure/portable and `transport`/`media`/host state free of OS-specific types behind traits/cfg where platform behavior differs: video decode (`winmedia` MF, VideoToolbox on macOS, software OpenH264 baseline everywhere, optional Linux hardware), NV12 sink/SHM/IPC, audio output (`cpal` backends and endpoint permission), virtual camera/mic providers, GUI shell/tray/hotkeys, discovery/ADB usage, config/log paths. Core crates keep `#![forbid(unsafe_code)]`; new OS-facing crates use the same crate-level `deny(unsafe_code)` + narrowly scoped audited helpers as `sinks`/`winmedia`.
+- **FR-010.2 — Shared protocol/state.** All hosts (all desktop OSes) and Android/iOS senders implement the same specs and state machine; wire changes follow the standard rule (both specs + `phone-as-webcam-proto` tests + compatibility note). Android v2.9.7 and existing Android/Windows peers must continue to work with any new platform host/sender. Use shared pure logic rather than divergent reimplementations where possible.
+- **FR-010.3 — Feature matrix and honest degradation.** Add a matrix covering Windows/Linux/macOS hosts and Android/iOS senders for CLI, GUI preview, audio output, hardware/software decode, virtual camera, virtual microphone, tray/hotkeys, ADB/USB, Wi-Fi discovery/QR, HEVC, and encryption/passcode notes. Unsupported features are visibly disabled with a reason and setup guidance; no panic or silent black camera.
+
+#### Desktop hosts
+
+- **FR-010.4 — Linux host.** Build/test/run the host CLI and a GUI on a mainstream Linux distribution (document distro/toolchain assumptions). Decode via software OpenH264 by default and optional system/hardware decoders where feasible; audio output through `cpal` (ALSA/PulseAudio/PipeWire) with device selection/errors; preview works. Virtual camera via `v4l2loopback` (document kernel module/package installation, `modprobe`, permissions/udev and supported NV12/YUYV format) and virtual microphone via PipeWire/PulseAudio virtual source/null sink/remap module (or an equivalent documented system mechanism). Do not install kernel modules automatically; show actionable setup steps when missing. Implement a Linux tray/hotkey backend per FR-008 or clearly mark limited support.
+- **FR-010.5 — macOS host.** Build for Apple Silicon and Intel as practical (document Rust target/universal binary approach); decode via VideoToolbox hardware where available with OpenH264 software fallback, HEVC via VideoToolbox where available; audio via `cpal`/CoreAudio; GUI preview works with native window/GPU backend. Virtual camera via an Apple-supported CoreMediaIO camera extension/DAL mechanism with documented signing/notarization/user approval (or a clearly documented limited mode if unavailable); virtual microphone via CoreAudio AudioServerPlugIn/DriverKit mechanism with signing/permission constraints. Handle TCC/local-network/microphone permission prompts and OS-version minimums honestly; implement tray/hotkeys via the platform abstraction.
+- **FR-010.6 — Windows parity.** Preserve all existing Windows host/CLI/GUI/virtual-camera behavior (`win-vcam-mf`, `win-vcam`, MF decode, cross-session mirror, ADB/Wi-Fi discovery, tray quit cleanup). Refactors for cross-platform must keep Windows tests/verification green and avoid changing existing paths/names. Document packaging prerequisites per platform; an installer is not required by this FR unless separately requested.
+- **FR-010.7 — Android dev-host portability.** The Android sender builds on Windows, Linux and macOS developer machines with the documented Android SDK/NDK/JDK/Gradle 8.14.9 toolchain (no checked-in wrapper). Fix script/path assumptions so builds do not depend on Windows-only shell paths; keep `:app:assembleDebug` working and clean-room code unchanged in behavior. CI remains absent unless separately added; record build host/OS in PR evidence.
+
+#### iOS sender
+
+- **FR-010.8 — Clean-room iOS app.** Add a clean-room iOS sender implementing the documented wire protocol using public Apple APIs: AVFoundation capture (front/back cameras, permissions), VideoToolbox H.264/HEVC encode subject to device/toolchain support, AudioUnit/CoreAudio/AVAudioEngine capture + vendored libopus encode (48 kHz mono) with licence compliance, TCP session behavior compatible with the host, passcode `0x17` auth, controls/telemetry supported by the spec, device-name setting and FR-007 identity persistence. It must not copy vendor code/assets or use vendor names as branding. QR scanning (FR-005) uses AVFoundation; local network privacy prompt and Bonjour/multicast entitlement requirements are documented.
+- **FR-010.9 — iOS lifecycle and transport scope.** v1 supports local-network Wi-Fi/QR foreground streaming with honest lifecycle behavior: when iOS suspends the app or the screen locks, capture/network stops as the OS dictates; show clear state and reconnect guidance rather than claiming background operation. Handle `NSLocalNetworkUsageDescription`/`NSBonjourServices` and multicast entitlement availability, camera/microphone permission denial, thermal/background restrictions, and simulator limitations (camera/encode must be verified on a real device). ADB/USB is out of scope for iOS v1; existing Android ADB/Wi-Fi paths remain unchanged.
+
+#### Verification, packaging and docs
+
+- **FR-010.10 — Build, packaging and licensing.** Document per-OS build/test commands and required toolchains; keep new dependencies licence-reviewed (MIT/Apache-2.0-compatible; Apple system frameworks are OS APIs; be careful with LGPL/ external USB libraries if iOS USB is ever considered). Add feature flags so missing platform backends compile cleanly and CLI reports unavailable features. Do not commit build artefacts, signed binaries or secrets; virtual driver/extension install/register scripts stay per-OS and explicit.
+- **FR-010.11 — Tests and verification evidence.** Port unit tests to run on all host OSes; add platform-neutral tests for matrix/degradation decisions; verify CLI/session loop on Linux and macOS with a real Android phone (or synthetic SHM/capture harness where hardware unavailable). Manual checklist per OS: run CLI/GUI, connect phone, preview, audio output, virtual camera/mic in a consumer app (Windows Camera/Chromium/OBS/OBS on Linux/macOS as applicable), permission/setup guidance when drivers missing, Android v2.9.7 peer compatibility. For iOS: build/install on a real device, connect to at least one host OS over Wi-Fi/QR, verify video/audio/passcode/controls/reconnect and foreground/lifecycle limitations. Record exact OS versions/devices/toolchains; do not claim untested platforms. Refresh README, per-platform READMEs, protocol docs and implementation plans; this FR is an umbrella and may be split into sub-FRs for Linux, macOS, iOS and platform abstraction while keeping this index.
+
+### UX sketch
+
+```
+Platform matrix (summary)
+                  Windows        Linux              macOS              Android        iOS
+Host CLI/GUI      ✓              ✓                  ✓                  n/a            n/a
+Virtual camera    MF / DirectShow v4l2loopback      CoreMediaIO ext.   n/a            n/a
+Virtual mic       FR-002/win     PipeWire/Pulse     CoreAudio plugin   n/a            n/a
+ADB USB           ✓              ✓ (adb installed)  ✓ (adb installed)  n/a            out of scope
+Wi-Fi / QR        ✓              ✓                  ✓                  ✓              ✓
+Background        tray/service   tray/window        tray/window        FR-008/OS      foreground only (OS policy)
+```
+
+### Acceptance criteria
+
+- [ ] On Linux, `cargo test --workspace`, clippy and fmt checks pass; the host CLI + GUI build, connect to a real Android phone, show preview/video/audio, and (when v4l2loopback/PipeWire or PulseAudio are installed as documented) expose a working virtual camera and virtual microphone to a consumer app; missing drivers show setup guidance and no crash.
+- [ ] On macOS, the workspace builds/tests on the documented supported architecture(s), the host connects/streams preview/audio, and the documented virtual camera/mic path (with required signing/approval) works or is explicitly marked unavailable with guidance; permissions are handled.
+- [ ] Windows retains existing build/tests/real-device behavior and virtual cameras without regressions; no Windows-only API leaks into core crates.
+- [ ] Android sender builds on at least Windows and one non-Windows dev host with the documented toolchain; existing Android behavior and v2.9.7 compatibility are unchanged.
+- [ ] Clean-room iOS sender builds for a real device, connects to a desktop host over local Wi-Fi/QR with passcode auth where configured, carries camera/audio/controls per spec, and surfaces iOS foreground/suspension limitations honestly; docs/entitlements/permissions are listed.
+- [ ] Android v2.9.7 and existing desktop peer compatibility are verified in tests/notes; any protocol change has both specs updated, `proto` tests and a compatibility note.
+- [ ] Feature matrix, per-OS README/build/verification notes, calibration of unsupported fallbacks, and real-device evidence are included; no untested platform claimed as supported.
+
+### Technical notes
+
+- **Current couplings to untangle:** `crates/phone-as-webcam-ui/Cargo.toml` only pulls `nsh-platform-windows`; `ui/README.md` says Windows-only. `crates/phone-as-webcam-winmedia` has `#[cfg(windows)]` MF code and a stub elsewhere. `crates/phone-as-webcam-sinks/src/{audio,shm}.rs` contains Windows-specific shared memory/cross-session `C:\ProgramData` defaults and WASAPI-described audio; cross-session mirror/locking already has some Unix fallback. `sinks/win-vcam*` are Windows C++. `android/` build docs use Windows paths. `proto`, `media` (OpenH264/Opus), `transport` (discovery) are the most portable starting point — verify their dependency/platform assumptions before porting.
+- **Decode/encode strategy:** OpenH264 software H.264 works as a common fallback on all hosts; Windows keeps MF (H.264/HEVC), macOS uses VideoToolbox where available, Linux can use a documented software/hardware path (do not assume a decoder MFT). HEVC capability remains honest per platform/licence; Android sender already negotiates format list. iOS VideoToolbox H.264/HEVC encode capability varies by device/OS.
+- **Virtual endpoints:** define a small provider contract (name, geometry, NV12 publish/read, single-reader semantics, lifecycle) and implement per OS: Windows named/cross-session SHM + C++ cameras; Linux v4l2loopback + PipeWire/PulseAudio virtual source; macOS CoreMediaIO/CoreAudio driver/extension with signing. Keep the SHM wire contract headers stable across platforms where shared (or per-backend format conversion); keep virtual mic provider behind FR-002/FR-005 architecture so multi-endpoint naming remains possible.
+- **SHM/IPC portability:** `shared_memory`/`fs2` usage must be audited on Unix; cross-session mirror path must not hard-code `C:\ProgramData`; macOS FrameServer equivalents may require file/security-group permissions; keep path/ACL logic in platform modules.
+- **iOS specifics:** Swift/Objective-C app structure, AVFoundation capture session with camera permission (`NSCameraUsageDescription`), microphone (`NSMicrophoneUsageDescription`), local network (`NSLocalNetworkUsageDescription`, `NSBonjourServices`), multicast entitlement for UDP 4698 if used; TCP server on 4699 while foreground; QR via `AVCaptureMetadataOutput`; libopus vendoring/licence (BSD) consistent with Android; no vendor marks. Background modes cannot keep camera capture alive indefinitely; scope v1 to foreground and document reconnect.
+- **Phasing:** split into Linux host (CLI/preview/audio → virtual endpoints), macOS host, platform abstraction/refactor, iOS sender, and docs/packaging; land independently with evidence rather than a single giant change. Keep `unsafe` fences and no-panic/queue rules.
+
+### Risks / open questions
+
+- **Very large scope and hardware/OS cost.** Linux/macOS virtual camera/mic drivers, Apple signing/notarization/entitlements and iOS device testing require platforms/toolchains and real hardware not currently in the repo; phase and be honest about what cannot be tested.
+- **Platform fragments.** Linux kernel modules/distros (v4l2loopback, PipeWire vs Pulse), macOS versions/TCC, Windows versions, iOS device/OS variations; a feature matrix with graceful fallback is essential.
+- **iOS background restrictions.** Users may expect the Android background/tray workflow on iOS; iOS cannot provide arbitrary background camera streaming, so scope/communicate clearly. App Store review/entitlements add uncertainty.
+- **Codec licensing/availability.** HEVC support, hardware decoders and third-party libraries vary by OS/device; software H.264 fallback keeps the baseline working. Review dependencies' licences before adding.
+- **Virtual driver security/install UX.** Each OS has different installation/signing/approval models; follow existing SECURITY brand/privacy rules and never install drivers silently. Coordinate virtual mic multi-endpoint design with FR-002/FR-005.
+- **Maintenance/CI.** No CI exists; cross-platform changes multiply manual verification. Consider platform CI later, but do not claim it exists.
+
+---
+
+## FR-011 — Simultaneous front + back cameras from one phone
+
+### Summary
+
+Add a third camera selection mode beside front and back: **simultaneous front + back**. When selected on a phone that supports concurrent cameras, one phone captures and encodes both cameras at once, and the host exposes two virtual cameras for that device with the same base name plus ` (front)` or ` (back)` at the very end — `P.A.W: <device name> (front)` and `P.A.W: <device name> (back)`. Single-camera mode keeps the existing `P.A.W: <device name>` endpoint; the virtual microphone remains one per device.
+
+### Current behavior
+
+- **Android sender.** `SenderService` enumerates `CameraManager.cameraIdList`, keeps one `currentCameraIndex`, opens one `VideoPipeline`/`MediaCodec` encoder and sends one `0x08` video stream. `0x18` advertises the camera list + `currentIdx`; button 5 cycles next camera and button 14 selects a camera index. There is no third "both" selection and no concurrent front/back capture. Many phones expose a front and a back camera as the two list entries; current UI shows camera buttons and **Next camera**, effectively an either/or choice.
+- **Host.** One session/one video decoder/one SHM publisher/one virtual camera per device (FR-005 makes this per device; FR-006 adds per-device controls/preview). No dual-stream decode, per-stream controls, or two virtual cameras for one phone. Existing naming convention (FR-005.8) is one `P.A.W: <device name>` camera and one microphone.
+- **Wire limits.** `0x08` is a single video-frame message `{f32 pts_seconds, Annex B}` with no stream id; `0x0b` selects one format; `0x18` carries one `currentIdx`; `0x10` controls are not camera-stream-scoped. Reference Android v2.9.7 has no simultaneous-camera feature and must remain a single-camera peer.
+
+### Problem
+
+Users with one phone cannot send front and back views at the same time — meeting/recording setups that want two angles from a single device must use two phones or switch cameras manually, interrupting the feed. A one-phone dual-camera mode needs explicit capability negotiation (not all devices support concurrent cameras/encoders), independent streams and virtual-camera endpoints, and per-lens control routing so a zoom/torch/focus action targets the intended camera without breaking existing single-camera behavior.
+
+### Goals
+
+1. Expose a clear third camera option — front, back, or **front + back (simultaneous)** — when the phone and host support it; label/disable honestly when unsupported.
+2. Capture/encode two independent video streams (front and back) from one phone concurrently and deliver them to the host without blocking RX/other devices; audio stays one stream per device.
+3. Create two virtual camera endpoints per device in simultaneous mode named exactly `P.A.W: <device name> (front)` and `P.A.W: <device name> (back)` (suffix at the very end); single mode uses the unsuffixed base name; virtual microphone keeps the base name.
+4. Route camera controls/format/status per stream/camera as needed, keep one device row in the device list, show both streams in preview, and integrate with FR-004/FR-005/FR-006/FR-007/FR-009.
+5. Keep Android v2.9.7/reference single-camera compatibility and existing single-camera workflows; unsupported concurrent hardware falls back safely to single camera with a clear reason.
+
+### Non-goals
+
+- Stitching/compositing front + back into one video or one virtual camera (each is a separate feed/endpoint).
+- More than two simultaneous cameras, auxiliary wide/tele lenses concurrently, or logical multi-camera switching inside one stream.
+- Per-camera audio / two microphones from one phone; audio stays the existing single Opus stream and microphone endpoint.
+- Making simultaneous mode work on devices/OS versions without concurrent-camera and dual-encoder support, or on Android v2.9.7 reference sender.
+- Changing the device-level name (`P.A.W: <device name>`) or FR-005 microphone naming.
+- A new preview layout redesign beyond showing two labelled stream tiles within FR-006's multi-device preview.
+
+### Requirements
+
+- **FR-011.1 — Camera selector.** The per-device camera UI presents explicit choices for single cameras plus **Front + back (simultaneous)**: at minimum `Front`, `Back`, `Front + back` when those roles are advertised (use the phone's camera list/roles; if names are not identifiable, map the primary front/back by lens facing and keep other cameras in the single-camera list). The existing single-camera select/next controls remain for single selection. Simultaneous is disabled/hidden with an explanation if the phone does not advertise it; selecting it only sends an advertised/supported combination.
+- **FR-011.2 — Capability detection and advertisement.** The clean-room sender detects whether the device supports opening front and back cameras concurrently (Android 11/API 30+ `CameraManager.getConcurrentCameraIds()` and/or actual open/capability checks) and whether two concurrent encoders can handle the selected codec/resolution/fps; advertise both the mode and the supported format/FPS subset to the host through the negotiated protocol extension. If runtime open/encode fails despite advertisement (OEM quirk, resource contention), report the error, close the failed camera cleanly and fall back to the selected single camera (or leave simultaneous disabled) with visible status; never leave a half-broken session or panic.
+- **FR-011.3 — Dual capture/encode.** In simultaneous mode open the front and back camera devices concurrently, each with its own capture surface/GL/`MediaCodec` encoder pipeline (or a proven concurrent equivalent), producing independent H.264/HEVC streams with per-stream timestamps and sequence identity; format/codec negotiation uses the advertised supported pair (initially the same codec/resolution/fps for both streams unless the spec explicitly allows per-stream formats). Keep audio unchanged, keep queues byte-bounded and RX non-blocking, and isolate one stream's drop/error/IDR recovery from the other as far as possible. Respect battery/thermal/concurrent-encoder limits; provide stop/revert to single camera.
+- **FR-011.4 — Wire negotiation and compatibility.** Define an additive, negotiated way to request the simultaneous mode and identify two video streams (and per-stream camera controls) without breaking existing `0x08`/`0x0b`/`0x18` consumers: for example new capability/stream-id message(s) or an extension gated by mutual capability support; never send dual-stream frames/controls to a peer that did not negotiate them. Update `docs/ANDROID_PROTOCOL_SPEC.md` and `docs/DESKTOP_PROTOCOL_SPEC.md`, add `phone-as-webcam-proto` encoding/decoding/malformed-input tests, and document compatibility: Android v2.9.7 and old hosts stay single-camera; new hosts tolerate old senders without the capability; existing discovery/ports/session flow stay compatible. Do not reuse the existing `0x08` bytes for stream id in a way older peers would misparse.
+- **FR-011.5 — Host dual decode/publish.** The host owns two decoders/queues and two NV12 publishers for one device in simultaneous mode (hardware/software fallback per stream, independent resync/drop rules, per-stream stats), and exposes both streams to preview and two virtual camera endpoints. One stream's stall/error must not corrupt or silently kill the other; surface which stream failed and offer fallback/reconnect. If one stream cannot start/continue, degrade explicitly to the remaining single camera and remove the unavailable endpoint rather than leaving stale data.
+- **FR-011.6 — Virtual camera naming and lifecycle.** In simultaneous mode expose exactly two virtual camera endpoints for that device: `P.A.W: <device name> (front)` and `P.A.W: <device name> (back)` — literal lowercase suffix ` (front)`/` (back)` appended at the **very end** of the effective name (after sanitization, length truncation and duplicate-device disambiguation, so the suffix is always last and readable; e.g. long name truncates base before the suffix). Single-camera mode exposes only `P.A.W: <device name>` with no suffix; the virtual microphone remains one endpoint `P.A.W: <device name>` (FR-005.8 exception noted there). Mode changes/reconnects create/remove/rename endpoints deterministically without duplicates/orphans, reusing FR-005 per-device endpoint lifecycle and cleaning up on disconnect; disconnecting or switching one device must not disturb other devices' endpoints. Document that Windows consumers may need to refresh reselect after endpoints change.
+- **FR-011.7 — Per-stream controls and formats.** Camera controls (zoom, torch where available, focus point/distance, exposure/WB/AE/AWB lock, mirror if supported) must target the correct camera/stream in simultaneous mode; per-stream commands/format selection follow the negotiated extension and are validated (e.g. torch on front disabled/no-op with clear UI). Existing single-camera button 5/14/10 semantics and format selection behave unchanged. The device-level format dropdown (FR-004) applies to both streams unless capability advertisement narrows it; unsupported combinations cannot be selected.
+- **FR-011.8 — Device list and preview.** The device list/accordion remains one entry per phone (FR-005/FR-006), with the camera selector showing the chosen mode. Preview shows both active streams as two labelled tiles (labels using the device name plus `(front)`/`(back)`, e.g. `P.A.W: Pixel 7 (front)`), alongside other devices' tiles under FR-006's adaptive layout; stats/log/per-stream errors are attributable. Battery, audio/mic, reconnect/failover (FR-007), host transform (FR-009 applied per stream) and per-device settings stay device-scoped.
+- **FR-011.9 — Tests and docs.** Add pure tests for dual-stream capability/negotiation payloads, stream-id decode/encode, malformed/duplicate/unknown stream handling, per-stream control routing, suffix naming/truncation/disambiguation (suffix always last), endpoint cleanup/mode transitions, and fallback when one stream fails. Manual verification on at least one device that advertises concurrent front/back capture (Android 11+) and one unsupported device: both live feeds in preview, two virtual cameras visible in Windows Camera/another app with exact names, front/back lenses correct, controls target correct lens, no audio doubling, unsupported option disabled with reason, disconnect cleanup, single-camera regression. Update both protocol specs, `android/README.md`, `crates/phone-as-webcam-ui/README.md`, sinks/virtual-camera docs, README and FR-005 naming cross-reference; include device/OS/codec/resolution/result evidence. This FR may be phased (protocol+Android dual capture, then host two endpoints) while keeping this umbrella.
+
+### UX sketch
+
+```
+Camera
+  ( ) Front
+  ( ) Back
+  (•) Front + back (simultaneous)      Supported by this phone · 1280x720 @ 30
+  [ Other camera lenses stay in the single-camera list ]
+
+Virtual cameras created for P.A.W: Pixel 7
+  P.A.W: Pixel 7 (front)
+  P.A.W: Pixel 7 (back)
+Virtual microphone (one per device): P.A.W: Pixel 7
+
+Preview
+┌ P.A.W: Pixel 7 (front) ┐  ┌ P.A.W: Pixel 7 (back) ┐
+│   [ live front feed ]  │  │  [ live back feed ]    │
+└─────────────────────────┘  └─────────────────────────┘
+```
+
+### Acceptance criteria
+
+- [ ] On a supported Android 11+ phone, the camera selector offers **Front + back (simultaneous)** (with Front/Back still available); selecting it streams both cameras concurrently, preview shows two labelled feed tiles, and the host creates two virtual cameras named exactly `P.A.W: <device name> (front)` and `P.A.W: <device name> (back)` (suffix at the very end), each showing the correct front/back feed in a virtual-camera consumer app.
+- [ ] Single-camera mode still exposes only `P.A.W: <device name>` and behaves as before; the virtual microphone stays one `P.A.W: <device name>` endpoint; switching simultaneous ↔ single creates/removes endpoints deterministically and leaves no stale/duplicate virtual cameras.
+- [ ] Long, empty, invalid and duplicate device names truncate/sanitize/disambiguate before the ` (front)`/` (back)` suffix, which always remains at the end and within Windows endpoint limits; reconnecting the same device reuses endpoints without duplicates.
+- [ ] Controls (zoom/torch/focus/exposure/WB/mirror) route to the intended stream; unsupported controls are disabled/no-op with clear UI; the format dropdown only offers combinations supported in simultaneous mode; one stream's failure degrades explicitly without silently corrupting the other.
+- [ ] Unsupported devices show the simultaneous option disabled with a reason and fall back safely to single camera; runtime open/encode failure falls back without panic and cleans up both cameras/encoders.
+- [ ] Android v2.9.7 reference sender stays single-camera and remains compatible; new hosts tolerate old senders; new senders never send dual-stream data to unnegotiated peers. Both specs are updated with `proto` tests for valid/malformed/unknown stream payloads and a compatibility note.
+- [ ] Multi-device/FR-006/FR-007/FR-009 interactions work (device-scoped state, reconnect/failover preserves or falls back mode, transforms apply per stream, other devices unaffected); audio queues/decoders remain bounded and non-blocking.
+- [ ] Android `:app:assembleDebug` and real-device verification on supported + unsupported devices are documented; docs updated; all existing single-camera tests remain green.
+
+### Technical notes
+
+- **Android side:** `VideoPipeline.kt`/`SenderService.kt` currently model one camera id and one encoder. Refactor to a dual-pipeline manager for front/back with separate Camera2 devices/sessions/surfaces/`MediaCodec` instances (mind GL/EGL contexts, encoder concurrency and `CameraDevice.StateCallback` error isolation). Use `CameraManager.getConcurrentCameraIds()` (API 30+), `CameraCharacteristics.LENS_FACING_FRONT/BACK`, and real open/encoder checks because advertised concurrency can still fail with a chosen resolution/fps/codec. Keep audio (`AudioPipeline`) single-instance. Ensure runtime permission and foreground-service types remain correct; Android 11+ is the baseline for the mode, older devices just don't advertise it.
+- **Protocol design:** current `0x08` has no stream selector and `0x18` one `currentIdx`; choose additive capability/stream-id/control-scope messages (or negotiated extension) rather than changing existing layouts. Define stream ids (front/back), per-stream format/control/status and dual-frame framing; update both specs, `proto` codecs, error handling for unknown/duplicate stream ids, and golden/unit tests. Keep old `0x08` single-stream behavior untouched when simultaneous is off; reference v2.9.7 has no negotiation so stays single.
+- **Host side:** `session.rs`/`decode.rs` currently one video queue/decoder/publisher; split per stream for a device under FR-005's device manager. Reuse hardware/software decoder selection per stream (two concurrent decoders can hit GPU/driver limits; fall back to software on one/both and report). Use FR-005 multi-endpoint/SHM isolation for the two virtual cameras plus FR-011.6 naming; extend FR-006's preview tile model to count active video streams (two tiles for one device). FR-007 failover keeps identity + mode/format if supported; FR-009 transforms per stream.
+- **Virtual camera/system constraints:** MF/DirectShow registration may cache endpoints and dynamic names/removal may need helper refresh; test both existing sinks (and future FR-010 backends) with two endpoints from one device. Audio/virtual mic stays one device endpoint.
+- **Scoping:** large wire+Android+multi-endpoint scope; consider sub-FRs/phases (Android concurrent capture + protocol capability → host dual decode/preview → two virtual camera endpoints) while keeping this request as the umbrella.
+
+### Risks / open questions
+
+- **Concurrent camera support is uneven.** Many Android 11+ devices advertise concurrent front/back pairs, but often at limited resolutions/fps and with OEM/encoder quirks; dual encoders increase heat/battery/CPU and may lower sustained fps. Capability advertisement must reflect real tested combinations, and unsupported devices need a clean disabled state.
+- **Protocol/stream complexity.** Introducing stream identity/controls for dual streams touches framing/controls/acks and virtual-camera registration; keep negotiation gated and backward compatible with v2.9.7, old hosts and old clean-room senders. Could split into phases to reduce risk.
+- **Endpoint naming/registration.** Two cameras from one device plus multi-device endpoints multiply Windows registration constraints; suffix-at-end + length/disambiguation ordering and consumer app caching need explicit tests. FR-005/FR-010 driver/registration decisions affect this.
+- **Camera identification ambiguity.** Phones may expose multiple front/back/auxiliary cameras/logical multi-camera ids; define deterministic primary front/back selection and keep other lenses single-camera. Front/back suffix must match the actual lens feed; verify on device.
+- **Default format/fps per stream.** Both streams may not support the same high resolution/fps as one; FR-004 dropdown needs capability-aware options for simultaneous mode and clear fallback if the phone reduces one stream. Document the behavior rather than silently dropping the second stream.
+
+---
+
 ## Cross-cutting notes
 
-- **Compatibility:** FR-001–FR-004 keep the existing wire protocol and existing behavior with Android v2.9.7 / desktop peers. FR-001 consumes an existing button event; FR-002 changes only host routing/UI plus Windows endpoint discovery; FR-003 changes sender-side rotation selection; FR-004 consumes the existing `0x0a` format list (if a sender does not advertise every supported rate, expanding FPS detection needs sender/spec work). FR-005 is the exception: QR pairing and multi-device host endpoints are a wire/behavior change — both specs updated, `phone-as-webcam-proto` tests and a compatibility note — and the clean-room sender must add QR scanning; the reference v2.9.7 sender continues to work as a single device through the existing discovery paths. FR-006 is host/UI only and depends on FR-005; per-device virtual microphones also depend on the FR-002 routing/device decision (Option B).
-- **Dependencies / sequencing:** FR-004 feeds FR-006 (resolution/FPS dropdowns become per-device settings). FR-005 must land (or at least the per-device host state) before FR-006. Per-device virtual microphones in FR-005 depend on FR-002's choice between virtual-cable-aware routing and a shipped virtual audio device; third-party VB-Cable alone cannot provide automatically created, per-device named endpoints.
-- **Quality bar:** each feature should land with unit tests where the logic is pure (battery state/staleness, microphone target classification, orientation→rotation mapping, format resolution/FPS grouping and fallback, pairing payload and device-name formatting/uniqueness, per-device state isolation and preview layout), plus the manual/integration checks listed above. Existing workspace tests and `cargo clippy --workspace --all-targets -- -D warnings` must stay green.
-- **Docs to update when implemented:** `README.md` (features/limitations/quick usage), `android/README.md` for FR-003/FR-005 (orientation, QR scanner, device-name setting), both protocol specs for FR-005 pairing/device names, the GUI and sinks READMEs for per-device endpoints/SHM, `SECURITY.md` if the pairing model changes the threat model, and any changed CLI/UI text. `docs/IMPLEMENTATION_PLAN.md` / `docs/ANDROID_IMPLEMENTATION_PLAN.md` status lines should be refreshed.
-- **Out of scope for all six:** cloud/accounts/internet pairing, mixing multiple phones into one camera or one microphone endpoint, synchronized multi-view compositing, non-Windows virtual audio or camera endpoints, and UI redesign beyond the additions described here.
+- **Compatibility:** FR-001–FR-004 keep the existing wire protocol and existing behavior with Android v2.9.7 / desktop peers. FR-001 consumes an existing button event; FR-002 changes only host routing/UI plus Windows endpoint discovery; FR-003 changes sender-side rotation selection; FR-004 consumes the existing `0x0a` format list (if a sender does not advertise every supported rate, expanding FPS detection needs sender/spec work). FR-005 is a wire/behavior exception: QR pairing and multi-device host endpoints — both specs updated, `phone-as-webcam-proto` tests and a compatibility note — and the clean-room sender must add QR scanning; the reference v2.9.7 sender continues to work as a single device through the existing discovery paths. FR-006 is host/UI only and depends on FR-005; per-device virtual microphones also depend on the FR-002 routing/device decision (Option B). FR-007 reuses the existing `0x01` UID and clarifies its persistence contract; reconnect/failover is host behavior with no wire layout change (any transport signalling addition follows the wire rule). FR-008 and FR-009 are local GUI/pipeline features with no wire change. FR-010 adds Linux/macOS hosts and an iOS sender while keeping the Android v2.9.7 wire contract and existing Windows behavior; iOS implements the same specs. FR-011 needs a negotiated dual-stream/per-stream-control extension — both specs updated, `proto` tests and a compatibility note — while old hosts and Android v2.9.7 stay single-camera; the suffix naming rule is an exception to FR-005.8 noted there.
+- **Dependencies / sequencing:** FR-004 feeds FR-006 (resolution/FPS dropdowns become per-device settings). FR-005 must land (or at least the per-device host state/endpoint registry) before FR-006; it also makes FR-007 failover, FR-011 dual endpoints and FR-010 per-platform endpoints much cleaner. FR-007 identity supports FR-005/FR-006 persistence and FR-011 per-stream device identity. FR-008/FR-009 should sit behind platform/pipeline interfaces that FR-010 can port. Per-device virtual microphones in FR-005 depend on FR-002's choice between virtual-cable-aware routing and a shipped virtual audio device; third-party VB-Cable alone cannot provide automatically created, per-device named endpoints. FR-010 is a phased umbrella and can follow the Windows-first features or run a platform-abstraction track in parallel without narrowing Windows support.
+- **Identity, privacy and local-first:** the stable device identity is an app-generated random 128-bit identifier, not hardware ID, excluded from backup, and never used as an authenticator; the plaintext-compatible FNV-1a passcode caveat remains documented. No accounts, telemetry, cloud relay or internet pairing. Never commit real UIDs, LAN IPs, passcodes, raw captures or personal media; redact logs/artifacts.
+- **Quality bar:** each feature should land with unit tests where the logic is pure (battery state/staleness, microphone target classification, orientation→rotation mapping, format resolution/FPS grouping and fallback, pairing payload and device-name formatting/uniqueness, per-device state isolation and preview layout, UID persistence/candidate matching/backoff/failover state machine, tray/hotkey action mapping, NV12 transform geometry/crop/fit/fill and inverse tap mapping, dual-stream capability/negotiation/naming suffix/control routing and platform matrix fallbacks), plus the manual/integration checks listed above. Existing workspace tests and `cargo clippy --workspace --all-targets -- -D warnings` must stay green.
+- **Docs to update when implemented:** `README.md` (features/limitations/platform matrix/quick usage), `android/README.md` for FR-003/FR-005/FR-007/FR-011 (orientation, QR scanner, device-name/UID persistence, dual camera), a new iOS README when FR-010 lands, both protocol specs for FR-005 pairing/device names, FR-007 identity contract, FR-011 dual-stream/control negotiation and FR-010 compatibility notes, the GUI/sinks/platform READMEs for tray/hotkeys, per-stream transforms, per-device/dual endpoints and SHM, `SECURITY.md` if pairing/identity/platform permissions change the threat model, and any changed CLI/UI text. `docs/IMPLEMENTATION_PLAN.md` / `docs/ANDROID_IMPLEMENTATION_PLAN.md` status lines should be refreshed.
+- **Out of scope for all eleven:** cloud/accounts/internet pairing, mixing multiple phones into one camera or one microphone endpoint, synchronized multi-view compositing, automatic silent installation of third-party drivers/kernel modules, and UI redesign beyond the additions described here. Virtual-camera/microphone endpoints on Linux/macOS are in scope for FR-010 and phased there; other FRs remain host-local except FR-010.
