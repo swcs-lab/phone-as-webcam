@@ -2,21 +2,24 @@
 
 The only GitHub Actions workflow in the repository is
 [`workflows/release.yml`](workflows/release.yml). It performs release builds and
-publishes GitHub releases; it does not run on feature branches, open/synchronize
-pull requests, or pushes outside the release flow.
+publishes GitHub releases; it does not run on feature branches or unrelated
+pull requests.
 
 ## Triggers
 
 | Event | Branch flow | Version mode | Result |
 |---|---|---|---|
-| Push to `master` | commit(s) on `master` | release candidate | prerelease tag `vX.Y.Z-rc1` |
-| Pull request merged into `release` | head `master` → base `release` | release | release tag `vX.Y.Z` (minor `xx` incremented) |
-| Pull request merged into `stable` | head `release` → base `stable` | stable | release tag `vX.Y.Z` (major `x` incremented) |
+| Push to `main` | commit(s) on `main` | release candidate | prerelease tag `vX.Y.Z-rc1` |
+| Pull request targeting `release` | head `main` → base `release` | release | release tag `vX.Y.Z` (minor `xx` incremented) |
+| Pull request targeting `stable` | head `release` → base `stable` | stable | release tag `vX.Y.Z` (major `x` incremented) |
 
-Only merged pull requests into `release`/`stable` (with the expected source
-branch) trigger the release/stable jobs; closed-unmerged PRs and other branches
-do nothing. Direct pushes to `release`/`stable` do not trigger the workflow —
-promote through pull requests.
+The workflow uses **pull request** events (`opened`, `synchronize`, `reopened`)
+and checks out the PR **head commit** (`github.event.pull_request.head.sha`); it
+does **not** wait for or depend on a merge/`closed` event. Merging a PR does not
+trigger a new run. Only pull requests with the expected head/base branch pair
+(`main → release` or `release → stable`) run; other PRs and branches do nothing.
+Direct pushes to `release`/`stable` do not trigger the workflow — use pull
+requests.
 
 ## Version scheme (`x.xx.xxx`)
 
@@ -24,34 +27,35 @@ promote through pull requests.
 semantic version is applied to the Rust workspace and Android build properties
 at build time (the repository source stays at its checked-in version).
 
-- **`x` (major):** incremented when `release` is merged into `stable`, keeping
-  the release's `xx.xxx` (`v1.3.4` → `v2.3.4`).
-- **`xx` (minor / release):** incremented when `master` is merged into
+- **`x` (major):** incremented on a pull request from `release` into `stable`,
+  keeping the release's `xx.xxx` (`v1.3.4` → `v2.3.4`).
+- **`xx` (minor / release):** incremented on a pull request from `main` into
   `release`.
 - **`xxx` (patch / release-candidate commit count):** total commits in the
   current release candidate since the previous release baseline. A second push
   with 4 more commits after a 1-commit push produces `xxx = 5`.
-- The first push on `master` in a new cycle starts `xxx` at `1`; after a release
-  is published the baseline resets so the next `master` push starts at 1 again.
+- The first push on `main` in a new cycle starts `xxx` at `1`; after a release
+  is published the baseline resets so the next `main` push starts at 1 again.
 - Before any release tag exists, the base `x.xx` comes from the workspace
   version in `Cargo.toml` (`0.1.0` currently) and commits are counted from the
   branch root.
 
-The reset baseline for `master` is recorded as a hidden
-`<!-- paw-master-baseline: <sha> -->` marker in the annotated release/stable tag
-message, so squash/rebase merges on `release` do not make the cumulative count
-drift. Release notes and the annotated tag description are generated from the
-Conventional Commit messages in the relevant commit range, grouped by scope and
-type (features, fixes, performance, docs, tests, build, CI, chores, reverts).
+The reset baseline for `main` is recorded as a hidden
+`<!-- paw-main-baseline: <sha> -->` marker in the annotated release/stable tag
+message, so squash/rebase strategies on `release` do not make the cumulative
+count drift. Release notes and the annotated tag description are generated from
+the Conventional Commit messages in the relevant commit range, grouped by scope
+and type (features, fixes, performance, docs, tests, build, CI, chores,
+reverts).
 
 Examples:
 
 ```text
-master commit 1                          -> v0.1.1-rc1  (prerelease)
-master commits 2..5 (cumulative 5)       -> v0.1.5-rc1  (prerelease)
-merge master -> release                  -> v0.2.5      (release)
-merge release -> stable                  -> v1.2.5      (stable)
-next master commit (reset, 1 commit)     -> v1.2.1-rc1  (prerelease)
+main commit 1                           -> v0.1.1-rc1  (prerelease)
+main commits 2..5 (cumulative 5)        -> v0.1.5-rc1  (prerelease)
+pull request main -> release            -> v0.2.5      (release)
+pull request release -> stable          -> v1.2.5      (stable)
+next main commit (reset, 1 commit)      -> v1.2.1-rc1  (prerelease)
 ```
 
 ## Build artifacts attached to the GitHub release
@@ -83,10 +87,10 @@ tags/releases are updated idempotently on re-runs.
 
 ## Prerequisites on GitHub
 
-- Branches named `master`, `release` and `stable` (the workflow only watches
+- Branches named `main`, `release` and `stable` (the workflow only watches
   these names).
-- Pull requests from `master` to `release` and from `release` to `stable`, merged
-  (merge/squash/rebase all trigger the `pull_request: closed` event).
+- Pull requests from `main` to `release` and from `release` to `stable`; the
+  workflow runs on the PR events listed above (no merge/closed event required).
 - Repository Actions have permission to create tags/releases (`contents:
   write` in the workflow; a token policy must allow it).
 - No extra secrets are required for the build. Release signing for Android or

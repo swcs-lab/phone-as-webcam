@@ -3,17 +3,17 @@
 
 Version scheme requested by the project owner: ``x.xx.xxx`` where
 
-* ``x`` is the major number (incremented when a release is merged into
-  ``stable``),
-* ``xx`` is the release/minor number (incremented when ``master`` is merged
-  into ``release``),
+* ``x`` is the major number (incremented on a pull request from ``release``
+  into ``stable``),
+* ``xx`` is the release/minor number (incremented on a pull request from
+  ``main`` into ``release``),
 * ``xxx`` is the cumulative commit count in the current release candidate
   (reset by the release baseline, so the next push starts at 1).
 
-Pushes to ``master`` produce release candidates (``-rc1`` prereleases).
-Merges from ``master`` to ``release`` produce a release, and merges from
-``release`` to ``stable`` bump the major number while keeping ``xx.xxx`` from
-the release.
+Pushes to ``main`` produce release candidates (``-rc1`` prereleases).
+Pull requests from ``main`` to ``release`` produce a release, and pull
+requests from ``release`` to ``stable`` bump the major number while keeping
+``xx.xxx`` from the release.
 
 The script intentionally has no third-party dependencies so it runs on every
 GitHub-hosted runner with the preinstalled/setup Python.
@@ -37,18 +37,18 @@ WORKSPACE_VERSION_RE = re.compile(
 CONVENTIONAL_RE = re.compile(
     r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]+)\))?(?P<breaking>!)?:\s*(?P<desc>.+)$"
 )
-BASELINE_MARKER_RE = re.compile(r"paw-master-baseline:\s*([0-9a-fA-F]{7,40})")
+BASELINE_MARKER_RE = re.compile(r"paw-main-baseline:\s*([0-9a-fA-F]{7,40})")
 
 MODE_LABELS = {
-    "master": "Release Candidate",
+    "main": "Release Candidate",
     "release": "Release",
     "stable": "Stable Release",
 }
 
 MODE_DESCRIPTIONS = {
-    "master": "Release candidate build from `master`.",
-    "release": "Release build created by merging `master` into `release`.",
-    "stable": "Stable release created by merging `release` into `stable`.",
+    "main": "Release candidate build from `main`.",
+    "release": "Release build created from a pull request targeting `release` from `main`.",
+    "stable": "Stable release created from a pull request targeting `stable` from `release`.",
 }
 
 # Conventional Commit type -> (heading, emoji, sort order).
@@ -156,7 +156,7 @@ def commit_count_since(base_commit: str | None, ref: str) -> int:
 
 
 def tag_baseline_marker(tag: str | None) -> str | None:
-    """Read the master baseline SHA stored in a release/stable tag message."""
+    """Read the main baseline SHA stored in a release/stable tag message."""
     if not tag:
         return None
     result = run_git(
@@ -204,8 +204,8 @@ def previous_plain_tag_before(version: tuple[int, int, int]) -> str | None:
     return max(candidates, key=lambda item: item[1])[0]
 
 
-def master_commit_count(base_tag: str | None, base_parent: str | None, ref: str) -> int:
-    """Count commits on master since the release baseline.
+def main_commit_count(base_tag: str | None, base_parent: str | None, ref: str) -> int:
+    """Count commits on main since the release baseline.
 
     Prefer the explicit baseline marker in the latest release/stable tag so
     squash/rebase merges do not disturb the reset. Fall back to the merge-base
@@ -362,7 +362,7 @@ def render_notes(
 
     if baseline_marker:
         # Hidden in rendered Markdown; read by the next run from the annotated tag.
-        lines.append(f"<!-- paw-master-baseline: {baseline_marker} -->")
+        lines.append(f"<!-- paw-main-baseline: {baseline_marker} -->")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
@@ -376,10 +376,10 @@ def compute(args: argparse.Namespace) -> dict[str, str]:
     target_ref = "HEAD"
     target_sha = git_out(["rev-parse", target_ref])
 
-    master_ref = resolve_ref(
-        ["refs/remotes/origin/master", "refs/heads/master", "origin/master", "master"]
+    main_ref = resolve_ref(
+        ["refs/remotes/origin/main", "refs/heads/main", "origin/main", "main"]
     )
-    master_baseline_ref = master_ref or target_ref
+    main_baseline_ref = main_ref or target_ref
 
     base_tag, base_version = latest_plain_tag()
     if base_version is None:
@@ -389,10 +389,10 @@ def compute(args: argparse.Namespace) -> dict[str, str]:
     notes_ref = target_ref
     baseline_marker: str | None = None
 
-    if mode == "master":
+    if mode == "main":
         major, minor = base_version[0], base_version[1]
         marker = tag_baseline_marker(base_tag)
-        commit_count = master_commit_count(base_tag, base_tag, target_ref)
+        commit_count = main_commit_count(base_tag, base_tag, target_ref)
         # If there is no tag, count commits from the branch root.
         if base_tag is None:
             commit_count = commit_count_since(None, target_ref)
@@ -407,17 +407,17 @@ def compute(args: argparse.Namespace) -> dict[str, str]:
     elif mode == "release":
         major, minor = base_version[0], base_version[1]
         marker = tag_baseline_marker(base_tag)
-        commit_count = master_commit_count(base_tag, base_tag, master_baseline_ref)
+        commit_count = main_commit_count(base_tag, base_tag, main_baseline_ref)
         if base_tag is None:
-            commit_count = commit_count_since(None, master_baseline_ref)
+            commit_count = commit_count_since(None, main_baseline_ref)
         patch = commit_count
         version = (major, minor + 1, patch)
         version_name = f"{major}.{minor + 1}.{patch}"
         tag = f"v{version_name}"
         prerelease = False
         notes_base = marker or base_tag
-        notes_ref = master_baseline_ref
-        baseline_marker = git_out(["rev-parse", master_baseline_ref], check=False) or target_sha
+        notes_ref = main_baseline_ref
+        baseline_marker = git_out(["rev-parse", main_baseline_ref], check=False) or target_sha
     else:  # stable
         release_ref = resolve_ref(
             ["refs/remotes/origin/release", "refs/heads/release", "origin/release", "release"]
@@ -438,7 +438,7 @@ def compute(args: argparse.Namespace) -> dict[str, str]:
         baseline_marker = tag_baseline_marker(release_tag)
         if not baseline_marker:
             marker_ref = resolve_ref(
-                ["refs/remotes/origin/master", "refs/heads/master", "origin/master", "master"]
+                ["refs/remotes/origin/main", "refs/heads/main", "origin/main", "main"]
             )
             baseline_marker = git_out(["rev-parse", marker_ref], check=False) if marker_ref else None
 
@@ -507,7 +507,7 @@ def main() -> int:
 
     compute_parser = subparsers.add_parser("compute", help="compute version/tag/notes")
     compute_parser.add_argument(
-        "--mode", required=True, choices=sorted(MODE_LABELS), help="branch/merge mode"
+        "--mode", required=True, choices=sorted(MODE_LABELS), help="branch/pull-request mode"
     )
     compute_parser.add_argument(
         "--notes-file", default="release-notes.md", help="where to write release notes"
