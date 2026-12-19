@@ -19,8 +19,8 @@ pub mod error;
 pub mod shm;
 
 pub use audio::{
-    list_output_devices, AudioDeviceInfo, AudioOutput, AudioSelection, AudioStreamErrorMonitor,
-    AudioStreamErrors,
+    is_virtual_cable_name, list_output_devices, pair_capture_for_output, AudioDeviceInfo,
+    AudioOutput, AudioSelection, AudioStreamErrorMonitor, AudioStreamErrors,
 };
 pub use error::SinkError;
 pub use shm::{

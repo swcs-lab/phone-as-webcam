@@ -13,16 +13,28 @@ use nsh_core::color::rgb;
 use nsh_core::element::desktop::{self, window as app_window};
 use nsh_core::prelude::*;
 use nsh_gpu::GpuViewExt;
+use phone_as_webcam_host::BatteryLevel;
 
 use crate::backend::{Backend, PreviewSlot};
 use crate::controller::Ui;
 use crate::model::{
     audio_choice_label, last_button_line, phase_label, placeholder_hint, placeholder_title,
-    selected_line, status_headline, APP_TITLE, PREVIEW_H, PREVIEW_W,
+    selected_line, status_headline, BatteryDisplay, APP_TITLE, PREVIEW_H, PREVIEW_W,
 };
 use crate::panels::{build_passcode_modal, build_sidebar};
 use crate::renderer::Nv12Renderer;
 use crate::widgets::phase_color;
+
+/// Outpaw horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
+/// as raw RGBA (480x120) by `brand/work/build_app_assets.py`.
+const LOGO_W: u32 = 480;
+const LOGO_H: u32 = 120;
+const LOGO_RGBA: &[u8] = include_bytes!("../assets/outpaw-horizontal.rgba");
+/// Paw-simple tray icon (64x64 raw RGBA) from `brand/icon/app-icon-paw.svg`.
+const TRAY_W: u32 = 64;
+const TRAY_H: u32 = 64;
+const TRAY_RGBA: &[u8] = include_bytes!("../assets/tray-paw.rgba");
+const BRAND_TAGLINE: &str = "Nothing in between.";
 
 /// Root nsh component: owns the session backend and registers the ticker,
 /// tray icon and quit cleanup.
@@ -47,7 +59,12 @@ pub fn App() -> impl IntoElement {
     effect(|| {
         desktop::set_tray(
             desktop::tray()
-                .tooltip(APP_TITLE)
+                .icon(nsh_core::element::ImageSrc::rgba(
+                    TRAY_W,
+                    TRAY_H,
+                    TRAY_RGBA.to_vec(),
+                ))
+                .tooltip(format!("{APP_TITLE} — {BRAND_TAGLINE}"))
                 .menu([desktop::MenuItem::new("Quit").on_select(desktop::quit)]),
         );
     });
@@ -115,26 +132,35 @@ fn build_left_column(ui: &Ui, slot: Arc<PreviewSlot>) -> View {
 fn build_header(ui: &Ui) -> View {
     let u_dot = ui.clone();
     let u_text = ui.clone();
-    let u_color = ui.clone();
+    // Outpaw horizontal lockup (Ink wordmark, Ink brackets, Signal paw) followed
+    // by the brand tagline. It replaces the old plain-text title/subtitle; the
+    // product name is in the lockup, so AT still gets it via the image label
+    // below if needed.
+    let logo = image(nsh_core::element::ImageSrc::rgba(
+        LOGO_W,
+        LOGO_H,
+        LOGO_RGBA.to_vec(),
+    ))
+    .h(px(30.0))
+    .w(px(120.0));
     view()
         .flex_row()
         .items_center()
         .justify_between()
-        .h(px(34.0))
+        .h(px(44.0))
         .flex_shrink_0()
         .child(
             view()
-                .flex_col()
-                .gap(px(1.0))
+                .flex_row()
+                .items_center()
+                .gap(px(11.0))
+                .child(logo)
+                .child(view().w(px(1.0)).h(px(18.0)).bg(move || theme().border))
                 .child(
-                    text(APP_TITLE)
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
-                )
-                .child(
-                    text("Phone camera receiver & virtual-camera preview")
-                        .text_size(px(11.0))
+                    text(BRAND_TAGLINE)
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .font_family("Space Grotesk")
                         .text_color(move || theme().muted_foreground),
                 ),
         )
@@ -142,9 +168,9 @@ fn build_header(ui: &Ui) -> View {
             view()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
-                .px(px(10.0))
-                .py(px(5.0))
+                .gap(px(7.0))
+                .px(px(11.0))
+                .py(px(6.0))
                 .rounded_full()
                 .border_1()
                 .border_color(move || theme().border)
@@ -158,8 +184,9 @@ fn build_header(ui: &Ui) -> View {
                 .child(
                     text(move || phase_label(u_text.phase.get()))
                         .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || phase_color(u_color.phase.get())),
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_family("Space Grotesk")
+                        .text_color(move || theme().foreground),
                 ),
         )
 }
@@ -274,10 +301,118 @@ fn build_preview_badge(ui: &Ui) -> View {
         )
 }
 
+fn battery_color(display: &BatteryDisplay) -> AdaptiveColor {
+    let theme = theme();
+    if display.stale {
+        return theme.muted_foreground;
+    }
+    match display.level {
+        BatteryLevel::Normal => theme.muted_foreground,
+        // `nsh_base::Theme` has no warning token; use an adaptive amber with
+        // enough contrast on both light and dark cards.
+        BatteryLevel::Low => AdaptiveColor::rgb(0x92400e, 0xfbbf24),
+        BatteryLevel::Critical => theme.destructive,
+    }
+}
+
+/// Persistent phone battery row: a small battery glyph plus status text.
+/// Non-colour labels ("Low battery"/"Critical battery", or "—" when stale)
+/// carry the warning so it remains readable in greyscale.
+fn build_battery_row(ui: &Ui) -> View {
+    let u_glyph = ui.clone();
+    let u_segments = ui.clone();
+    let u_nub = ui.clone();
+    let u_text = ui.clone();
+    let u_color = ui.clone();
+    let u_opacity = ui.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .style_when(
+            move || {
+                u_opacity
+                    .battery_display
+                    .get()
+                    .is_some_and(|display| display.stale)
+            },
+            |s| s.opacity(0.55),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(1.0))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(1.0))
+                        .w(px(15.0))
+                        .h(px(9.0))
+                        .rounded(px(2.0))
+                        .border_1()
+                        .border_color(move || {
+                            u_glyph
+                                .battery_display
+                                .get()
+                                .as_ref()
+                                .map_or_else(|| theme().muted_foreground, battery_color)
+                        })
+                        .p(px(1.0))
+                        .child(dynamic(move || build_battery_segments(&u_segments))),
+                )
+                .child(view().w(px(2.0)).h(px(4.0)).rounded(px(1.0)).bg(move || {
+                    u_nub
+                        .battery_display
+                        .get()
+                        .as_ref()
+                        .map_or_else(|| theme().muted_foreground, battery_color)
+                })),
+        )
+        .child(
+            text(move || {
+                u_text
+                    .battery_display
+                    .get()
+                    .map_or_else(String::new, |display| display.text)
+            })
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(move || {
+                u_color
+                    .battery_display
+                    .get()
+                    .as_ref()
+                    .map_or_else(|| theme().muted_foreground, battery_color)
+            }),
+        )
+}
+
+fn build_battery_segments(ui: &Ui) -> Vec<AnyElement> {
+    let Some(display) = ui.battery_display.get() else {
+        return Vec::new();
+    };
+    let color = battery_color(&display);
+    (0..4)
+        .map(|index| {
+            let filled = index < display.fill_segments;
+            view()
+                .w(px(2.0))
+                .h(px(5.0))
+                .rounded(px(1.0))
+                .bg(if filled { color } else { color.opacity(0.2) })
+                .into_element()
+        })
+        .collect()
+}
+
 fn build_status(ui: &Ui) -> View {
     let u_head = ui.clone();
     let u_sel = ui.clone();
     let u_audio = ui.clone();
+    let u_batt_cond = ui.clone();
+    let u_batt = ui.clone();
     let u_button = ui.clone();
     let u_err_cond = ui.clone();
     let u_err = ui.clone();
@@ -325,6 +460,10 @@ fn build_status(ui: &Ui) -> View {
             .text_size(px(12.0))
             .text_color(move || theme().muted_foreground),
         )
+        .child(when(
+            move || u_batt_cond.battery_display.get().is_some(),
+            move || build_battery_row(&u_batt),
+        ))
         .child(
             text(move || {
                 let last = last_button_line(u_button.last_button.get());

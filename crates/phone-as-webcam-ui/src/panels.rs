@@ -7,8 +7,10 @@ use phone_as_webcam_host::UiPhase;
 
 use crate::controller::Ui;
 use crate::model::{
-    audio_choice_label, audio_choices, format_entry_label, truncate_label, ClientState,
-    DEFAULT_ENDPOINT, SHM_HINT, SHM_NAME, SIDEBAR_MIN_W, ZOOM_STEP, ZOOM_TRACK_W,
+    audio_choice_label, audio_choices, format_entry_label, has_microphone_target,
+    microphone_capture_hint, microphone_status, truncate_label, ClientState, MicObservation,
+    MicState, MicStatus, DEFAULT_ENDPOINT, SHM_HINT, SHM_NAME, SIDEBAR_MIN_W, ZOOM_STEP,
+    ZOOM_TRACK_W,
 };
 use crate::widgets::{action_button, field_label, hint_text, panel, text_input, toggle_button};
 
@@ -31,6 +33,7 @@ pub(crate) fn build_sidebar(ui: &Ui) -> View {
                     .gap(px(10.0))
                     .pb(px(4.0))
                     .child(build_connection_panel(ui))
+                    .child(build_microphone_panel(ui))
                     .child(build_formats_panel(ui))
                     .child(build_cameras_panel(ui))
                     .child(build_controls_panel(ui))
@@ -487,37 +490,203 @@ fn build_focus_controls(ui: &Ui) -> View {
         ))
 }
 
-fn build_controls_panel(ui: &Ui) -> View {
-    panel("Controls")
+fn mic_panel_state(ui: &Ui) -> (MicStatus, bool) {
+    let active = ui.active.get();
+    let stopping = ui.stopping.get();
+    let phase = ui.phase.get();
+    let controls_ready =
+        active && !stopping && matches!(phase, UiPhase::Connected | UiPhase::Streaming);
+    let selected = ui.selected.get();
+    let audio_enabled = selected.as_ref().map(|selected| selected.audio_enable);
+    let audio_available = ui.format_audio_available.get();
+    let echo = ui.phone_mic_echo.get();
+    let optimistic_on = ui.client.get().mic_on;
+    let audio_error = ui.audio_open_error.get();
+    let audio_stalled = ui.audio_stalled.get();
+    let audio_status = ui.audio_status.get();
+    let observation = MicObservation {
+        active,
+        controls_ready,
+        audio_enabled,
+        audio_available,
+        echo,
+        optimistic_on,
+        audio_error: audio_error.as_deref(),
+        audio_stalled,
+        audio_status: audio_status.as_ref(),
+    };
+    let status = microphone_status(&observation);
+    let is_on = status.is_on(&observation);
+    (status, is_on)
+}
+
+fn mic_state_color(state: MicState) -> AdaptiveColor {
+    match state {
+        MicState::Live => theme().foreground,
+        MicState::Muted => theme().muted_foreground,
+        MicState::Unavailable => theme().destructive,
+        MicState::NotRouted => AdaptiveColor::rgb(0x92400e, 0xfbbf24),
+    }
+}
+
+fn build_mic_level(ui: &Ui) -> View {
+    let u_fill = ui.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            text("Test level")
+                .text_size(px(10.5))
+                .text_color(move || theme().muted_foreground),
+        )
         .child(
             view()
                 .flex_row()
-                .gap(px(8.0))
-                .child(control_toggle(
-                    ui,
-                    |state| {
-                        if state.mic_on {
-                            "Mic: On".to_owned()
-                        } else {
-                            "Mic: Off".to_owned()
-                        }
-                    },
-                    |state| state.mic_on,
-                    Ui::toggle_mic,
-                ))
-                .child(control_toggle(
-                    ui,
-                    |state| {
-                        if state.mirror {
-                            "Mirror: On".to_owned()
-                        } else {
-                            "Mirror: Off".to_owned()
-                        }
-                    },
-                    |state| state.mirror,
-                    Ui::toggle_mirror,
-                )),
+                .items_center()
+                .gap(px(2.0))
+                .child(dynamic(move || {
+                    let peak = u_fill
+                        .audio_status
+                        .get()
+                        .map_or(0.0, |status| status.peak_level);
+                    let level = peak.sqrt().clamp(0.0, 1.0);
+                    let filled = ((level * 12.0).floor() as usize).min(12);
+                    (0..12)
+                        .map(|index| {
+                            let on = index < filled;
+                            view()
+                                .w(px(6.0))
+                                .h(px(10.0))
+                                .rounded(px(1.0))
+                                .bg(if on {
+                                    theme().primary
+                                } else {
+                                    theme().secondary
+                                })
+                                .into_element()
+                        })
+                        .collect::<Vec<AnyElement>>()
+                })),
         )
+}
+
+fn build_microphone_panel(ui: &Ui) -> View {
+    let u_toggle = ui.clone();
+    let u_toggle_label = ui.clone();
+    let u_toggle_ready = ui.clone();
+    let u_toggle_style = ui.clone();
+    let u_status = ui.clone();
+    let u_status_color = ui.clone();
+    let u_detail_cond = ui.clone();
+    let u_detail = ui.clone();
+    let u_guide = ui.clone();
+    let u_rescan = ui.clone();
+    panel("Audio & microphone")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    text("Phone microphone")
+                        .text_size(px(12.0))
+                        .text_color(move || theme().foreground),
+                )
+                .child(
+                    action_button(
+                        move || {
+                            let (_, on) = mic_panel_state(&u_toggle_label);
+                            if on { "● ON" } else { "○ OFF" }.to_owned()
+                        },
+                        false,
+                    )
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .disabled(move || !mic_panel_state(&u_toggle_ready).0.toggle_enabled)
+                    .style_when(
+                        move || !mic_panel_state(&u_toggle_style).0.toggle_enabled,
+                        |s| s.opacity(0.55),
+                    )
+                    .on_press(move || u_toggle.toggle_mic()),
+                ),
+        )
+        .child(
+            text(move || mic_panel_state(&u_status).0.label)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || mic_state_color(mic_panel_state(&u_status_color).0.state)),
+        )
+        .child(when(
+            move || mic_panel_state(&u_detail_cond).0.detail.is_some(),
+            move || {
+                let detail_ui = u_detail.clone();
+                text(move || {
+                    mic_panel_state(&detail_ui)
+                        .0
+                        .detail
+                        .unwrap_or_default()
+                })
+                .text_size(px(11.0))
+                .text_color(move || theme().muted_foreground)
+            },
+        ))
+        .child(build_mic_level(ui))
+        .child(hint_text(
+            "Audio route changes apply on the next Connect.",
+        ))
+        .child(dynamic(move || {
+            let devices = u_guide.audio_devices.get();
+            if has_microphone_target(&devices) {
+                let choice = u_guide.audio_choice.get();
+                let audio_status = u_guide.audio_status.get();
+                let capture = microphone_capture_hint(&choice, &devices, audio_status.as_ref());
+                vec![
+                    hint_text(format!(
+                        "Tip: in Zoom, Teams, Discord or Google Meet choose “{capture}” as the microphone."
+                    ))
+                    .into_element(),
+                ]
+            } else {
+                vec![
+                    text("No microphone output found.")
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground)
+                        .into_element(),
+                    hint_text(
+                        "To use your phone as a system microphone, install a virtual audio cable (for example VB-Cable or VoiceMeeter), then press Rescan. Speakers/headphones still work without one.",
+                    )
+                    .into_element(),
+                    hint_text(
+                        "In Zoom, Teams, Discord or Google Meet, choose the cable's capture endpoint (for example CABLE Output) as the microphone.",
+                    )
+                    .into_element(),
+                    {
+                        let rescan_ui = u_rescan.clone();
+                        action_button("Rescan", false)
+                            .on_press(move || rescan_ui.refresh_audio(true))
+                            .into_element()
+                    },
+                ]
+            }
+        }))
+}
+
+fn build_controls_panel(ui: &Ui) -> View {
+    panel("Controls")
+        .child(view().flex_row().gap(px(8.0)).child(control_toggle(
+            ui,
+            |state| {
+                if state.mirror {
+                    "Mirror: On".to_owned()
+                } else {
+                    "Mirror: Off".to_owned()
+                }
+            },
+            |state| state.mirror,
+            Ui::toggle_mirror,
+        )))
         .child(
             view()
                 .flex_row()

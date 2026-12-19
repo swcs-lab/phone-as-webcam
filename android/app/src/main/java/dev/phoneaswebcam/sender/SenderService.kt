@@ -11,6 +11,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.SurfaceTexture
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.MediaCodecList
@@ -19,10 +23,12 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Foreground service hosting discovery, TCP servers, the active session and
@@ -39,6 +45,8 @@ class SenderService : Service(), Session.Host {
         private const val PREFS = "sender"
 
         @Volatile var statusText: String = "Stopped"
+            private set
+        @Volatile var orientationStatus: String = ""
             private set
         @Volatile var running: Boolean = false
             private set
@@ -65,7 +73,7 @@ class SenderService : Service(), Session.Host {
     private var activeSession: Session? = null
     private val sessionLock = Any()
 
-    private var videoPipeline: VideoPipeline? = null
+    @Volatile private var videoPipeline: VideoPipeline? = null
     private var audioPipeline: AudioPipeline? = null
     private val streamLock = Any()
     private val streamGeneration = AtomicInteger(0)
@@ -75,6 +83,15 @@ class SenderService : Service(), Session.Host {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var telemetryThread: Thread? = null
     @Volatile private var telemetryRunning = false
+
+    private val orientationLock = Any()
+    private val orientationTracker = OrientationTracker()
+    private var sensorManager: SensorManager? = null
+    private var orientationListener: SensorEventListener? = null
+    @Volatile private var orientationTracking = false
+    private var fallbackOrientationLogged = false
+    private var fallbackReasonLogged = false
+    @Volatile private var lastEffectiveRotation = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -236,7 +253,7 @@ class SenderService : Service(), Session.Host {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(CHANNEL_ID, "phone-as-webcam", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Webcam sender service"
+            channel.description = "phone-as-webcam sender — Nothing in between."
             nm.createNotificationChannel(channel)
         }
     }
@@ -253,10 +270,12 @@ class SenderService : Service(), Session.Host {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val content = if (orientationStatus.isNotBlank()) "$statusText · $orientationStatus" else statusText
         return builder
             .setContentTitle("phone-as-webcam")
-            .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentText(content)
+            .setSmallIcon(R.drawable.ic_stat_paw)
+            .setColor(0xFFFF4F1F.toInt())
             .setContentIntent(openPending)
             .setOngoing(true)
             .addAction(
@@ -425,6 +444,7 @@ class SenderService : Service(), Session.Host {
             currentSelection = selection
             if (cameraIds.isEmpty()) {
                 logStatus("No camera available")
+                stopOrientationTracking()
                 return
             }
             val cameraId = cameraIds[currentCameraIndex.coerceIn(0, cameraIds.size - 1)]
@@ -437,8 +457,13 @@ class SenderService : Service(), Session.Host {
                     sessionRef = { activeSession },
                     onError = { err -> logStatus("video: $err") }
                 )
+                prepareVideoOrientation(video)
                 video.start()
-                videoPipeline = video
+                synchronized(orientationLock) {
+                    videoPipeline = video
+                    applyOrientationLocked(video)
+                }
+                startOrientationTracking()
                 if (selection.audioEnable && hasPermission(Manifest.permission.RECORD_AUDIO) && AudioPipeline.isSupported()) {
                     val audio = AudioPipeline(
                         onPacket = { opus -> activeSession?.sendAudio(opus) },
@@ -454,8 +479,127 @@ class SenderService : Service(), Session.Host {
                 Log.e(TAG, "startStreaming failed", t)
                 logStatus("Video start failed: ${t.message}")
                 stopMediaLocked()
+                stopOrientationTracking()
             }
         }
+    }
+
+    private fun prepareVideoOrientation(video: VideoPipeline) {
+        synchronized(orientationLock) {
+            applyOrientationLocked(video)
+        }
+    }
+
+    /** Apply the stable sensor rotation (or display fallback) to [video]. Caller holds orientationLock. */
+    private fun applyOrientationLocked(video: VideoPipeline) {
+        val stable = orientationTracker.rotationDegrees
+        video.setSensorOrientationDegrees(stable)
+        if (stable != null) {
+            lastEffectiveRotation = stable
+            orientationStatus = "orientation $stable° (${OrientationMath.SOURCE_SENSOR})"
+        } else {
+            val fallback = video.currentRotationDegrees()
+            lastEffectiveRotation = fallback
+            orientationStatus = "orientation $fallback° (${OrientationMath.SOURCE_FALLBACK})"
+            if (!fallbackOrientationLogged) {
+                fallbackOrientationLogged = true
+                Log.i(TAG, "Orientation none -> $fallback (source=${OrientationMath.SOURCE_FALLBACK}, settled=${fallback} deg; display rotation)")
+            }
+        }
+    }
+
+    private fun pickOrientationSensor(sm: SensorManager): Sensor? {
+        for (type in intArrayOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER)) {
+            val wakeUp = try { sm.getDefaultSensor(type, true) } catch (_: Throwable) { null }
+            if (wakeUp != null) return wakeUp
+            val regular = try { sm.getDefaultSensor(type) } catch (_: Throwable) { null }
+            if (regular != null) return regular
+        }
+        return null
+    }
+
+    private fun startOrientationTracking() {
+        synchronized(orientationLock) {
+            if (orientationTracking) return
+            val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            if (sm == null) {
+                logOrientationFallback("no sensor manager")
+                return
+            }
+            val sensor = pickOrientationSensor(sm)
+            if (sensor == null) {
+                logOrientationFallback("no gravity/accelerometer sensor")
+                return
+            }
+            val tracker = orientationTracker
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val v = event.values
+                    if (v == null || v.size < 3) return
+                    var commit: OrientationCommit? = null
+                    var oldRotation = 0
+                    synchronized(orientationLock) {
+                        if (!orientationTracking || orientationListener !== this) return
+                        val c = tracker.onGravity(v[0], v[1], v[2], SystemClock.elapsedRealtime()) ?: return
+                        oldRotation = lastEffectiveRotation
+                        lastEffectiveRotation = c.rotationDegrees
+                        orientationStatus = "orientation ${c.rotationDegrees}° (${c.source})"
+                        videoPipeline?.setSensorOrientationDegrees(c.rotationDegrees)
+                        commit = c
+                    }
+                    val c = commit ?: return
+                    val settled = String.format(Locale.US, "%.1f", c.settledAngleDegrees)
+                    Log.i(TAG, "Orientation $oldRotation -> ${c.rotationDegrees} (source=${c.source}, settled=$settled deg)")
+                    updateNotification()
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            sensorManager = sm
+            orientationListener = listener
+            orientationTracking = true
+            val ok = try {
+                sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ok) {
+                sensorManager = null
+                orientationListener = null
+                orientationTracking = false
+                logOrientationFallback("sensor registration failed")
+                return
+            }
+            Log.i(TAG, "Orientation sensor registered: ${sensor.name} (type=${sensor.type}, rate=UI)")
+        }
+    }
+
+    private fun logOrientationFallback(reason: String) {
+        if (fallbackReasonLogged) return
+        fallbackReasonLogged = true
+        val fallback = videoPipeline?.currentRotationDegrees() ?: lastEffectiveRotation
+        Log.i(TAG, "Orientation fallback=$fallback (source=${OrientationMath.SOURCE_FALLBACK}, reason=$reason)")
+    }
+
+    private fun stopOrientationTracking() {
+        var wasTracking = false
+        synchronized(orientationLock) {
+            wasTracking = orientationTracking
+            orientationTracking = false
+            val sm = sensorManager
+            val listener = orientationListener
+            if (sm != null && listener != null) {
+                runCatching { sm.unregisterListener(listener) }
+            }
+            sensorManager = null
+            orientationListener = null
+            orientationTracker.reset()
+            fallbackOrientationLogged = false
+            fallbackReasonLogged = false
+            lastEffectiveRotation = 0
+            orientationStatus = ""
+        }
+        if (wasTracking) Log.i(TAG, "Orientation sensor unregistered")
     }
 
     private fun sendInitialStates() {
@@ -483,6 +627,7 @@ class SenderService : Service(), Session.Host {
         synchronized(streamLock) {
             stopMediaLocked()
             currentSelection = null
+            stopOrientationTracking()
         }
     }
 
@@ -613,7 +758,10 @@ class SenderService : Service(), Session.Host {
             s
         }
         runCatching { session?.close() }
-        synchronized(streamLock) { stopMediaLocked() }
+        synchronized(streamLock) {
+            stopMediaLocked()
+            stopOrientationTracking()
+        }
         discovery?.stop()
         discovery = null
         runCatching { server4697?.close() }
@@ -628,6 +776,7 @@ class SenderService : Service(), Session.Host {
 
     private fun updateStatusStopped() {
         statusText = "Stopped"
+        orientationStatus = ""
         running = false
     }
 }

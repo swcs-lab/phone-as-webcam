@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed — open for triage |
+| **Status** | Implemented (FR-001, FR-003, FR-002 Option A) — manual device/app verification still open |
 | **Requested** | 2026-12-20 |
 | **Requested by** | Project owner |
 | **Surfaces** | Desktop host + GUI on Windows, Linux and macOS for FR-007–FR-010 (FR-010 is the cross-platform umbrella); Windows virtual camera/mic endpoints for FR-005/FR-011 and per-platform backends in FR-010; Android sender for FR-003, FR-005, FR-007 and FR-011, plus cross-platform builds in FR-010; new iOS sender in FR-010 |
@@ -28,6 +28,11 @@
 **Suggested order:** FR-001 → FR-004 → FR-003 → FR-008 → FR-009 → FR-002 → FR-005 → FR-006 → FR-007 → FR-011 → FR-010. Battery and format dropdowns are contained wins on data the phone already sends; orientation and host transforms fix common framing problems; tray/hotkeys/background mode improve daily use before multi-device; virtual-microphone routing is the prerequisite decision for per-device virtual microphones; multi-device (FR-005) and its per-device settings/preview (FR-006) make reconnect/manual transport selection (FR-007) and dual-camera endpoints (FR-011) much cleaner; cross-platform host and sender support (FR-010) is the largest architectural change and should be phased, while FR-008/FR-009 should keep their platform boundaries clean so the port does not have to unwind Windows-only assumptions.
 
 Sizes are rough t-shirt estimates for planning, not commitments. "P1" means "next user-facing polish", not a guarantee for a specific release.
+
+**Implementation status (2026-12-20):**
+- **FR-001** implemented on the host/UI: dedicated `PhoneBattery` state with `0..=100` validation, 5 s staleness, persistent status-card readout with glyph/non-colour low & critical labels, transition-only headless logging and `phone_battery_last` in the session summary; unit + loopback UI tests added.
+- **FR-002 (Option A)** implemented: virtual-cable classification/pairing and `[microphone]` CLI tags, live peak level + stream-error status, persistent audio route with safe fallback, Audio & microphone panel with honest sender-echo-driven status/disabled unavailable toggle/level bar/guided setup + Rescan. Option B (bundled signed virtual audio driver) remains a separate follow-up; real Windows 11 conferencing/OBS/browser verification still needs a machine with a virtual cable installed.
+- **FR-003** implemented on the Android sender: pure gravity/accelerometer orientation math + hysteresis/dwell tracker with JVM unit tests, live GL/tap matrix updates without pipeline restart, display-rotation fallback, status/notification orientation text; Gradle unit tests and `assembleDebug` pass. Physical four-pose front/back/auto-rotate-off/screen-off matrix still needs a manual on-device pass.
 
 ---
 

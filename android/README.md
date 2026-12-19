@@ -11,6 +11,15 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
   `_iriunwebcam._tcp.` is kept only for DNS-SD discovery compatibility; no
   reference-app code/assets are used.
 
+## Brand (Outpaw)
+
+The sender uses the `phone-as-webcam` identity from `brand/guidelines.md`:
+
+- **Launcher / splash icon:** adaptive Signal-orange tile with the Ink Outpaw symbol and a monochrome layer (`res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`), legacy PNGs in `res/mipmap-*dpi/`, and an Android 12+ splash on Signal via `values-v31/themes.xml`.
+- **In-app UI:** `MainActivity` is styled with the brand palette (Paper `#F7F7F4`, Ink `#111111`, Signal `#FF4F1F`, Graphite/Mist), bundled Space Grotesk (Medium/Bold) and JetBrains Mono (Medium/SemiBold) fonts in `res/font/`, the launcher badge, “Nothing in between.” tagline, P.A.W. eyebrow, card layout, Signal primary button and status card.
+- **Notification:** foreground-service notification uses the paw vector `res/drawable/ic_stat_paw.xml` with Signal accent colour; channel description carries the tagline.
+- Resources are generated/updated by `brand/work/build_app_assets.py` and `brand/work/build_android_brand.py`. Screenshot: [`brand/applications/android-ui.png`](../brand/applications/android-ui.png).
+
 ## Features
 
 - **Session (TCP 4699):** `0x17` passcode challenge (FNV-1a64, SecureRandom;
@@ -36,11 +45,25 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
   reported by `dumpsys media.camera` as `[0 431 4640 2610]`); zoom scales
   inside that crop and is capped so the crop stays at or above Camera2's
   `ceil(activeArray / maxDigitalZoom)` minimum. The GL pass combines the
-  `SurfaceTexture` transform matrix with the current display rotation and
-  scales uniformly to cover the output frame, keeping square pixels:
+  `SurfaceTexture` transform matrix with the current orientation rotation
+  and scales uniformly to cover the output frame, keeping square pixels:
   landscape fills the frame; portrait is upright and center-cropped to fill
   the frame (narrower field of view). The manual mirror flips the upright
   image horizontally; tap-to-focus is mapped through the same transform.
+- **Orientation (FR-003):** physical orientation comes from a low-rate
+  gravity/accelerometer listener registered with the foreground service only
+  while streaming (unregistered on stop), so it follows the device even with
+  auto-rotate off/locked or (where the OEM allows sensor delivery) the screen
+  off (the partial wake lock keeps the process running). Rotation is computed
+  relative to natural orientation
+  (landscape-natural tablets work too), with 12 deg hysteresis and a 400 ms
+  dwell (including 180 deg turns), flat/unknown readings hold the last stable
+  orientation, and display rotation is used only as fallback until the first
+  stable sensor fix or when no sensor is available. Committed changes update
+  the running GL/tap matrix live without restarting Camera2/EGL/MediaCodec,
+  log once as `old -> new (source=sensor, settled=<deg> deg)` (plus one
+  fallback/start log and a sensor-failure reason log), and the current
+  orientation is appended to the sender status/notification text.
 - **Audio:** `AudioRecord` 48 kHz mono PCM16 (20 ms = 960-sample accumulation)
   -> libopus JNI (`OPUS_APPLICATION_AUDIO`, 64 kbps, mono) -> `0x07` frames.
   Starts when `0x0b audio_enable != 0` and RECORD_AUDIO is granted; button 10
@@ -153,10 +176,33 @@ it once you no longer need it).
   checks remain covered by the synthetic matrix tests.
 - Build: `:app:assembleDebug` succeeds (Kotlin + NDK CMake libopus JNI);
   `android/` is gitignored for `build/`, `.gradle/`, `.cxx/`.
+- Orientation (FR-003, 2026-12-20): added pure `Orientation.kt`
+  (`OrientationMath`/`OrientationTracker`) and 18 JVM unit tests in
+  `OrientationTrackerTest` covering all four gravity quadrants, natural
+  orientation offset, front/back invariance, flat/invalid vectors and
+  threshold edge, 12 deg hysteresis (exact/wraparound boundaries), 400 ms
+  dwell (including 180 deg turns, candidate changes, flat/NaN/deadband reset),
+  flapping rejection, `shortestAngleDelta` wraparound, reset, and GL
+  extra-rotation mapping: `:app:testDebugUnitTest` passed 18/18 (0
+  failures/errors) and `:app:assembleDebug` succeeded. Sensor lifecycle was
+  wired into `SenderService` (register on stream start, unregister on
+  stop/disconnect) and live rotation override into `VideoPipeline`.
+  On-device matrix/rotation verification with this build was not performed in
+  this change (physical rotation with the Redmi Note 9 Pro held in all four
+  poses, screen off and auto-rotate locked still needs a manual pass); see
+  Limitations.
 
 ## Limitations
 
-- Orientation follows the display rotation reported by Android (`ROTATION_0/90/180/270`). If the display rotation is locked/stale (for example while the screen is off and auto-rotate is disabled), the orientation will not update. Hold the phone in landscape for the widest view; portrait is upright and center-cropped to fill the frame. Mirror toggle works.
+- Orientation follows gravity/accelerometer sensors while streaming, with
+  hysteresis/dwell and last-stable holding when the phone is flat. If no
+  gravity/accelerometer sensor exists or no stable sensor orientation has ever
+  been committed, it falls back to Android display rotation (`ROTATION_0/90/180/270`),
+  which is still subject to rotation lock/screen-off staleness. Native portrait
+  output dimensions are not negotiated: portrait remains upright and
+  center-cropped to fill the landscape-coded frame, so hold the phone in
+  landscape for the widest view. Mirror toggle and tap-to-focus use the same
+  live transform after rotation changes.
 - Android 12 (API 31) device tested; minSdk 26, targetSdk 35. HEVC depends on
   the device's `video/hevc` encoder; advertised only if a HEVC encoder is
   found. Audio requires RECORD_AUDIO; without it the app advertises video only.
@@ -164,7 +210,10 @@ it once you no longer need it).
   are the reliable paths.
 - Controls are applied per Camera2 support; manual focus/zoom depend on camera
   capabilities; front/back camera switching restarts the pipeline (~1 s).
-- Screen-off behavior on MIUI may require disabling battery restrictions for
-  the app (foreground service + partial wake lock are used).
+- Screen-off sensor delivery and streaming on MIUI may require disabling
+  battery restrictions for the app (foreground service + partial wake lock are
+  used; wake-up gravity/accelerometer sensors are preferred when available).
+  If an OEM still throttles sensors while the screen is off, orientation will
+  hold its last stable value rather than following the device.
 - Not implemented: preview inside the app UI, USB-only host without ADB
   forwarding (DIAGNOSTIC etc. are log/ignored), and multi-host streaming.

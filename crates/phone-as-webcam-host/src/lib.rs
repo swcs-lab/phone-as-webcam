@@ -23,6 +23,7 @@
 
 pub mod ack;
 pub mod args;
+pub mod battery;
 pub mod decode;
 pub mod discover;
 pub mod interrupt;
@@ -36,6 +37,10 @@ pub use args::{
     parse_args, parse_cli, AckMode, AudioOutputMode, CliCommand, DecoderKind, DiscoverConfig,
     DiscoverSources, HostConfig, VideoSinkMode, DEFAULT_SHM_NAME, HELP,
 };
+pub use battery::{
+    BatteryChangeTracker, BatteryLevel, BatteryNotice, PhoneBattery, BATTERY_CRITICAL_PERCENT,
+    BATTERY_LOW_PERCENT, BATTERY_STALE_AFTER,
+};
 pub use discover::{format_peers, run_discover, select_session_target, session_config_for_target};
 pub use interrupt::{
     clear_interrupt, install_ctrl_c_handler, interrupt_requested, request_interrupt,
@@ -46,6 +51,6 @@ pub use session::{
     StopReason,
 };
 pub use ui::{
-    new_ui_session, ControlCommand, PreviewFrame, PreviewHub, UiHandle, UiPhase, UiRuntime,
-    UiSnapshot,
+    new_ui_session, ControlCommand, PreviewFrame, PreviewHub, UiAudioStatus, UiHandle, UiPhase,
+    UiRuntime, UiSnapshot,
 };

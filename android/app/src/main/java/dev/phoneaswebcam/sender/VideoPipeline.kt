@@ -81,6 +81,9 @@ class VideoPipeline(
     @Volatile private var torchOn = false
     @Volatile private var zoomPercent = 0
     @Volatile private var manualFocusDiopters = -1f
+    // Stable physical rotation from sensors (0/90/180/270), or null to fall
+    // back to the display rotation exactly as before.
+    @Volatile private var sensorOrientationDegrees: Int? = null
 
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
@@ -283,6 +286,16 @@ class VideoPipeline(
         }
     }
 
+    /** Live sensor orientation override; null restores display-rotation fallback. */
+    fun setSensorOrientationDegrees(degrees: Int?) {
+        sensorOrientationDegrees = degrees?.let { OrientationMath.normalizeQuadrant(it) }
+    }
+
+    /** Effective display-domain rotation: sensor if stable, else display fallback. */
+    fun currentRotationDegrees(): Int = sensorOrientationDegrees ?: displayRotationDegrees()
+
+    fun isUsingSensorOrientation(): Boolean = sensorOrientationDegrees != null
+
     /**
      * Build screen-NDC -> buffer-sample matrix from the SurfaceTexture
      * transform matrix and the current display rotation.
@@ -323,7 +336,7 @@ class VideoPipeline(
             }
             return
         }
-        val extraRotation = (360 - displayRotationDegrees()) % 360
+        val extraRotation = OrientationMath.extraGlRotationDegrees(currentRotationDegrees())
         // G maps screen NDC (x right, y up) to logical-image UV (u right, v up).
         var ga = 0.0
         var gb = 0.0

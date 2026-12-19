@@ -6,23 +6,62 @@
 //! widget closure can capture its own copy.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nsh_base::{alert_dialog, AlertDialogInput};
 use nsh_core::prelude::*;
-use phone_as_webcam_host::{ControlCommand, HostStats, UiPhase, UiSnapshot};
+use phone_as_webcam_host::{
+    ControlCommand, HostStats, PhoneBattery, UiAudioStatus, UiPhase, UiSnapshot,
+};
 use phone_as_webcam_proto::FormatEntry;
 
 use crate::backend::{Backend, Completion};
 use crate::model::{
-    app_started, audio_choice_label, audio_output_summary_label, codec_name, focus_auto_command,
-    focus_tap_command, format_elapsed, format_label, normalize_preview_point, zoom_from_track_x,
-    AudioChoice, ClientState, ConnectForm, RateMeter, SelectedInfo, BUTTON_AE_AWB_LOCK,
-    BUTTON_FLASH, BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA, BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
+    app_started, audio_choice_label, audio_output_summary_label, battery_display, codec_name,
+    focus_auto_command, focus_tap_command, format_elapsed, format_label, normalize_preview_point,
+    parse_audio_choice, serialize_audio_choice, zoom_from_track_x, AudioChoice, BatteryDisplay,
+    ClientState, ConnectForm, RateMeter, SelectedInfo, BUTTON_AE_AWB_LOCK, BUTTON_FLASH,
+    BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA, BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
     DEFAULT_ENDPOINT, PREVIEW_H, PREVIEW_W, ZOOM_MAX, ZOOM_TRACK_W,
 };
+
+#[derive(Debug, Default)]
+struct MicTracker {
+    last_synced_echo: Option<bool>,
+}
+
+#[derive(Debug, Default)]
+struct AudioFlowTracker {
+    last_rx: u64,
+    conditions_since: Option<Instant>,
+    stalled: bool,
+}
+
+fn non_empty_absolute_env_path(name: &str) -> Option<PathBuf> {
+    let value = std::env::var_os(name)?;
+    if value.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(value);
+    path.is_absolute().then_some(path)
+}
+
+fn audio_settings_path() -> Option<PathBuf> {
+    if let Some(appdata) = non_empty_absolute_env_path("APPDATA") {
+        return Some(appdata.join("phone-as-webcam").join("audio-output.txt"));
+    }
+    if let Some(config) = non_empty_absolute_env_path("XDG_CONFIG_HOME") {
+        return Some(config.join("phone-as-webcam").join("audio-output.txt"));
+    }
+    non_empty_absolute_env_path("HOME").map(|home| {
+        home.join(".config")
+            .join("phone-as-webcam")
+            .join("audio-output.txt")
+    })
+}
 
 /// All reactive state and actions of the application.
 #[derive(Clone)]
@@ -49,6 +88,13 @@ pub struct Ui {
     pub camera_index: Signal<u32>,
     pub stats: Signal<HostStats>,
     pub last_button: Signal<Option<(u32, u32)>>,
+    pub phone_battery: Signal<Option<PhoneBattery>>,
+    pub battery_display: Signal<Option<BatteryDisplay>>,
+    pub phone_mic_echo: Signal<Option<bool>>,
+    pub format_audio_available: Signal<Option<bool>>,
+    pub audio_open_error: Signal<Option<String>>,
+    pub audio_stalled: Signal<bool>,
+    pub audio_status: Signal<Option<UiAudioStatus>>,
     pub last_error: Signal<Option<String>>,
     pub stop_reason: Signal<Option<String>>,
     pub audio_summary: Signal<Option<String>>,
@@ -64,6 +110,8 @@ pub struct Ui {
     pub passcode_draft: Signal<String>,
     pub passcode_error: Signal<Option<String>>,
     fps_meter: Rc<RefCell<RateMeter>>,
+    mic_tracker: Rc<RefCell<MicTracker>>,
+    audio_flow: Rc<RefCell<AudioFlowTracker>>,
 }
 
 impl Ui {
@@ -90,6 +138,13 @@ impl Ui {
             camera_index: signal(0),
             stats: signal(HostStats::default()),
             last_button: signal(None),
+            phone_battery: signal(None),
+            battery_display: signal(None),
+            phone_mic_echo: signal(None),
+            format_audio_available: signal(None),
+            audio_open_error: signal(None),
+            audio_stalled: signal(false),
+            audio_status: signal(None),
             last_error: signal(None),
             stop_reason: signal(None),
             audio_summary: signal(None),
@@ -103,8 +158,11 @@ impl Ui {
             passcode_draft: signal(String::new()),
             passcode_error: signal(None),
             fps_meter: Rc::new(RefCell::new(RateMeter::default())),
+            mic_tracker: Rc::new(RefCell::new(MicTracker::default())),
+            audio_flow: Rc::new(RefCell::new(AudioFlowTracker::default())),
         };
         ui.refresh_audio(false);
+        ui.restore_audio_choice();
         ui.log("Ready. Enter the phone's TCP endpoint and press Connect.");
         ui
     }
@@ -144,17 +202,40 @@ impl Ui {
 
     // ----- audio device enumeration --------------------------------------
 
-    /// Re-enumerates audio output devices (synchronous, fast on WASAPI).
+    /// Re-enumerates audio output devices (synchronous, fast on WASAPI) and
+    /// falls back to System default if the selected device disappeared.
     pub fn refresh_audio(&self, announce: bool) {
         match phone_as_webcam_sinks::list_output_devices() {
             Ok(devices) => {
                 let count = devices.len();
-                self.audio_devices.set(devices);
+                let microphone_targets = devices
+                    .iter()
+                    .filter(|device| device.microphone_capable)
+                    .count();
+                self.audio_devices.set(devices.clone());
                 self.audio_error.set(None);
+                let current = self.audio_choice.get_untracked();
+                if !self.active.get_untracked() {
+                    if let AudioChoice::Device(name) = &current {
+                        if !devices.iter().any(|device| device.name == *name) {
+                            let message = format!(
+                                "Audio output \"{name}\" was not found; falling back to System default. Reconnect the virtual cable or pick another output."
+                            );
+                            self.audio_choice.set(AudioChoice::Default);
+                            self.audio_summary.set(None);
+                            self.audio_error.set(Some(message.clone()));
+                            self.log(message);
+                        }
+                    }
+                }
                 if announce {
-                    self.log(format!("Audio output devices refreshed: {count} found"));
+                    self.log(format!(
+                        "Audio output devices refreshed: {count} found, {microphone_targets} microphone target(s)"
+                    ));
                 } else {
-                    log::info!("audio output enumeration: {count} device(s)");
+                    log::info!(
+                        "audio output enumeration: {count} device(s), {microphone_targets} microphone target(s)"
+                    );
                 }
             }
             Err(error) => {
@@ -163,6 +244,57 @@ impl Ui {
                 self.audio_error.set(Some(message.clone()));
                 self.log(message);
             }
+        }
+    }
+
+    fn restore_audio_choice(&self) {
+        let Some(path) = audio_settings_path() else {
+            return;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let Some(choice) = parse_audio_choice(&text) else {
+            self.log("Ignoring malformed saved audio output setting");
+            return;
+        };
+        let devices = self.audio_devices.get_untracked();
+        match &choice {
+            AudioChoice::Device(name) if !devices.iter().any(|device| device.name == *name) => {
+                let message = format!(
+                    "Saved audio output \"{name}\" was not found; falling back to System default. Reconnect the virtual cable or choose another output."
+                );
+                self.audio_choice.set(AudioChoice::Default);
+                self.audio_error.set(Some(message.clone()));
+                self.log(message);
+            }
+            _ => {
+                let label = audio_choice_label(&choice, &devices);
+                self.audio_choice.set(choice);
+                log::info!("restored audio output: {label}");
+            }
+        }
+    }
+
+    fn persist_audio_choice(choice: &AudioChoice) {
+        let Some(path) = audio_settings_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                log::warn!("failed to create audio settings directory: {error}");
+                return;
+            }
+        }
+        let temp = path.with_extension("tmp");
+        if let Err(error) = std::fs::write(&temp, serialize_audio_choice(choice)) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to save audio output setting: {error}");
+            return;
+        }
+        if let Err(error) = std::fs::rename(&temp, &path) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to replace audio output setting: {error}");
         }
     }
 
@@ -186,7 +318,9 @@ impl Ui {
         // Drop any previous session's sink summary so the status line reflects
         // the new selection immediately.
         self.audio_summary.set(None);
+        self.audio_error.set(None);
         self.audio_open.set(false);
+        Self::persist_audio_choice(&self.audio_choice.get_untracked());
         self.log(format!("Audio output selected: {label}"));
     }
 
@@ -266,6 +400,15 @@ impl Ui {
         self.camera_index.set(0);
         self.stats.set(HostStats::default());
         self.last_button.set(None);
+        self.phone_battery.set(None);
+        self.battery_display.set(None);
+        self.phone_mic_echo.set(None);
+        self.format_audio_available.set(None);
+        self.audio_open_error.set(None);
+        self.audio_stalled.set(false);
+        self.audio_status.set(None);
+        *self.mic_tracker.borrow_mut() = MicTracker::default();
+        *self.audio_flow.borrow_mut() = AudioFlowTracker::default();
         self.last_error.set(None);
         self.stop_reason.set(None);
         self.audio_summary.set(None);
@@ -342,8 +485,14 @@ impl Ui {
     }
 
     /// Toggles microphone capture (button 10; the host forces value 0).
+    /// Prefers the sender's echoed button-10 state as the current state so a
+    /// dropped toggle cannot drift the optimistic copy.
     pub fn toggle_mic(&self) {
-        let next = !self.client.get_untracked().mic_on;
+        let current = self
+            .phone_mic_echo
+            .get_untracked()
+            .unwrap_or_else(|| self.client.get_untracked().mic_on);
+        let next = !current;
         let description = if next {
             "Mic toggle (expect on)"
         } else {
@@ -645,6 +794,20 @@ impl Ui {
         self.camera_index.set(snapshot.camera_index);
         self.stats.set(snapshot.stats);
         self.last_button.set(snapshot.last_button);
+        self.phone_battery.set(snapshot.phone_battery);
+        self.phone_mic_echo.set(snapshot.phone_mic_echo);
+        self.format_audio_available
+            .set(snapshot.format_audio_available);
+        self.audio_open_error.set(snapshot.audio_open_error.clone());
+        self.audio_status.set(snapshot.audio_status.clone());
+        if let Some(echo) = snapshot.phone_mic_echo {
+            let mut tracker = self.mic_tracker.borrow_mut();
+            if tracker.last_synced_echo != Some(echo) {
+                tracker.last_synced_echo = Some(echo);
+                drop(tracker);
+                self.client.update(|state| state.mic_on = echo);
+            }
+        }
         self.last_error.set(snapshot.last_error.clone());
         self.stop_reason
             .set(snapshot.summary.as_ref().map(|s| s.stop_reason.to_string()));
@@ -682,11 +845,60 @@ impl Ui {
             let rounded = (estimate * 10.0).round() / 10.0;
             self.fps.set(rounded);
         }
+        let display = battery_display(self.phone_battery.get_untracked(), Instant::now());
+        self.battery_display.set(display);
+        self.update_audio_stall();
+    }
+
+    fn update_audio_stall(&self) {
+        let now = Instant::now();
+        let rx = self.stats.get_untracked().audio_rx;
+        let audio_enabled = self
+            .selected
+            .get_untracked()
+            .map(|selected| selected.audio_enable);
+        let available = self.format_audio_available.get_untracked();
+        let echo = self.phone_mic_echo.get_untracked();
+        let streaming =
+            self.active.get_untracked() && self.phase.get_untracked() == UiPhase::Streaming;
+        let expecting_audio = streaming
+            && audio_enabled == Some(true)
+            && available != Some(false)
+            && echo == Some(true);
+        let stalled = {
+            let mut tracker = self.audio_flow.borrow_mut();
+            if !expecting_audio {
+                tracker.conditions_since = None;
+                tracker.last_rx = rx;
+                tracker.stalled = false;
+            } else if tracker.conditions_since.is_none() || rx != tracker.last_rx {
+                tracker.last_rx = rx;
+                tracker.conditions_since = Some(now);
+                tracker.stalled = false;
+            } else if tracker
+                .conditions_since
+                .is_some_and(|since| now.duration_since(since) > Duration::from_secs(3))
+            {
+                tracker.stalled = true;
+            }
+            tracker.stalled
+        };
+        self.audio_stalled.set(stalled);
     }
 
     fn on_completion(&self, completion: Completion) {
         self.fps_meter.borrow_mut().reset();
         self.fps.set(0.0);
+        self.phone_battery.set(None);
+        self.battery_display.set(None);
+        self.phone_mic_echo.set(None);
+        self.format_audio_available.set(None);
+        self.audio_open_error.set(None);
+        self.audio_stalled.set(false);
+        self.audio_status.set(None);
+        *self.mic_tracker.borrow_mut() = MicTracker::default();
+        *self.audio_flow.borrow_mut() = AudioFlowTracker::default();
+        self.refresh_audio(false);
         match &completion.error {
             Some(_) if completion.passcode_required => {
                 log::info!(

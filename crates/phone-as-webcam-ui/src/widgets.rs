@@ -17,9 +17,14 @@ pub fn panel(title: &'static str) -> View {
         .border_color(move || theme().border)
         .bg(move || theme().card)
         .child(
+            // Outpaw eyebrow style: JetBrains Mono, medium, uppercase, tracked;
+            // Graphite rather than Signal so the one accent stays an event.
             text(title)
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_family("JetBrains Mono")
+                .text_size(px(10.5))
+                .font_weight(FontWeight::MEDIUM)
+                .uppercase()
+                .letter_spacing(px(1.1))
                 .text_color(move || theme().muted_foreground),
         )
 }
@@ -38,11 +43,14 @@ pub fn hint_text(content: impl IntoReactive<SharedString>) -> Text {
         .text_color(move || theme().muted_foreground)
 }
 
-/// Small field label (11 pt, muted, medium weight).
+/// Small field label: `JetBrains Mono`, uppercase, tracked (brand label rule).
 pub fn field_label(label: &'static str) -> Text {
     text(label)
-        .text_size(px(11.0))
+        .font_family("JetBrains Mono")
+        .text_size(px(10.0))
         .font_weight(FontWeight::MEDIUM)
+        .uppercase()
+        .letter_spacing(px(0.9))
         .text_color(move || theme().muted_foreground)
 }
 
@@ -88,8 +96,9 @@ pub fn action_button(label: impl IntoReactive<SharedString>, primary: bool) -> B
         .active(|s| s.opacity(0.8))
         .child(
             text(label)
+                .font_family("Space Grotesk")
                 .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || {
                     if primary {
                         theme().primary_foreground
@@ -137,8 +146,9 @@ where
         .on_press(on_press)
         .child(
             text(label)
+                .font_family("Space Grotesk")
                 .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || {
                     if fg_state() {
                         theme().primary_foreground
@@ -149,13 +159,15 @@ where
         )
 }
 
-/// Status colour for each session phase.
+/// Status colour for each session phase, drawn from the Outpaw palette:
+/// Signal orange means "live"; the rest stay in the Ink/Paper/neutral family
+/// (with an amber for in-progress and a deep red for errors).
 pub fn phase_color(phase: UiPhase) -> Rgba {
     match phase {
-        UiPhase::Idle | UiPhase::Ended => rgb(0x9ca3af),
-        UiPhase::Connecting => rgb(0xf59e0b),
-        UiPhase::Connected => rgb(0x38bdf8),
-        UiPhase::Streaming => rgb(0x22c55e),
-        UiPhase::Error => rgb(0xef4444),
+        UiPhase::Idle | UiPhase::Ended => rgb(0x9c9c94),
+        UiPhase::Connecting => rgb(0xc2820a),
+        UiPhase::Connected => rgb(0x454540),
+        UiPhase::Streaming => rgb(0xff4f1f),
+        UiPhase::Error => rgb(0xb3261e),
     }
 }

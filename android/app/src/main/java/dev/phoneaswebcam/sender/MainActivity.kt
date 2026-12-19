@@ -5,26 +5,48 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
-/** Minimal native UI: start/stop service, passcode, live status. */
+/**
+ * Native Android UI, styled with the Outpaw brand (brand/guidelines.md):
+ * Paper background, Ink type, Signal accent, Space Grotesk + JetBrains Mono.
+ *
+ * Behaviour is unchanged from the earlier minimal UI: start/stop service,
+ * optional passcode, live status and sensor-orientation status.
+ */
 class MainActivity : Activity() {
     private lateinit var statusView: TextView
+    private lateinit var statusDot: View
     private lateinit var passcodeEdit: EditText
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private val handler = Handler(Looper.getMainLooper())
     private var pendingStartWithPasscode: String? = null
+
+    private val paper = Color.parseColor("#F7F7F4")
+    private val ink = Color.parseColor("#111111")
+    private val signal = Color.parseColor("#FF4F1F")
+    private val graphite = Color.parseColor("#454540")
+    private val mist = Color.parseColor("#E4E3DC")
+    private val white = Color.parseColor("#FFFFFF")
 
     private val poll = object : Runnable {
         override fun run() {
@@ -35,70 +57,262 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 48)
+        window.statusBarColor = paper
+        window.navigationBarColor = paper
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(paper)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        scroll.addView(root)
+
+        root.addView(buildHeader())
+        root.addView(buildDescriptor())
+        root.addView(buildIntro())
+        root.addView(buildFormCard())
+        root.addView(buildStatusCard())
+        root.addView(buildFooter())
+
+        setContentView(scroll)
+    }
+
+    // ---------------------------------------------------------------------
+    // Branded layout
+    // ---------------------------------------------------------------------
+
+    private fun buildHeader(): View {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val badge = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            contentDescription = getString(R.string.app_name)
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
+        }
+        header.addView(badge)
+
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
         val title = TextView(this).apply {
-            text = "phone-as-webcam"
-            textSize = 26f
-            setTextColor(Color.rgb(20, 20, 20))
-            gravity = Gravity.CENTER_HORIZONTAL
+            text = getString(R.string.app_name)
+            applyType(R.font.space_grotesk_bold, 27f, ink)
         }
-        root.addView(title)
-        val hint = TextView(this).apply {
-            text = "Clean-room Android sender. Hold the phone in landscape for the widest webcam view (portrait is upright and center-cropped). Start the desktop host/GUI and connect to this phone on port 4699."
-            textSize = 14f
-            setTextColor(Color.rgb(70, 70, 70))
-            setPadding(0, 16, 0, 24)
+        val tagline = TextView(this).apply {
+            val full = getString(R.string.brand_tagline)
+            val spannable = SpannableString(full)
+            if (full.endsWith(".")) {
+                spannable.setSpan(
+                    ForegroundColorSpan(signal),
+                    full.length - 1,
+                    full.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            text = spannable
+            applyType(R.font.space_grotesk_medium, 15f, ink)
+            setPadding(0, dp(3), 0, 0)
         }
-        root.addView(hint)
-        val passLabel = TextView(this).apply { text = "Passcode (optional)"; textSize = 14f }
-        root.addView(passLabel)
+        titles.addView(title)
+        titles.addView(tagline)
+        header.addView(titles)
+        return header
+    }
+
+    private fun buildDescriptor(): View {
+        // Signal stays a graphic accent: a small dot + Graphite label, never
+        // small Signal text on Paper (contrast 3.1:1, brand/guidelines.md).
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(22), 0, 0)
+        }
+        row.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(8) }
+            background = oval(signal)
+        })
+        row.addView(TextView(this).apply {
+            text = getString(R.string.descriptor)
+            applyType(R.font.jetbrains_mono_medium, 10f, graphite, letterSpacingEm = 0.16f)
+        })
+        return row
+    }
+
+    private fun buildIntro(): TextView = TextView(this).apply {
+        text = getString(R.string.brand_intro)
+        applyType(R.font.space_grotesk_medium, 13f, graphite)
+        setLineSpacing(dp(3).toFloat(), 1f)
+        setPadding(0, dp(8), 0, dp(18))
+    }
+
+    private fun buildFormCard(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = rounded(white, mist, dp(18), dp(1))
+        }
+
+        val passLabel = TextView(this).apply {
+            text = getString(R.string.passcode_label)
+            applyType(R.font.jetbrains_mono_medium, 11f, graphite, letterSpacingEm = 0.12f)
+        }
+        card.addView(passLabel)
+
         passcodeEdit = EditText(this).apply {
-            setHint("Leave empty for no passcode")
+            hint = getString(R.string.passcode_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
             setText(getSharedPreferences("sender", MODE_PRIVATE).getString("passcode", "") ?: "")
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            applyType(R.font.space_grotesk_medium, 15f, ink)
+            setHintTextColor(Color.parseColor("#77776F"))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            minimumHeight = dp(48)
+            background = rounded(paper, mist, dp(12), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
         }
-        root.addView(passcodeEdit)
+        card.addView(passcodeEdit)
+
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 24, 0, 24)
+            setPadding(0, dp(14), 0, 0)
         }
         startButton = Button(this).apply {
-            text = "Start"
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = getString(R.string.start)
+            isAllCaps = false
+            applyType(R.font.space_grotesk_bold, 15f, ink)
+            backgroundTintList = null
+            background = rounded(signal, null, dp(14), 0)
+            stateListAnimator = null
+            minimumHeight = dp(50)
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
             setOnClickListener { requestPermissionsAndStart() }
         }
         stopButton = Button(this).apply {
-            text = "Stop"
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = getString(R.string.stop)
+            isAllCaps = false
+            applyType(R.font.space_grotesk_bold, 15f, ink)
+            backgroundTintList = null
+            background = rounded(white, mist, dp(14), dp(1))
+            stateListAnimator = null
+            minimumHeight = dp(50)
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
             setOnClickListener {
                 startService(Intent(this@MainActivity, SenderService::class.java).setAction(SenderService.ACTION_STOP))
             }
         }
         buttons.addView(startButton)
         buttons.addView(stopButton)
-        root.addView(buttons)
+        card.addView(buttons)
+        return card
+    }
+
+    private fun buildStatusCard(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = rounded(white, mist, dp(18), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(14) }
+        }
+        val labelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+            background = oval(mist)
+        }
+        labelRow.addView(statusDot)
+        labelRow.addView(TextView(this).apply {
+            text = getString(R.string.status_label)
+            applyType(R.font.jetbrains_mono_medium, 10f, graphite, letterSpacingEm = 0.16f)
+        })
+        card.addView(labelRow)
+
         statusView = TextView(this).apply {
             text = "Stopped"
-            textSize = 15f
-            setTextColor(Color.rgb(10, 80, 30))
-            setPadding(0, 8, 0, 8)
+            applyType(R.font.space_grotesk_medium, 14f, ink)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(8), 0, 0)
         }
-        root.addView(statusView)
-        val footer = TextView(this).apply {
-            text = "Desktop: phone-as-webcam --connect <phone-ip>:4699 (or use the GUI / discover)."
-            textSize = 12f
-            setTextColor(Color.rgb(100, 100, 100))
-            setPadding(0, 24, 0, 0)
-        }
-        root.addView(footer)
-        setContentView(root)
+        card.addView(statusView)
+        return card
     }
+
+    private fun buildFooter(): View {
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(20), 0, dp(8))
+        }
+        footer.addView(TextView(this).apply {
+            text = getString(R.string.footer_hint)
+            applyType(R.font.space_grotesk_medium, 12.5f, graphite)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        footer.addView(TextView(this).apply {
+            text = getString(R.string.footer_command)
+            applyType(R.font.jetbrains_mono_medium, 11f, ink, letterSpacingEm = 0.01f)
+            setPadding(0, dp(8), 0, 0)
+            setTextIsSelectable(true)
+        })
+        return footer
+    }
+
+    // ---------------------------------------------------------------------
+    // Small styling helpers (no AndroidX dependencies)
+    // ---------------------------------------------------------------------
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun TextView.applyType(fontRes: Int, sizeSp: Float, color: Int, letterSpacingEm: Float = 0f) {
+        typeface = resources.getFont(fontRes) as Typeface
+        textSize = sizeSp
+        setTextColor(color)
+        if (letterSpacingEm != 0f) letterSpacing = letterSpacingEm
+        includeFontPadding = false
+    }
+
+    private fun rounded(fill: Int, stroke: Int?, radiusPx: Int, strokePx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx.toFloat()
+            setColor(fill)
+            if (stroke != null && strokePx > 0) setStroke(strokePx, stroke)
+        }
+
+    private fun oval(fill: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(fill)
+    }
+
+    // ---------------------------------------------------------------------
+    // Behaviour (unchanged)
+    // ---------------------------------------------------------------------
 
     private fun requiredPermissions(): Array<String> {
         val list = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -155,10 +369,16 @@ class MainActivity : Activity() {
 
     private fun refreshUi() {
         val running = SenderService.running
-        statusView.text = SenderService.statusText
+        statusView.text = listOf(SenderService.statusText, SenderService.orientationStatus)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+        statusDot.background = oval(if (running) signal else mist)
         startButton.isEnabled = !running
+        startButton.alpha = if (running) 0.4f else 1f
         stopButton.isEnabled = running
+        stopButton.alpha = if (running) 1f else 0.45f
         passcodeEdit.isEnabled = !running
+        passcodeEdit.alpha = if (running) 0.55f else 1f
     }
 
     companion object {

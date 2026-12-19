@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use phone_as_webcam_host::{
-    AudioOutputMode, AudioOutputSummary, ControlCommand, DecoderKind, HostConfig, SelectedFormat,
-    UiPhase, VideoSinkMode, DEFAULT_SHM_NAME,
+    AudioOutputMode, AudioOutputSummary, BatteryLevel, ControlCommand, DecoderKind, HostConfig,
+    PhoneBattery, SelectedFormat, UiAudioStatus, UiPhase, VideoSinkMode, DEFAULT_SHM_NAME,
 };
 use phone_as_webcam_proto::{FocusAction, FormatEntry};
 use phone_as_webcam_sinks::AudioDeviceInfo;
@@ -85,10 +85,48 @@ impl AudioChoice {
     }
 }
 
-/// All audio choices for a dropdown: None, Default, then each enumerated device.
+/// Serializes an audio selection for the persisted settings file.
+#[must_use]
+pub fn serialize_audio_choice(choice: &AudioChoice) -> String {
+    match choice {
+        AudioChoice::None => "none".to_owned(),
+        AudioChoice::Default => "default".to_owned(),
+        AudioChoice::Device(name) => format!("device:{name}"),
+    }
+}
+
+/// Parses a persisted audio selection. Returns `None` for malformed input.
+#[must_use]
+pub fn parse_audio_choice(text: &str) -> Option<AudioChoice> {
+    let trimmed = text.trim_end_matches(['\r', '\n']);
+    match trimmed {
+        "none" => Some(AudioChoice::None),
+        "default" => Some(AudioChoice::Default),
+        _ => {
+            let name = trimmed.strip_prefix("device:")?;
+            (!name.trim().is_empty()).then(|| AudioChoice::Device(name.to_owned()))
+        }
+    }
+}
+
+/// Whether any enumerated output is a virtual cable whose capture side can be
+/// selected as a system microphone.
+#[must_use]
+pub fn has_microphone_target(devices: &[AudioDeviceInfo]) -> bool {
+    devices.iter().any(|device| device.microphone_capable)
+}
+
+/// All audio choices for a dropdown: None, Default, then microphone-capable
+/// devices first, then the remaining enumerated devices.
 pub fn audio_choices(devices: &[AudioDeviceInfo]) -> Vec<AudioChoice> {
     let mut choices = vec![AudioChoice::None, AudioChoice::Default];
-    for device in devices {
+    for device in devices.iter().filter(|device| device.microphone_capable) {
+        let choice = AudioChoice::Device(device.name.clone());
+        if !choices.contains(&choice) {
+            choices.push(choice);
+        }
+    }
+    for device in devices.iter().filter(|device| !device.microphone_capable) {
         let choice = AudioChoice::Device(device.name.clone());
         if !choices.contains(&choice) {
             choices.push(choice);
@@ -97,15 +135,204 @@ pub fn audio_choices(devices: &[AudioDeviceInfo]) -> Vec<AudioChoice> {
     choices
 }
 
-/// Label for an audio choice, annotating the system default or a missing device.
+/// Label for an audio choice, annotating the system default, a microphone
+/// route, or a missing device.
 pub fn audio_choice_label(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> String {
     match choice {
         AudioChoice::None | AudioChoice::Default => choice.label(),
         AudioChoice::Device(name) => match devices.iter().find(|device| device.name == *name) {
+            Some(device) if device.microphone_capable => format!(
+                "Virtual cable → phone-as-webcam Microphone ({}{})",
+                name,
+                if device.is_default {
+                    ", system default"
+                } else {
+                    ""
+                }
+            ),
             Some(device) if device.is_default => format!("{name} (system default)"),
             Some(_) => name.clone(),
             None => format!("{name} (not found)"),
         },
+    }
+}
+
+/// Hint naming the capture endpoint to pick inside a meeting app for the
+/// selected/active microphone route.
+#[must_use]
+pub fn microphone_capture_hint(
+    choice: &AudioChoice,
+    devices: &[AudioDeviceInfo],
+    audio_status: Option<&UiAudioStatus>,
+) -> String {
+    if let Some(capture) = audio_status.and_then(|status| status.microphone_capture.as_deref()) {
+        return capture.to_owned();
+    }
+    match choice {
+        AudioChoice::Device(name) => devices
+            .iter()
+            .find(|device| device.name == *name)
+            .and_then(|device| device.microphone_capture.as_deref())
+            .unwrap_or("the cable's capture endpoint (for example CABLE Output)")
+            .to_owned(),
+        _ => "the cable's capture endpoint (for example CABLE Output)".to_owned(),
+    }
+}
+
+/// Microphone status shown in the Audio & microphone panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicState {
+    Live,
+    Muted,
+    Unavailable,
+    NotRouted,
+}
+
+/// Observable inputs used to derive the honest microphone status.
+#[derive(Debug, Clone, Copy)]
+pub struct MicObservation<'a> {
+    pub active: bool,
+    pub controls_ready: bool,
+    /// `audio_enable` of the selected format (`None` before selection).
+    pub audio_enabled: Option<bool>,
+    /// `audio_available` advertised by the phone's `0x0a` format list.
+    pub audio_available: Option<bool>,
+    /// Sender-echoed button-10 state (`Some(true)` = capture running).
+    pub echo: Option<bool>,
+    /// Optimistic local toggle state used only until the first echo arrives.
+    pub optimistic_on: bool,
+    /// Error opening the selected output device, if any.
+    pub audio_error: Option<&'a str>,
+    /// No decoded audio frames arrived while the sender reports mic on.
+    pub audio_stalled: bool,
+    /// Live audio output route state from the host snapshot.
+    pub audio_status: Option<&'a UiAudioStatus>,
+}
+
+/// Derived microphone status for the GUI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MicStatus {
+    pub state: MicState,
+    pub label: String,
+    pub detail: Option<String>,
+    pub toggle_enabled: bool,
+}
+
+impl MicStatus {
+    /// Whether the phone microphone is effectively on according to the sender
+    /// echo (falling back to the optimistic state before the first echo).
+    #[must_use]
+    pub fn is_on(&self, observation: &MicObservation<'_>) -> bool {
+        match self.state {
+            MicState::Live => true,
+            MicState::Muted => false,
+            MicState::Unavailable | MicState::NotRouted => {
+                observation.echo.unwrap_or(observation.optimistic_on)
+            }
+        }
+    }
+}
+
+/// Derives the honest microphone status: unavailable when audio was not
+/// negotiated or the phone reported it could not start capture, not routed
+/// when no healthy microphone-capable output is active, otherwise live/muted
+/// following the sender's button-10 echo.
+#[must_use]
+pub fn microphone_status(observation: &MicObservation<'_>) -> MicStatus {
+    if !observation.active || !observation.controls_ready {
+        return MicStatus {
+            state: MicState::NotRouted,
+            label: "Not routed".to_owned(),
+            detail: Some("Connect to route phone audio to a microphone.".to_owned()),
+            toggle_enabled: false,
+        };
+    }
+    if observation.audio_enabled == Some(false) {
+        return MicStatus {
+            state: MicState::Unavailable,
+            label: "Microphone unavailable".to_owned(),
+            detail: Some("Audio is disabled in the negotiated format.".to_owned()),
+            toggle_enabled: false,
+        };
+    }
+    if observation.audio_available == Some(false) {
+        return MicStatus {
+            state: MicState::Unavailable,
+            label: "Microphone unavailable".to_owned(),
+            detail: Some(
+                "Phone reports audio capture unavailable (RECORD_AUDIO permission denied or encoder unavailable)."
+                    .to_owned(),
+            ),
+            toggle_enabled: false,
+        };
+    }
+    if let Some(error) = observation.audio_error {
+        return MicStatus {
+            state: MicState::Unavailable,
+            label: "Microphone unavailable".to_owned(),
+            detail: Some(format!("Audio output unavailable: {error}")),
+            toggle_enabled: false,
+        };
+    }
+    let Some(status) = observation.audio_status else {
+        return MicStatus {
+            state: MicState::NotRouted,
+            label: "Not routed".to_owned(),
+            detail: Some(
+                "Audio output is not open. Choose a microphone output and reconnect.".to_owned(),
+            ),
+            toggle_enabled: true,
+        };
+    };
+    if status.stream_errors > 0 {
+        let reason = status
+            .last_stream_error
+            .as_deref()
+            .unwrap_or("audio output device is unavailable");
+        return MicStatus {
+            state: MicState::NotRouted,
+            label: "Not routed".to_owned(),
+            detail: Some(format!("Audio output error: {reason}")),
+            toggle_enabled: true,
+        };
+    }
+    if !status.microphone_capable {
+        return MicStatus {
+            state: MicState::NotRouted,
+            label: "Not routed".to_owned(),
+            detail: Some(
+                "Choose a microphone output (virtual audio cable) to use the phone as a system microphone. Speakers/headphones still work."
+                    .to_owned(),
+            ),
+            toggle_enabled: true,
+        };
+    }
+    if observation.audio_stalled && observation.echo == Some(true) {
+        return MicStatus {
+            state: MicState::Unavailable,
+            label: "Microphone unavailable".to_owned(),
+            detail: Some(
+                "No audio frames received from the phone while the microphone reports on."
+                    .to_owned(),
+            ),
+            toggle_enabled: true,
+        };
+    }
+    let on = observation.echo.unwrap_or(observation.optimistic_on);
+    if on {
+        MicStatus {
+            state: MicState::Live,
+            label: format!("Mic live · {}", status.device),
+            detail: None,
+            toggle_enabled: true,
+        }
+    } else {
+        MicStatus {
+            state: MicState::Muted,
+            label: "Mic muted".to_owned(),
+            detail: None,
+            toggle_enabled: true,
+        }
     }
 }
 
@@ -333,6 +560,53 @@ pub fn last_button_line(last: Option<(u32, u32)>) -> String {
         }
         None => "Last phone button: —".to_owned(),
     }
+}
+
+/// Presentation state for the persistent phone battery readout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatteryDisplay {
+    /// Compact status-card text, e.g. `Phone battery 87% · Low battery`.
+    pub text: String,
+    /// Warning level of the last valid reading.
+    pub level: BatteryLevel,
+    /// No update arrived for more than five seconds.
+    pub stale: bool,
+    /// Age of the last reading in whole seconds (zero until stale, so fresh
+    /// readings do not churn reactive signals every second).
+    pub age_secs: u64,
+    /// Filled battery-glyph segments (0..=4); zero while stale.
+    pub fill_segments: u8,
+}
+
+/// Builds the persistent battery readout. Returns `None` before the first valid
+/// reading; stale readings hide the old number and show how old it is.
+pub fn battery_display(battery: Option<PhoneBattery>, now: Instant) -> Option<BatteryDisplay> {
+    let battery = battery?;
+    let stale = battery.is_stale(now);
+    let (age_secs, fill_segments) = if stale {
+        (battery.age(now).as_secs(), 0)
+    } else {
+        let segments = (u16::from(battery.percent()) * 4).div_ceil(100);
+        (0, u8::try_from(segments).unwrap_or(4))
+    };
+    let level = battery.level();
+    let text = if stale {
+        format!("Phone battery — · last seen {age_secs} s ago")
+    } else {
+        let suffix = match level {
+            BatteryLevel::Normal => String::new(),
+            BatteryLevel::Low => " · Low battery".to_owned(),
+            BatteryLevel::Critical => " · Critical battery".to_owned(),
+        };
+        format!("Phone battery {}%{suffix}", battery.percent())
+    };
+    Some(BatteryDisplay {
+        text,
+        level,
+        stale,
+        age_secs,
+        fill_segments,
+    })
 }
 
 /// Placeholder title shown over the dark preview while no frame is displayed.
