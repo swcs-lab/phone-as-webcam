@@ -178,7 +178,9 @@ the screen is off, with display rotation as fallback.
 
 ## Brand
 
-The project's visual identity is **Outpaw** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = **P**hone **A**s **W**ebcam). Tagline: *Nothing in between.*
+The project's visual identity is **Outpaw** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = **P**hone **A**s **W**ebcam). Tagline: *Nothing in between.* The Windows GUI and Android sender both wear the identity: branded headers, Signal/Ink/Paper palettes, Space Grotesk + JetBrains Mono type, Outpaw launcher/app/tray icons and a paw notification icon.
+
+- Applied in the apps: [`brand/applications/windows-ui.png`](brand/applications/windows-ui.png) · [`brand/applications/android-ui.png`](brand/applications/android-ui.png)
 
 - [`brand/README.md`](brand/README.md) — kit index and quick-start table
 - [`brand/guidelines.md`](brand/guidelines.md) — rules in two minutes; designed PDF at [`brand/board/phone-as-webcam-guidelines.pdf`](brand/board/phone-as-webcam-guidelines.pdf)

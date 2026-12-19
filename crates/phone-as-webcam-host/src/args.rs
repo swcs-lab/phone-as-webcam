@@ -184,6 +184,7 @@ pub enum CliCommand {
 
 pub const HELP: &str = "\
 phone-as-webcam - clean-room webcam desktop receiver (direct TCP + discovery/USB)
+Outpaw · Nothing in between.
 
 USAGE:
   phone-as-webcam --connect <host:port> [OPTIONS]

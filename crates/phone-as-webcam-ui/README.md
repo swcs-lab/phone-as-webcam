@@ -26,6 +26,18 @@ Diagnostics go to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam-ui.log` (appen
 created it falls back to `phone-as-webcam-ui.log` in the working directory, and to stderr if no file can be opened.
 The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `shader` feature).
 
+## Brand (Outpaw)
+
+The GUI wears the `phone-as-webcam` identity from `brand/guidelines.md`:
+
+- `assets/brand-theme.json` supplies the nsh light/dark design tokens (Paper background, Ink text, Signal primary, warm borders).
+- Space Grotesk (Medium/Bold) and JetBrains Mono (Medium/SemiBold) are registered from `brand/fonts/` at startup; section headers and field labels use tracked uppercase JetBrains Mono, body text uses Space Grotesk.
+- The header shows the Outpaw horizontal lockup plus the “Nothing in between.” tagline; the status pill stays neutral with a Signal dot when streaming.
+- `assets/app.ico` (window, taskbar, notifications) and `assets/tray-paw.rgba` (tray) are the Outpaw tile/paw icons; `assets/outpaw-horizontal.rgba` is the header lockup. They are generated from the brand kit by `brand/work/build_app_assets.py`.
+- The window icon is materialised to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam.ico` at startup because nsh takes the icon as a path.
+
+Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windows-ui.png).
+
 ## Features
 
 - **Connection panel**: editable endpoint (default `192.168.1.8:4699`), optional passcode field, codec selector

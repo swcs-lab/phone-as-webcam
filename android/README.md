@@ -11,6 +11,15 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
   `_iriunwebcam._tcp.` is kept only for DNS-SD discovery compatibility; no
   reference-app code/assets are used.
 
+## Brand (Outpaw)
+
+The sender uses the `phone-as-webcam` identity from `brand/guidelines.md`:
+
+- **Launcher / splash icon:** adaptive Signal-orange tile with the Ink Outpaw symbol and a monochrome layer (`res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`), legacy PNGs in `res/mipmap-*dpi/`, and an Android 12+ splash on Signal via `values-v31/themes.xml`.
+- **In-app UI:** `MainActivity` is styled with the brand palette (Paper `#F7F7F4`, Ink `#111111`, Signal `#FF4F1F`, Graphite/Mist), bundled Space Grotesk (Medium/Bold) and JetBrains Mono (Medium/SemiBold) fonts in `res/font/`, the launcher badge, “Nothing in between.” tagline, P.A.W. eyebrow, card layout, Signal primary button and status card.
+- **Notification:** foreground-service notification uses the paw vector `res/drawable/ic_stat_paw.xml` with Signal accent colour; channel description carries the tagline.
+- Resources are generated/updated by `brand/work/build_app_assets.py` and `brand/work/build_android_brand.py`. Screenshot: [`brand/applications/android-ui.png`](../brand/applications/android-ui.png).
+
 ## Features
 
 - **Session (TCP 4699):** `0x17` passcode challenge (FNV-1a64, SecureRandom;

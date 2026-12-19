@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PhoneAsWebcam" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/pw_paper</item>
+    <item name="android:statusBarColor">@color/pw_paper</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:colorAccent">@color/pw_signal</item>
+    <item name="android:colorPrimary">@color/pw_ink</item>
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:fontFamily">@font/space_grotesk_medium</item>
+    <item name="android:navigationBarColor">@color/pw_paper</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

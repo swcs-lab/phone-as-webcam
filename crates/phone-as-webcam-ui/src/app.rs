@@ -25,6 +25,17 @@ use crate::panels::{build_passcode_modal, build_sidebar};
 use crate::renderer::Nv12Renderer;
 use crate::widgets::phase_color;
 
+/// Outpaw horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
+/// as raw RGBA (480x120) by `brand/work/build_app_assets.py`.
+const LOGO_W: u32 = 480;
+const LOGO_H: u32 = 120;
+const LOGO_RGBA: &[u8] = include_bytes!("../assets/outpaw-horizontal.rgba");
+/// Paw-simple tray icon (64x64 raw RGBA) from `brand/icon/app-icon-paw.svg`.
+const TRAY_W: u32 = 64;
+const TRAY_H: u32 = 64;
+const TRAY_RGBA: &[u8] = include_bytes!("../assets/tray-paw.rgba");
+const BRAND_TAGLINE: &str = "Nothing in between.";
+
 /// Root nsh component: owns the session backend and registers the ticker,
 /// tray icon and quit cleanup.
 #[component]
@@ -48,7 +59,12 @@ pub fn App() -> impl IntoElement {
     effect(|| {
         desktop::set_tray(
             desktop::tray()
-                .tooltip(APP_TITLE)
+                .icon(nsh_core::element::ImageSrc::rgba(
+                    TRAY_W,
+                    TRAY_H,
+                    TRAY_RGBA.to_vec(),
+                ))
+                .tooltip(format!("{APP_TITLE} — {BRAND_TAGLINE}"))
                 .menu([desktop::MenuItem::new("Quit").on_select(desktop::quit)]),
         );
     });
@@ -116,26 +132,35 @@ fn build_left_column(ui: &Ui, slot: Arc<PreviewSlot>) -> View {
 fn build_header(ui: &Ui) -> View {
     let u_dot = ui.clone();
     let u_text = ui.clone();
-    let u_color = ui.clone();
+    // Outpaw horizontal lockup (Ink wordmark, Ink brackets, Signal paw) followed
+    // by the brand tagline. It replaces the old plain-text title/subtitle; the
+    // product name is in the lockup, so AT still gets it via the image label
+    // below if needed.
+    let logo = image(nsh_core::element::ImageSrc::rgba(
+        LOGO_W,
+        LOGO_H,
+        LOGO_RGBA.to_vec(),
+    ))
+    .h(px(30.0))
+    .w(px(120.0));
     view()
         .flex_row()
         .items_center()
         .justify_between()
-        .h(px(34.0))
+        .h(px(44.0))
         .flex_shrink_0()
         .child(
             view()
-                .flex_col()
-                .gap(px(1.0))
+                .flex_row()
+                .items_center()
+                .gap(px(11.0))
+                .child(logo)
+                .child(view().w(px(1.0)).h(px(18.0)).bg(move || theme().border))
                 .child(
-                    text(APP_TITLE)
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground),
-                )
-                .child(
-                    text("Phone camera receiver & virtual-camera preview")
-                        .text_size(px(11.0))
+                    text(BRAND_TAGLINE)
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .font_family("Space Grotesk")
                         .text_color(move || theme().muted_foreground),
                 ),
         )
@@ -143,9 +168,9 @@ fn build_header(ui: &Ui) -> View {
             view()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
-                .px(px(10.0))
-                .py(px(5.0))
+                .gap(px(7.0))
+                .px(px(11.0))
+                .py(px(6.0))
                 .rounded_full()
                 .border_1()
                 .border_color(move || theme().border)
@@ -159,8 +184,9 @@ fn build_header(ui: &Ui) -> View {
                 .child(
                     text(move || phase_label(u_text.phase.get()))
                         .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || phase_color(u_color.phase.get())),
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_family("Space Grotesk")
+                        .text_color(move || theme().foreground),
                 ),
         )
 }

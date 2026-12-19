@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- phone-as-webcam — Outpaw palette (brand/colors.json) -->
+    <color name="pw_signal">#FF4F1F</color>
+    <color name="pw_ink">#111111</color>
+    <color name="pw_paper">#F7F7F4</color>
+    <color name="pw_night">#1B1B19</color>
+    <color name="pw_graphite">#454540</color>
+    <color name="pw_muted">#9C9C94</color>
+    <color name="pw_mist">#E4E3DC</color>
+    <color name="pw_white">#FFFFFF</color>
+    <color name="ic_launcher_background">@color/pw_signal</color>
+</resources>

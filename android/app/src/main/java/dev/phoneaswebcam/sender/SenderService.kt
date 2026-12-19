@@ -253,7 +253,7 @@ class SenderService : Service(), Session.Host {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(CHANNEL_ID, "phone-as-webcam", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Webcam sender service"
+            channel.description = "phone-as-webcam sender — Nothing in between."
             nm.createNotificationChannel(channel)
         }
     }
@@ -274,7 +274,8 @@ class SenderService : Service(), Session.Host {
         return builder
             .setContentTitle("phone-as-webcam")
             .setContentText(content)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_stat_paw)
+            .setColor(0xFFFF4F1F.toInt())
             .setContentIntent(openPending)
             .setOngoing(true)
             .addAction(
