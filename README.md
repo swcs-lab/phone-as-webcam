@@ -29,12 +29,13 @@ original application.
 - `crates/phone-as-webcam-proto` — pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
 - `crates/phone-as-webcam-media` — OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
 - `crates/phone-as-webcam-winmedia` — Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
-- `crates/phone-as-webcam-sinks` — OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
+- `crates/phone-as-webcam-sinks` - OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, cross-session PCM ring publisher (`AudioShmPublisher`) for the native virtual-microphone driver, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
 - `crates/phone-as-webcam-transport` — UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
 - `crates/phone-as-webcam-host` — direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
 - `crates/phone-as-webcam-ui` — desktop GUI built with **nsh 0.10** (connection/format/audio selection with microphone-route guidance, live NV12 GPU preview, persistent phone battery readout, honest mic status + level bar, passcode modal, camera/format/zoom/focus/mirror/flash controls, stats/activity log)
 - `sinks/win-vcam-mf` — Windows 11 **Media Foundation virtual camera** (`MFCreateVirtualCamera` software camera source, shown as `phone-as-webcam (Windows Virtual Camera)`) consuming the host's cross-session file-backed NV12 mirror; visible to MF/WinRT apps (Windows Camera, Chromium/Chrome/Discord/Teams) and DirectShow apps via the FrameServer proxy. One-time elevated setup (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm` IPC dir) plus a per-user camera registration; see its README
-- `sinks/win-vcam` — legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
+- `sinks/win-vcam` - legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
+- `sinks/win-vmic` - **scaffold only** (not compiled/signed/verified) for FR-002 Option B: a clean-room Windows virtual audio capture driver (`phone-as-webcam Microphone`) reading the host's cross-session PCM ring, with INF, build/sign/install scripts and a manual verification checklist. Requires WDK + admin + driver signing; see its README
 - `android/` — clean-room **Android sender** app (`phone-as-webcam`, package `dev.phoneaswebcam.sender`): DNS-SD/UDP/ADB discovery, TCP 4697/4699 session with `0x17` passcode gating, Camera2 + EGL + `MediaCodec` H.264/HEVC, 48 kHz Opus via `AudioRecord` + libopus JNI, controls/telemetry, foreground service + native UI. See `android/README.md` and `docs/ANDROID_IMPLEMENTATION_PLAN.md`.
 - `tools/wire-probe` — Phase 0 capture/probe CLI
 - `tools/ask-antigravity.ps1` — Antigravity Gemini Helium xhigh verifier helper
@@ -134,9 +135,14 @@ cargo run -p phone-as-webcam-host -- discover --connect-uid <32-hex-UID> --disco
 
 ### Use the phone as a microphone
 
-The host does not ship a kernel audio driver; it routes decoded phone audio to an existing
-virtual audio cable's **render** endpoint, and your meeting/recording app selects that cable's
-**capture** endpoint as its microphone.
+The host does not currently ship a signed kernel audio driver; it routes decoded phone audio to
+an existing virtual audio cable's **render** endpoint, and your meeting/recording app selects that
+cable's **capture** endpoint as its microphone. A clean-room native driver scaffold
+(`phone-as-webcam Microphone`) lives in [`sinks/win-vmic`](sinks/win-vmic/README.md) but is **not
+built, signed, installed or verified yet** — Windows will not show that device until it is built
+and signed/installed on a machine with the WDK, admin rights and a signing certificate. The host
+does automatically publish decoded PCM to `C:\ProgramData\phone-as-webcam\audio` once the
+installer creates that directory (or `PHONE_AS_WEBCAM_AUDIO_SHM_DIR` is set).
 
 1. Install a virtual audio cable on Windows (for example **VB-Cable**, **VoiceMeeter**, or
    **Virtual Audio Cable**). The host never downloads or installs drivers silently.
@@ -175,9 +181,10 @@ Microphone routing into meeting apps is built around virtual-cable detection and
 the host identifies virtual audio cable render endpoints, labels them as microphone routes,
 guides setup when none is installed, persists the chosen route, shows honest mic status with
 a live level bar, and degrades to `Not routed` on output errors. A third-party virtual audio
-cable (e.g. VB-Cable) is still required today; a bundled signed virtual audio device remains a
-separate follow-up. The built-in audio output also plays to any `cpal` output device
-(selectable in the GUI or `--audio-output`).
+cable (e.g. VB-Cable) is still required for a working input endpoint today; the signed native
+virtual audio device (FR-002 Option B) is scaffolded in `sinks/win-vmic` but has not yet been
+built, signed or hardware-verified. The built-in audio output also plays to any `cpal` output
+device (selectable in the GUI or `--audio-output`).
 The desktop host shows the phone battery percentage persistently while connected (`0x10`
 button 13, low/critical labels and a stale indicator after 5 s) without any sender change, and
 Android orientation detection follows device gravity sensors even when auto-rotate is off or

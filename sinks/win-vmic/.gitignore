@@ -1,0 +1,13 @@
+build/
+out/
+*.log
+*.sys
+*.cat
+*.cer
+*.pfx
+*.pvk
+*.obj
+*.pdb
+*.key
+*.pem
+*.snk

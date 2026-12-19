@@ -155,6 +155,28 @@ when configured/existing):
   and the cross-session file. `cross_shm_writer` example publishes synthetic
   moving-stripes NV12 frames for testing without a phone.
 
+### Virtual-microphone PCM ring (`AudioShmPublisher`)
+
+For the native Windows virtual microphone driver scaffold in `sinks/win-vmic`
+(FR-002 Option B), `AudioShmPublisher::create(dir, capacity_frames)` publishes
+decoded 48 kHz mono i16 PCM using the same cross-session file-backed pattern as
+the NV12 mirror:
+
+- `<dir>\phone_as_webcam_pcm_v1.current` names the active backing file.
+- `phone_as_webcam_pcm_v1.<pid>.<hex-nanos>.<n>.shm` contains the 64-byte
+  little-endian header (`magic = 0x41574150`, version 1, 48000 Hz, mono,
+  capacity `1024..=1440000`, state at offset 28, monotonic `write_frame` u64 at
+  offset 32) followed by the i16 LE ring (`frame k` at `64 + (k % capacity) * 2`).
+- `write_pcm(&[i16])` writes samples first and then advances `write_frame`;
+  blocks larger than the ring keep only the newest frames (drop-oldest).
+- `Drop` marks the header inactive, removes the pointer only if it still points
+  at this instance, and removes the backing file.
+- Default directory is `C:\ProgramData\phone-as-webcam\audio`, used by the host
+  only when it exists (created by `sinks/win-vmic/install.ps1`); override for
+  tools/tests with `PHONE_AS_WEBCAM_AUDIO_SHM_DIR`. The host creates the
+  publisher automatically when audio is negotiated and the directory is present.
+  This module uses ordinary file I/O (no new `unsafe` code).
+
 ## Safety / lints
 
 The workspace defaults `unsafe_code` to `deny`. This crate uses
@@ -176,6 +198,7 @@ reader lock plus sequential reader reconnect slot recovery, corrupt/truncated
 header rejection and reader poisoning, concurrent publish/read tearing checks
 (300 frames with final-frame drain), cross-session publisher/reader publish +
 read + single-reader lock + host restart pointer switch + stale-file cleanup
-and invalid-pointer rejection, audio device error paths, and a silent
-`cpal` callback smoke test when an output device is available (skipped on
-headless/unavailable audio setups).
+and invalid-pointer rejection, audio PCM ring header/pointer creation, ring
+wrap/drop-oldest publication, stale-file cleanup and inactive drop, audio
+device error paths, and a silent `cpal` callback smoke test when an output
+device is available (skipped on headless/unavailable audio setups).

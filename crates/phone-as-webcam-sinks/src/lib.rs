@@ -15,12 +15,19 @@
 #![allow(clippy::doc_markdown, clippy::missing_errors_doc)]
 
 pub mod audio;
+pub mod audio_shm;
 pub mod error;
 pub mod shm;
 
 pub use audio::{
     is_virtual_cable_name, list_output_devices, pair_capture_for_output, AudioDeviceInfo,
     AudioOutput, AudioSelection, AudioStreamErrorMonitor, AudioStreamErrors,
+};
+pub use audio_shm::{
+    audio_shm_dir, AudioShmPublisher, AUDIO_SHM_CHANNELS, AUDIO_SHM_DIR_ENV, AUDIO_SHM_HEADER_SIZE,
+    AUDIO_SHM_MAGIC, AUDIO_SHM_NAME, AUDIO_SHM_SAMPLE_RATE, AUDIO_SHM_VERSION,
+    DEFAULT_AUDIO_RING_CAPACITY_FRAMES, DEFAULT_AUDIO_SHM_DIR, MAX_AUDIO_RING_CAPACITY_FRAMES,
+    MIN_AUDIO_RING_CAPACITY_FRAMES,
 };
 pub use error::SinkError;
 pub use shm::{

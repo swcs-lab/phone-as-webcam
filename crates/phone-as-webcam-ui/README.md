@@ -160,10 +160,13 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   one enumerated name is a substring of another, the first containing device wins.
 - **Virtual microphone**: the app routes to an existing virtual audio cable's render endpoint and detects known
   cable names (VB-Audio/VB-Cable, VoiceMeeter, Virtual Audio Cable) via `cpal` input enumeration; it does not ship or
-  install a driver. The meeting app's own microphone selection (the cable's capture endpoint) remains a manual step.
-  A missing or restarted cable during a session surfaces the `cpal` stream error and degrades to `Not routed`; video
-  keeps running. Conferencing-app checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real
-  Windows 11 machine with a cable installed and are not covered by automated tests.
+  install a driver. A clean-room native virtual-microphone driver scaffold (FR-002 Option B) lives in
+  `sinks/win-vmic/` but is not built, signed or verified yet, and its capture endpoint is not yet selectable in the
+  GUI/CLI; the host does publish decoded PCM to the driver's shared-memory ring when its directory exists. The meeting
+  app's own microphone selection (the cable's capture endpoint) remains a manual step. A missing or restarted cable
+  during a session surfaces the `cpal` stream error and degrades to `Not routed`; video keeps running.
+  Conferencing-app checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real Windows 11 machine
+  with a cable installed and are not covered by automated tests.
 - **Live level / stream errors**: `snapshot.audio_status` is refreshed by the host session thread at most every
   100 ms (guarded by `ui_state.is_some()`), so the level bar and error banner update at roughly 10 Hz regardless of
   how fast video packets wake the socket read. Zero audio frames while the sender reports mic on for more than 3 s

@@ -13,6 +13,7 @@
 - **Android sender** (`android/`): Kotlin app + small C++20 libopus JNI module. Camera2 → EGL → `MediaCodec` H.264/HEVC; `AudioRecord` → Opus 48 kHz mono; advertises over DNS-SD and UDP multicast; listens for the host on TCP.
 - **Desktop host** (`crates/phone-as-webcam-host`): Rust CLI + session engine. Connects to the phone, negotiates format/codec/audio, decodes video/audio, publishes NV12 frames to shared memory and plays audio through `cpal`. The GUI (`crates/phone-as-webcam-ui`, nsh) embeds the same host.
 - **Virtual cameras** (`sinks/win-vcam-mf`, `sinks/win-vcam`): C++ components that read the host's shared-memory frames and expose them to Windows apps as a camera. Media Foundation is the Windows 11 22H2+ path; DirectShow is the no-admin fallback.
+- **Virtual microphone** (`sinks/win-vmic`): **scaffold only, unbuilt/unsigned/unverified** clean-room Windows audio capture driver (FR-002 Option B) reading the host's cross-session PCM ring (`AudioShmPublisher` in `phone-as-webcam-sinks`); requires WDK + admin + signing before Windows shows `phone-as-webcam Microphone`.
 - **Protocol**: wire-compatible with Android v2.9.7 (see the two specs in `docs/`). The phone is the TCP **server** on 4699; the PC connects to it. There is a separate device-info server on 4697 and UDP discovery on 4698.
 - **Brand**: **Outpaw** — a viewfinder with three corners in place and the fourth set free as a cat paw (P.A.W. = Phone As Webcam). Tagline: *Nothing in between.* Assets in `brand/`.
 
@@ -20,7 +21,7 @@
 
 - Core stack is implemented and verified on a real device: H.264/HEVC encode and decode, Opus audio, ADB and DNS-SD discovery, passcode gate (`0x17`), mid-stream format change (`0x0b`), controls, desktop GUI, the Signal/Ink/Paper Outpaw brand kit, and both Media Foundation and DirectShow virtual cameras.
 - **Open feature requests:** `docs/FEATURE_REQUESTS.md` — battery percentage readout (FR-001, host-only, small), microphone as a system input (FR-002, large, needs a routing decision), landscape/portrait detection from sensors (FR-003, Android). Start there if you want a scoped first task.
-- **Known limitations:** UDP multicast is best-effort on some APs; orientation currently follows Android display rotation (stale when locked/screen off); apps needing a virtual microphone still require a virtual audio cable (e.g. VB-Cable); HEVC requires an installed HEVC decoder MFT; the MF virtual camera needs Windows 11 22000+ and a one-time admin registration. Full lists live in `README.md`, `android/README.md` and the sinks' READMEs.
+- **Known limitations:** UDP multicast is best-effort on some APs; apps needing a virtual microphone still require a virtual audio cable (e.g. VB-Cable) today because the native `sinks/win-vmic` driver is an unbuilt/unsigned scaffold; HEVC requires an installed HEVC decoder MFT; the MF virtual camera needs Windows 11 22000+ and a one-time admin registration. Full lists live in `README.md`, `android/README.md` and the sinks' READMEs.
 - **No CI pipeline (yet).** Verification is the author's commands plus a reviewer's checks. There is no checked-in Gradle wrapper either; `CONTRIBUTING.md` explains the drill.
 
 ---
@@ -58,7 +59,8 @@ phone-as-webcam/
 │  └─ phone-as-webcam-ui/      nsh desktop GUI: controller, model, panels, preview renderer, widgets
 ├─ sinks/
 │  ├─ win-vcam-mf/             C++20 Media Foundation virtual camera (MFCreateVirtualCamera, Windows 11 22000+)
-│  └─ win-vcam/                C++20 DirectShow capture filter (per-user HKCU, no admin)
+│  ├─ win-vcam/                C++20 DirectShow capture filter (per-user HKCU, no admin)
+│  └─ win-vmic/                SCAFFOLD ONLY: WDM PortCls/WaveRT virtual audio capture driver + INF/scripts (WDK/signing needed)
 ├─ android/                    Kotlin + C++20 JNI Android sender app (package dev.phoneaswebcam.sender)
 ├─ tools/
 │  ├─ wire-probe/              Capture/probe CLI (block, session, handshake, media summaries)
@@ -86,7 +88,7 @@ phone-as-webcam/
 | Security policy / threat model | [`SECURITY.md`](../SECURITY.md), `.agents/rules/{memory-safety,privacy-local-first}.md` |
 | Host session loop / state / sinks wiring | `crates/phone-as-webcam-host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs` |
 | Desktop GUI | `crates/phone-as-webcam-ui/src/{controller,model,app,panels,renderer}.rs`; tests in `tests/model_tests.rs` |
-| Audio sink / SHM | `crates/phone-as-webcam-sinks/src/{audio,shm}.rs` and its README |
+| Audio sink / SHM | `crates/phone-as-webcam-sinks/src/{audio,audio_shm,shm}.rs` and its README; virtual mic driver scaffold in `sinks/win-vmic/` |
 | Hardware decode | `crates/phone-as-webcam-winmedia/src/` (`mf/` COM/D3D11, `annexb.rs`, `stub.rs` for non-Windows) |
 | Android sender | `android/app/src/main/java/dev/phoneaswebcam/sender/{Protocol,Discovery,Session,SenderService,VideoPipeline,AudioPipeline,OpusEncoder,MainActivity}.kt`; native code in `android/app/src/main/cpp/` |
 | Virtual cameras | `sinks/win-vcam-mf/` and `sinks/win-vcam/` — read their READMEs and `VERIFICATION.md` before touching COM/FrameServer code |
@@ -302,7 +304,7 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 - **UDP multicast is not reliable on every AP.** DNS-SD and ADB USB forwarding are the dependable discovery paths; don't assume multicast delivery in tests.
 - **Orientation today** follows Android's display rotation (see `VideoPipeline.displayRotationDegrees()`/`updateUvMatrix()`). With auto-rotate off and the screen off, rotation can go stale; portrait is upright and center-cropped to fill the landscape-coded frame. FR-003 covers sensor-based detection; recent commits fixed the GL rotation/cover geometry and recorded on-device verification in `android/README.md` and commit history.
 - **Battery % is already sent** by the Android sender (`0x10` button 13 every second) but the host only keeps it as transient `last_button`. FR-001 covers a real readout.
-- **No built-in virtual microphone.** Audio plays through `cpal` to the selected output device; meeting apps need a virtual audio cable (VB-Cable etc.) until FR-002 is implemented. Do not claim "microphone works in Zoom" from speaker playback alone.
+- **No working built-in virtual microphone yet.** Option A routes through `cpal` to an existing virtual audio cable; the native driver scaffold in `sinks/win-vmic/` has never been compiled/signed/installed. The host mirrors decoded PCM to `C:\ProgramData\phone-as-webcam\audio` only when that directory exists (`AudioShmPublisher`). Do not claim "microphone works in Zoom" without a signed/installed endpoint and real-app verification.
 - **HEVC is not the default.** H.264 is the default (reference v2.9.7 advertises no HEVC flag; clean-room sender advertises it only when a HEVC encoder exists). HEVC decode needs a registered decoder MFT; without one the host reports/falls back; don't test HEVC as if it were guaranteed.
 - **MF virtual camera** requires Windows 11 build 22000+ and a one-time elevated registration (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm`). The legacy DirectShow filter is per-user/HKCU and admin-free but needs a consumer that enumerates DirectShow sources. Cross-session mirroring only activates when the IPC directory exists.
 - **Reference app conflicts** on TCP 4697/4699 with the clean-room sender. Force-stop/uninstall it, or stop one of them, before testing discovery/connection.

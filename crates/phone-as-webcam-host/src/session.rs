@@ -19,7 +19,8 @@ use phone_as_webcam_proto::{
     Message, ProtoError, Session, SessionEvent, BUTTON_BATTERY,
 };
 use phone_as_webcam_sinks::{
-    cross_session_shm_dir, AudioOutput, AudioSelection, CrossSessionShmPublisher, ShmFramePublisher,
+    audio_shm_dir, cross_session_shm_dir, AudioOutput, AudioSelection, AudioShmPublisher,
+    CrossSessionShmPublisher, ShmFramePublisher, DEFAULT_AUDIO_RING_CAPACITY_FRAMES,
 };
 
 use crate::ack::AckTracker;
@@ -679,12 +680,40 @@ fn start_media(
         }
     };
 
+    // Optional cross-session PCM mirror for the native virtual-microphone
+    // driver (sinks/win-vmic). It only activates when the installer has
+    // created the ProgramData audio directory or the env override is set.
+    let mut audio_shm = None;
+    if sinks_enabled && audio_expected {
+        if let Some(dir) = audio_shm_dir() {
+            match AudioShmPublisher::create(&dir, DEFAULT_AUDIO_RING_CAPACITY_FRAMES) {
+                Ok(publisher) => {
+                    println!(
+                        "[audio-vmic] shm dir=\"{}\" backing=\"{}\"",
+                        dir.display(),
+                        publisher.backing_path().display()
+                    );
+                    audio_shm = Some(publisher);
+                }
+                Err(e) => eprintln!("[audio-vmic] disabled: {e}"),
+            }
+        }
+    }
+
     let atx = stats.clone();
     let astop = stop.clone();
     let audio_spawn = thread::Builder::new()
         .name("phone-webcam-audio".to_owned())
         .spawn(move || -> Result<(), String> {
-            audio_worker(audio_rx, audio_decoder, audio_dump, atx, astop, pcm_queue)
+            audio_worker(
+                audio_rx,
+                audio_decoder,
+                audio_dump,
+                atx,
+                astop,
+                pcm_queue,
+                audio_shm,
+            )
         });
     let audio_join = match audio_spawn {
         Ok(join) => join,
@@ -1170,6 +1199,7 @@ fn audio_worker(
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
     pcm_queue: Option<PcmQueue>,
+    mut audio_shm: Option<AudioShmPublisher>,
 ) -> Result<(), String> {
     let mut error_log = ErrorLog::default();
     loop {
@@ -1202,6 +1232,11 @@ fn audio_worker(
                         Stats::add(&stats.audio_samples, pcm.len() as u64);
                         if let Some(queue) = &pcm_queue {
                             let _ = queue.push_samples(&pcm);
+                        }
+                        if let Some(shm) = audio_shm.as_mut() {
+                            if let Err(e) = shm.write_pcm(&pcm) {
+                                error_log.log("[audio-vmic]", &format!("publish failed: {e}"));
+                            }
                         }
                     }
                     Err(e) => {
@@ -3959,6 +3994,7 @@ mod tests {
                 worker_stats,
                 worker_stop,
                 Some(worker_queue),
+                None,
             )
         });
         tx.send(vec![0xAB, 0xCD]).unwrap();

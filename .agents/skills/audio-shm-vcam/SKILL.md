@@ -25,7 +25,8 @@ Header magic `0x49524E46`, version 1, three NV12 slots, `state = (middle << 2) |
 ## Rules
 
 - `sinks` and `winmedia` keep crate-level `#![deny(unsafe_code)]`; `unsafe` lives only in narrow, documented, audited helpers (`sinks/src/shm.rs` shared-memory mapping, `winmedia/src/mf/` COM/D3D11). Do not widen boundaries without reviewer sign-off.
-- Audio: 48 kHz mono → output device rate with watermark drift control; mono→stereo mapping in the sink, not the decoder. Meeting apps still need a virtual audio cable until FR-002 — do not claim virtual-microphone support.
+- Audio: 48 kHz mono → output device rate with watermark drift control; mono→stereo mapping in the sink, not the decoder. Option A routes to an existing virtual cable; the native FR-002 Option B virtual-mic driver in `sinks/win-vmic/` is an unbuilt/unsigned scaffold and `AudioShmPublisher` mirrors PCM when `C:\ProgramData\phone-as-webcam\audio` exists — do not claim a working built-in virtual microphone.
+- PCM ring contract (`sinks/win-vmic/src/paw_audio_shm.h` = `crates/phone-as-webcam-sinks/src/audio_shm.rs`): magic `0x41574150`, version 1, 48 kHz mono i16 LE, 64-byte header, state at offset 28, `write_frame` u64 at offset 32, ring at offset 64; keep both sides in sync.
 - MF camera needs Windows 11 22H2+ (build 22000+) and one-time admin registration (`%ProgramFiles%\phone-as-webcam`, HKLM COM class, `C:\ProgramData\phone-as-webcam\shm`). DirectShow filter is per-user HKCU, no admin. On Win11 22H2+ keep only one registered during normal testing.
 - Cross-session mirroring activates only when the IPC directory exists; override with `PHONE_AS_WEBCAM_CROSS_SHM_DIR` for tests.
 - HEVC decode needs an installed HEVC decoder MFT; do not assume it is present.
