@@ -4,7 +4,7 @@ Thanks for taking the time to help. This project is a clean-room, local-first we
 
 This guide covers the practical side: setting up, making a change, verifying it, and getting it reviewed. If something here does not match what you see in the repo, open an issue or a small PR to fix the guide.
 
-**First time in this repository?** Read [`agents/AGENTS.md`](agents/AGENTS.md) first. It is the onboarding map — architecture, protocol crib sheet, command cheat sheet, current limitations and common traps — so you can start from where the project already is instead of from zero.
+**First time in this repository?** Read [`.agents/AGENTS.md`](.agents/AGENTS.md) first. It is the onboarding map — architecture, protocol crib sheet, command cheat sheet, current limitations and common traps — so you can start from where the project already is instead of from zero. Detailed rules, workflows, skills and verification scripts live under [`.agents/`](.agents/README.md).
 
 ## Ground rules
 
@@ -135,6 +135,10 @@ Guidelines for tests:
 
 ## Commits and pull requests
 
+**Agent sessions auto-commit.** Coding-agent sessions commit their completed work automatically at the end of every chat — local commits only, no push unless the user asks. The rule, guardrails and procedure are in [`.agents/rules/auto-commit.md`](.agents/rules/auto-commit.md) and [`.agents/workflows/finish-session.md`](.agents/workflows/finish-session.md).
+
+**Release pipeline.** Pushes to `main` only advance the release-candidate counter (no binaries). Merged pull requests targeting `release` from `main` build releases (minor bump), and merged pull requests targeting `stable` from `release` build stable releases (major bump); open or unmerged pull requests do not run the pipeline. The `x.xx.xxx` version scheme, cache usage, commit-based notes and attached desktop/Android artifacts are documented in [`.github/README.md`](.github/README.md) and implemented in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
 Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope where it helps:
 
 ```
@@ -167,7 +171,7 @@ For a new feature, use the structure in [`docs/FEATURE_REQUESTS.md`](docs/FEATUR
 
 ### Security issues
 
-Do not open a public issue for a vulnerability (for example a passcode bypass, memory-safety bug in unsafe helpers, or a way to make the host/sender crash or execute code from network input). Report it privately to the maintainers via a GitHub security advisory on the repository, or contact a maintainer directly, with reproduction details and affected versions. Allow time for a fix before public disclosure.
+Do not open a public issue for a vulnerability (for example a passcode bypass, memory-safety bug in unsafe helpers, or a way to make the host/sender crash or execute code from network input). Report it privately to the maintainers via a GitHub security advisory on the repository, or contact a maintainer directly, with reproduction details and affected versions. Allow time for a fix before public disclosure. The full policy, threat model, scope and safe-harbor terms are in [`SECURITY.md`](SECURITY.md).
 
 ### Feature requests already on file
 

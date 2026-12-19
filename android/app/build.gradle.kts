@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val appVersionName = providers.gradleProperty("appVersionName").getOrElse("0.1.0")
+val appVersionCode = providers.gradleProperty("appVersionCode").getOrElse("1").toInt()
+
 android {
     namespace = "dev.phoneaswebcam.sender"
     compileSdk = 35
@@ -12,8 +15,8 @@ android {
         applicationId = "dev.phoneaswebcam.sender"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

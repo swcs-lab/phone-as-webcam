@@ -27,6 +27,8 @@
 
 ## 2. Hard rules (do not break these)
 
+> Each rule has a focused detail file in [`rules/`](rules/) (clean-room, wire compatibility, memory safety, privacy/local-first, brand, auto-commit); [`SECURITY.md`](../SECURITY.md) covers the security policy and private reporting. This section is the quick list.
+
 1. **Clean-room only.** Code and assets come from the behavioral specs in `docs/` and public OS/API documentation. Never copy from decompiled binaries, leaked sources or the reference app's assets. Do not paste vendor captures, disassembly or extracted resources into code, tests, issues or fixtures.
 2. **Keep the wire compatible.** Framing, message IDs, offsets, button semantics, ports and discovery records are a contract with Android v2.9.7 / desktop peers. Any wire change needs both specs updated, tests in `phone-as-webcam-proto`, and a compatibility story. Prefer tolerant decoding (ignore unknown/trailing bytes where the reference does) over tightening the wire.
 3. **No panics on untrusted input.** Treat every length/count/string from the socket as hostile: checked arithmetic, explicit bounds, validation before indexing or slicing. `proto` is pure and zero-I/O for this reason.
@@ -37,6 +39,7 @@
 8. **Brand discipline.** Use `brand/` assets and `brand/guidelines.md`; never recolour the paw separately, stretch lockups, replace the owner-supplied paw with stock art, or use vendor names/marks as branding. Third-party wire identifiers (e.g. `_iriunwebcam._tcp.`) exist only for compatibility and are not marketing.
 9. **Focused changes, honest reporting.** One concern per PR, Conventional Commits with scopes, docs updated with behavior. Say exactly what you ran and on which device/OS; never claim a hardware test you did not perform.
 10. **Release changes start on `main`.** Anything intended to ship in a release — including workflow, packaging, versioning and release docs — must be committed and pushed on `main` first. If the working tree is on another branch (`feature`, `release` or `stable`), check out `main` before committing or pushing. Promote only through pull requests: `main → release` (release) and `release → stable` (stable); never push release changes directly to `release` or `stable`.
+11. **Auto-commit at the end of every agent chat.** When an agent session finishes, stage and commit the session's work locally with Conventional Commits before ending the chat — do not leave dirty files or wait for a manual commit request. Never commit secrets, personal captures or build artefacts, and do not push unless the user asks. Detail: [`rules/auto-commit.md`](rules/auto-commit.md); procedure and diagram: [`workflows/finish-session.md`](workflows/finish-session.md).
 
 ---
 
@@ -63,7 +66,14 @@ phone-as-webcam/
 │  └─ ask-antigravity.ps1      External verifier helper, not part of the product
 ├─ docs/                       Protocol specs, implementation plans, feature requests
 ├─ brand/                      Outpaw identity kit: logo masters, icons, web, social, guidelines, generators (work/)
-├─ agents/AGENTS.md            This onboarding guide
+├─ .agents/
+│  ├─ AGENTS.md                This onboarding guide (master map)
+│  ├─ README.md                Index of the agent kit
+│  ├─ rules/                   Hard rules in detail (clean-room, wire, memory safety, privacy, brand, auto-commit)
+│  ├─ workflows/               Step-by-step change, verification and finish-session workflows
+│  ├─ skills/                  Task-oriented SKILL.md files per area
+│  └─ scripts/                 Verification scripts (verify.ps1, verify.sh)
+├─ SECURITY.md                 Security policy, threat model and private vulnerability reporting
 ├─ CONTRIBUTING.md             Rules, setup, verification and PR process in full
 └─ README.md                   User-facing overview, build commands, quick usage
 ```
@@ -73,6 +83,7 @@ phone-as-webcam/
 | Area | Start here |
 |---|---|
 | Wire format / message types | `crates/phone-as-webcam-proto/src/{frame,message,device,formats,cameras,session,host,media,button,focus,challenge,telemetry}.rs` |
+| Security policy / threat model | [`SECURITY.md`](../SECURITY.md), `.agents/rules/{memory-safety,privacy-local-first}.md` |
 | Host session loop / state / sinks wiring | `crates/phone-as-webcam-host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs` |
 | Desktop GUI | `crates/phone-as-webcam-ui/src/{controller,model,app,panels,renderer}.rs`; tests in `tests/model_tests.rs` |
 | Audio sink / SHM | `crates/phone-as-webcam-sinks/src/{audio,shm}.rs` and its README |
@@ -186,6 +197,8 @@ cargo run -p phone-as-webcam-host -- --help
 cargo run -p phone-as-webcam-ui
 ```
 
+`.agents/scripts/verify.ps1` (PowerShell) and `.agents/scripts/verify.sh` (bash) run the three Rust checks from the repo root and stop on the first failure; see [`scripts/README.md`](scripts/README.md).
+
 Prerequisites: Rust ≥ 1.90, CMake (the vendored libopus build sets `CMAKE_POLICY_VERSION_MINIMUM=3.5` in `.cargo/config.toml`), NASM on `PATH` for OpenH264 SIMD (optional). Windows GUI/HEVC/virtual cameras target Windows 10/11; `winmedia` compiles to a stub on other platforms.
 
 **Host CLI examples**
@@ -267,7 +280,7 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 | Audio sink / SHM / virtual camera data path | `crates/phone-as-webcam-sinks/README.md`, sink READMEs | `sinks/src/{audio,shm}.rs` or respective `sinks/win-vcam*` | sinks tests, `shm_reader`/`cross_shm_writer`, `mf-vcam-selftest.exe`, target app |
 | Implement a proposed feature | `docs/FEATURE_REQUESTS.md` (FR-001/002/003) | depends on FR; FR-001 is host/UI only, FR-003 Android, FR-002 audio routing + GUI | acceptance criteria in that FR |
 | Brand asset or doc change | `brand/README.md`, `brand/guidelines.md`, `CONTRIBUTING.md` | `brand/`, `docs/`, READMEs | link check; `svg_audit.py` / generator scripts under `brand/work/` |
-| Docs-only fix | `CONTRIBUTING.md`, `agents/AGENTS.md`, `docs/` | Markdown only | links resolve, commands match reality |
+| Docs-only fix | `.agents/AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `SECURITY.md` | Markdown only | links resolve, commands match reality |
 
 ### Recipe: adding a new parsed control / host state value
 
@@ -306,11 +319,13 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 1. [`README.md`](../README.md) — what it does, layout, build/test, quick usage, brand summary, contributing.
 2. **This file** — mental model, invariants, traps, task routing.
 3. [`CONTRIBUTING.md`](../CONTRIBUTING.md) — rules, setup, verification, commits/PRs, reporting, licensing.
-4. [`docs/FEATURE_REQUESTS.md`](../docs/FEATURE_REQUESTS.md) — what's proposed next and the FR template.
-5. [`docs/ANDROID_PROTOCOL_SPEC.md`](../docs/ANDROID_PROTOCOL_SPEC.md) and [`docs/DESKTOP_PROTOCOL_SPEC.md`](../docs/DESKTOP_PROTOCOL_SPEC.md) — wire/behavior truth (large; jump to the message/phase you need).
-6. [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) and [`docs/ANDROID_IMPLEMENTATION_PLAN.md`](../docs/ANDROID_IMPLEMENTATION_PLAN.md) — design rationale, phase history, thread/queue rules, safety list, open items.
-7. Component READMEs: [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
-8. Brand: [`brand/README.md`](../brand/README.md), [`brand/guidelines.md`](../brand/guidelines.md), [`brand/board/phone-as-webcam-guidelines.pdf`](../brand/board/phone-as-webcam-guidelines.pdf).
+4. [`SECURITY.md`](../SECURITY.md) — supported versions, threat model, private vulnerability reporting, safe harbor.
+5. [`.agents/`](README.md) — the agent kit index; [`rules/`](rules/), [`workflows/`](workflows/), [`skills/`](skills/), [`scripts/`](scripts/).
+6. [`docs/FEATURE_REQUESTS.md`](../docs/FEATURE_REQUESTS.md) — what's proposed next and the FR template.
+7. [`docs/ANDROID_PROTOCOL_SPEC.md`](../docs/ANDROID_PROTOCOL_SPEC.md) and [`docs/DESKTOP_PROTOCOL_SPEC.md`](../docs/DESKTOP_PROTOCOL_SPEC.md) — wire/behavior truth (large; jump to the message/phase you need).
+8. [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) and [`docs/ANDROID_IMPLEMENTATION_PLAN.md`](../docs/ANDROID_IMPLEMENTATION_PLAN.md) — design rationale, phase history, thread/queue rules, safety list, open items.
+9. Component READMEs: [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
+10. Brand: [`brand/README.md`](../brand/README.md), [`brand/guidelines.md`](../brand/guidelines.md), [`brand/board/phone-as-webcam-guidelines.pdf`](../brand/board/phone-as-webcam-guidelines.pdf).
 
 ---
 
@@ -325,6 +340,7 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 - [ ] PR description says what changed, why, how it was tested, known gaps/risks, and references the issue/FR ID.
 - [ ] Release changes (workflow, packaging, versioning, release docs) were committed and pushed on `main` first, not directly on `release`/`stable`.
 - [ ] Commit messages use Conventional Commits with scopes (`feat(android):`, `fix(host):`, `docs(agent):`, etc.).
+- [ ] Agent chat sessions: session work is committed automatically before the chat ends (see [`workflows/finish-session.md`](workflows/finish-session.md)); the working tree is clean and the commit hash(es) are reported.
 - [ ] For brand work: assets match `brand/guidelines.md`, masters remain outlined/filter-free, and the kit's generator scripts/docs stay in sync.
 
 If you are unsure where something lives or whether a change is wire-safe, stop and ask in an issue/draft PR before making a large edit. The project would rather review a small, well-tested patch than untangle a surprise.
