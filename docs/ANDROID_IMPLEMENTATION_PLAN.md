@@ -56,6 +56,9 @@ SenderService (foreground, partial WakeLock, Wifi MulticastLock)
    │                synchronized outbound writer (0x08/0x07/0x10/telemetry)
    ├─ VideoPipeline: Camera2 + EGL14 rotation/mirror + MediaCodec
    │     H264/HEVC → Annex B access units → 0x08 frames
+   │     └─ OrientationMath/OrientationTracker (FR-003): gravity sensor
+   │        → 0/90/180/270 with hysteresis/dwell; live matrix update,
+   │        display-rotation fallback; listener owned by SenderService
    └─ AudioPipeline: AudioRecord 48k/16-bit/mono → libopus JNI → 0x07 frames
 ```
 
@@ -160,6 +163,14 @@ SenderService (foreground, partial WakeLock, Wifi MulticastLock)
   summary, passcode field (stored in SharedPreferences, masked), Start/Stop,
   runtime permission requests (CAMERA, RECORD_AUDIO, POST_NOTIFICATIONS);
   activity restart safe while service runs.
+- FR-003 orientation: pure `Orientation.kt` mapping/tracker with JVM unit
+  tests; `SenderService` registers a low-rate gravity/accelerometer listener
+  only while streaming and unregisters on stop; `VideoPipeline` applies the
+  stable rotation to the existing GL/tap matrix live without restarting the
+  camera/encoder, falls back to display rotation until the first stable sensor
+  fix (or when no sensor exists), holds last stable when flat, logs each
+  commit once and shows the current orientation in status/notification text.
+  Manual on-device four-pose/screen-off matrix pass still pending.
 - Acceptance: controls verified through GUI/CLI (zoom, camera switch, focus,
   mirror, mic, AE lock); passcode flow; reconnect after host disconnect;
   notification Stop works; screen-off streaming works on Redmi Note 9 Pro.

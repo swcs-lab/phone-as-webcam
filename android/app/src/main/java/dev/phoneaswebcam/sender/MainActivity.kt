@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         }
         root.addView(title)
         val hint = TextView(this).apply {
-            text = "Clean-room Android sender. Hold the phone in landscape for the widest webcam view (portrait is upright and center-cropped). Start the desktop host/GUI and connect to this phone on port 4699."
+            text = "Clean-room Android sender. Orientation follows the device sensors (independent of rotation lock; screen-off delivery depends on OEM restrictions); hold the phone in landscape for the widest view, portrait is upright and center-cropped. Start the desktop host/GUI and connect to this phone on port 4699."
             textSize = 14f
             setTextColor(Color.rgb(70, 70, 70))
             setPadding(0, 16, 0, 24)
@@ -155,7 +155,9 @@ class MainActivity : Activity() {
 
     private fun refreshUi() {
         val running = SenderService.running
-        statusView.text = SenderService.statusText
+        statusView.text = listOf(SenderService.statusText, SenderService.orientationStatus)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
         startButton.isEnabled = !running
         stopButton.isEnabled = running
         passcodeEdit.isEnabled = !running
