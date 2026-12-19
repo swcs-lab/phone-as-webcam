@@ -1,0 +1,20 @@
+[package]
+name = "iriun-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ctrlc = "3.5"
+iriun-media = { path = "../iriun-media" }
+iriun-proto = { path = "../iriun-proto" }
+iriun-sinks = { path = "../iriun-sinks" }
+iriun-transport = { path = "../iriun-transport" }
+
+[dev-dependencies]
+audiopus = "0.3.0-rc.0"
+openh264 = "0.9"

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/iriun-proto",
+    "crates/iriun-media",
+    "crates/iriun-transport",
+    "crates/iriun-sinks",
+    "crates/iriun-host",
+    "tools/wire-probe",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.90"
+
+[workspace.lints.rust]
+# Individual core crates also set `#![forbid(unsafe_code)]`; the workspace-level
+# deny lets the OS-facing sinks crate contain tightly scoped, audited unsafe
+# blocks (shared-memory mapping/atomics) behind safe APIs.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

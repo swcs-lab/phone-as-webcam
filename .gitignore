@@ -1,0 +1,7 @@
+/target
+**/*.rs.bk
+tools/fixtures/raw/
+tools/fixtures/personal/
+*.pcap
+*.bin
+!tools/fixtures/README.md
