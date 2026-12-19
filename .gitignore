@@ -5,3 +5,7 @@ tools/fixtures/personal/
 *.pcap
 *.bin
 !tools/fixtures/README.md
+
+# Python bytecode caches (release scripting)
+__pycache__/
+*.py[cod]
