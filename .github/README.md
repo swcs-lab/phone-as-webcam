@@ -21,6 +21,13 @@ trigger a new run. Only pull requests with the expected head/base branch pair
 Direct pushes to `release`/`stable` do not trigger the workflow — use pull
 requests.
 
+Pull-request runs build the PR head commit, so the version and desktop jobs copy
+`.github/scripts/` from the PR base branch (`release`/`stable`) into the
+checkout before running it. That keeps release tooling under the target
+branch's control and lets an older `main` head without the pipeline files still
+build; pushes to `main` still require the workflow and scripts to be present on
+`main` itself.
+
 ## Version scheme (`x.xx.xxx`)
 
 `x.xx.xxx` is stored in `v`-prefixed Git tags and release titles, and the same

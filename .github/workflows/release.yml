@@ -64,6 +64,11 @@ jobs:
         shell: bash
         run: git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
 
+      - name: Use release tooling from pull request base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: git checkout "origin/${{ github.event.pull_request.base.ref }}" -- .github/scripts
+
       - name: Compute version, tag, and commit-based release notes
         id: meta
         shell: bash
@@ -117,6 +122,13 @@ jobs:
           ref: ${{ needs.version.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Use release tooling from pull request base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git fetch --force origin "+refs/heads/${{ github.event.pull_request.base.ref }}:refs/remotes/origin/${{ github.event.pull_request.base.ref }}"
+          git checkout "origin/${{ github.event.pull_request.base.ref }}" -- .github/scripts
 
       - name: Set up Python
         uses: actions/setup-python@v5
