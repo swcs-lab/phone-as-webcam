@@ -82,7 +82,7 @@ pub fn App() -> impl IntoElement {
     let ui_build = ui.clone();
     let slot_build = preview_slot;
     let content = move || build_root(ui_build.clone(), slot_build.clone());
-    app_window().id("main").content(content)
+    app_window().id("main").title(APP_TITLE).content(content)
 }
 
 fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
