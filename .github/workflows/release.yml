@@ -1,17 +1,20 @@
 name: Release pipeline
 
-# Only pipeline events run this workflow:
-#   * push to `main`                         -> release candidate build/tag (vX.Y.Z-rc1)
-#   * pull request `main` -> `release`       -> release build/tag (vX.Y.Z, minor + 1)
-#   * pull request `release` -> `stable`     -> stable release build/tag (major + 1,
-#                                               keeping the release's minor.patch)
-# The workflow uses pull_request events and the PR head commit, not merge
-# commits/merged events. There are no feature-branch triggers.
+# Pipeline events:
+#   * push to `main`                            -> RC counter only (prerelease vX.Y.Z-rc1, no binaries)
+#   * merged pull request `main` -> `release`   -> release build/tag (vX.Y.Z, minor + 1)
+#   * merged pull request `release` -> `stable` -> stable release build/tag (major + 1,
+#                                                 keeping the release's minor.patch)
+# Pull requests do not run the pipeline until they are merged (`closed` with
+# `merged == true`). The build uses the PR merge commit on the base branch.
+# Pushing to `main` only advances the RC counter; it does not build binaries.
+# There are no feature-branch triggers.
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [closed]
     branches: [release, stable]
 
 permissions:
@@ -30,6 +33,7 @@ jobs:
       github.event_name == 'push' ||
       (
         github.event_name == 'pull_request' &&
+        github.event.pull_request.merged == true &&
         (
           (github.event.pull_request.base.ref == 'release' && github.event.pull_request.head.ref == 'main') ||
           (github.event.pull_request.base.ref == 'stable' && github.event.pull_request.head.ref == 'release')
@@ -51,7 +55,7 @@ jobs:
       - name: Checkout target commit with full history
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.merge_commit_sha || github.event.pull_request.base.ref }}
           fetch-depth: 0
           persist-credentials: true
 
@@ -64,10 +68,12 @@ jobs:
         shell: bash
         run: git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
 
-      - name: Use release tooling from pull request base
-        if: github.event_name == 'pull_request'
+      - name: Ensure release tooling is available
         shell: bash
-        run: git checkout "origin/${{ github.event.pull_request.base.ref }}" -- .github/scripts
+        run: |
+          if [ ! -f .github/scripts/release_version.py ] && git rev-parse --verify --quiet origin/release >/dev/null; then
+            git checkout origin/release -- .github/scripts
+          fi
 
       - name: Compute version, tag, and commit-based release notes
         id: meta
@@ -96,8 +102,9 @@ jobs:
           if-no-files-found: error
 
   build-desktop:
-    name: Desktop build (${{ matrix.name }})
+    name: Desktop build
     needs: version
+    if: needs.version.outputs.mode != 'main'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -122,11 +129,6 @@ jobs:
           ref: ${{ needs.version.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Use release tooling from pull request base
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: git checkout "origin/${{ github.event.pull_request.base.ref }}" -- .github/scripts
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -161,7 +163,7 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.platform }}" = "windows" ]; then
-            cargo build --release -p phone-as-webcam-host -p phone-as-webcam-ui
+            cargo build --release -p phone-as-webcam-ui
           else
             cargo build --release -p phone-as-webcam-host --bin phone-as-webcam
           fi
@@ -186,6 +188,7 @@ jobs:
   build-android:
     name: Android build (APK and AAB)
     needs: version
+    if: needs.version.outputs.mode != 'main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release target
@@ -253,6 +256,13 @@ jobs:
   publish-release:
     name: Publish tag and GitHub release
     needs: [version, build-desktop, build-android]
+    if: >-
+      always() &&
+      needs.version.result == 'success' &&
+      (
+        needs.version.outputs.mode == 'main' ||
+        (needs.build-desktop.result == 'success' && needs.build-android.result == 'success')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release target
@@ -269,6 +279,7 @@ jobs:
           path: meta
 
       - name: Download desktop artifacts
+        if: needs.version.outputs.mode != 'main'
         uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
@@ -276,6 +287,7 @@ jobs:
           merge-multiple: true
 
       - name: Download Android artifact
+        if: needs.version.outputs.mode != 'main'
         uses: actions/download-artifact@v4
         with:
           name: android
@@ -289,11 +301,16 @@ jobs:
           TITLE: ${{ needs.version.outputs.release_title }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
           TARGET_SHA: ${{ needs.version.outputs.target_sha }}
+          MODE: ${{ needs.version.outputs.mode }}
         run: |
           set -euo pipefail
           cp meta/release-notes.md release-notes.md
-          test -n "$(ls -A dist)"
-          ls -lh dist
+          if [ "$MODE" = "main" ]; then
+            echo "RC counter run: no binary artifacts"
+          else
+            test -n "$(ls -A dist)"
+            ls -lh dist
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -316,11 +333,17 @@ jobs:
             else
               gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
             fi
-            gh release upload "$TAG" dist/* --clobber
+            if [ "$MODE" != "main" ]; then
+              gh release upload "$TAG" dist/* --clobber
+            fi
           else
             args=(--verify-tag --title "$TITLE" --notes-file release-notes.md)
             if [ "$PRERELEASE" = "true" ]; then
               args+=(--prerelease)
             fi
-            gh release create "$TAG" "${args[@]}" dist/*
+            if [ "$MODE" = "main" ]; then
+              gh release create "$TAG" "${args[@]}"
+            else
+              gh release create "$TAG" "${args[@]}" dist/*
+            fi
           fi

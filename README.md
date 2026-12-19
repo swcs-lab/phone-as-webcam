@@ -70,8 +70,9 @@ The `phone-as-webcam-host` package builds the `phone-as-webcam` binary; the
 running `phone-as-webcam ...` (or `target\debug\phone-as-webcam ...`) directly.
 
 Release builds are produced by the GitHub Actions pipeline in
-[`.github/workflows/release.yml`](.github/workflows/release.yml) on `main`
-push and pull requests targeting `release`/`stable`; see
+[`.github/workflows/release.yml`](.github/workflows/release.yml) after a pull
+request is merged into `release`/`stable` (pushes to `main` only advance the
+release-candidate counter without building); see
 [`.github/README.md`](.github/README.md) for the `x.xx.xxx` version scheme,
 release notes and attached desktop/Android artifacts.
 

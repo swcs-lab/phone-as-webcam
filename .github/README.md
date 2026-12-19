@@ -9,24 +9,24 @@ pull requests.
 
 | Event | Branch flow | Version mode | Result |
 |---|---|---|---|
-| Push to `main` | commit(s) on `main` | release candidate | prerelease tag `vX.Y.Z-rc1` |
-| Pull request targeting `release` | head `main` → base `release` | release | release tag `vX.Y.Z` (minor `xx` incremented) |
-| Pull request targeting `stable` | head `release` → base `stable` | stable | release tag `vX.Y.Z` (major `x` incremented) |
+| Push to `main` | commit(s) on `main` | RC counter | prerelease tag `vX.Y.Z-rc1`, no binary artifacts |
+| Merged pull request targeting `release` | head `main` → base `release` | release | release tag `vX.Y.Z` (minor `xx` incremented), builds attached |
+| Merged pull request targeting `stable` | head `release` → base `stable` | stable | release tag `vX.Y.Z` (major `x` incremented), builds attached |
 
-The workflow uses **pull request** events (`opened`, `synchronize`, `reopened`)
-and checks out the PR **head commit** (`github.event.pull_request.head.sha`); it
-does **not** wait for or depend on a merge/`closed` event. Merging a PR does not
-trigger a new run. Only pull requests with the expected head/base branch pair
-(`main → release` or `release → stable`) run; other PRs and branches do nothing.
-Direct pushes to `release`/`stable` do not trigger the workflow — use pull
-requests.
+The workflow runs only for **merged** pull requests: it listens to the
+`pull_request` `closed` event and requires
+`github.event.pull_request.merged == true`. Opening, updating, reopening or
+closing without merging a pull request does not run the pipeline. Only pull
+requests with the expected head/base branch pair (`main → release` or
+`release → stable`) run; other PRs and branches do nothing. Direct pushes to
+`release`/`stable` do not trigger the workflow — use pull requests. Merged-PR
+runs check out the merge commit on the base branch
+(`github.event.pull_request.merge_commit_sha`, falling back to the base branch),
+so the build and tag cover the merged result and its release tooling.
 
-Pull-request runs build the PR head commit, so the version and desktop jobs copy
-`.github/scripts/` from the PR base branch (`release`/`stable`) into the
-checkout before running it. That keeps release tooling under the target
-branch's control and lets an older `main` head without the pipeline files still
-build; pushes to `main` still require the workflow and scripts to be present on
-`main` itself.
+Pushes to `main` are the exception: they only advance the release-candidate
+counter and publish a prerelease marker/tag with notes. The desktop and Android
+build jobs are skipped and no binary artifacts are attached.
 
 ## Version scheme (`x.xx.xxx`)
 
@@ -58,11 +58,11 @@ reverts).
 Examples:
 
 ```text
-main commit 1                           -> v0.1.1-rc1  (prerelease)
-main commits 2..5 (cumulative 5)        -> v0.1.5-rc1  (prerelease)
-pull request main -> release            -> v0.2.5      (release)
-pull request release -> stable          -> v1.2.5      (stable)
-next main commit (reset, 1 commit)      -> v1.2.1-rc1  (prerelease)
+main commit 1                           -> v0.1.1-rc1  (RC counter, no binaries)
+main commits 2..5 (cumulative 5)        -> v0.1.5-rc1  (RC counter, no binaries)
+merged PR main -> release               -> v0.2.5      (release build)
+merged PR release -> stable             -> v1.2.5      (stable build)
+next main commit (reset, 1 commit)      -> v1.2.1-rc1  (RC counter, no binaries)
 ```
 
 ## Build artifacts attached to the GitHub release
@@ -71,13 +71,14 @@ The workflow runs on GitHub-hosted runners with Rust caching
 (`Swatinem/rust-cache`) and Gradle dependency caching
 (`gradle/actions/setup-gradle`):
 
-- **Windows:** `phone-as-webcam-<version>-windows-<arch>.zip` containing
-  `phone-as-webcam.exe`, `phone-as-webcam-ui.exe`, `LICENSE` and `README.md`.
+- **Windows:** `phone-as-webcam-<version>-windows-<arch>.exe` — the single
+  `phone-as-webcam-ui.exe` GUI executable, shipped directly (no CLI binary and
+  no zip archive).
 - **Linux:** `phone-as-webcam-<version>-linux-<arch>.tar.gz` containing the
-  host CLI `phone-as-webcam` (the nsh desktop GUI is currently Windows-only;
-  see FR-010).
+  host CLI `phone-as-webcam`, `LICENSE` and `README.md` (the nsh desktop GUI is
+  currently Windows-only; see FR-010).
 - **macOS:** `phone-as-webcam-<version>-macos-<arch>.tar.gz` containing the
-  host CLI `phone-as-webcam`.
+  host CLI `phone-as-webcam`, `LICENSE` and `README.md`.
 - **Android:** `phone-as-webcam-<version>-android.apk` and
   `phone-as-webcam-<version>-android.aab` from Gradle
   `:app:assembleRelease :app:bundleRelease`. The repository has no release
@@ -95,9 +96,10 @@ tags/releases are updated idempotently on re-runs.
 ## Prerequisites on GitHub
 
 - Branches named `main`, `release` and `stable` (the workflow only watches
-  these names).
+  these names). The workflow and `.github/scripts/` must be present on `main`
+  for the `push` RC-counter trigger to fire.
 - Pull requests from `main` to `release` and from `release` to `stable`; the
-  workflow runs on the PR events listed above (no merge/closed event required).
+  workflow runs only after such a PR is merged (`closed` with `merged == true`).
 - Repository Actions have permission to create tags/releases (`contents:
   write` in the workflow; a token policy must allow it).
 - No extra secrets are required for the build. Release signing for Android or

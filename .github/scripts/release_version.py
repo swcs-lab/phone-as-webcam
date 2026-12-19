@@ -10,10 +10,10 @@ Version scheme requested by the project owner: ``x.xx.xxx`` where
 * ``xxx`` is the cumulative commit count in the current release candidate
   (reset by the release baseline, so the next push starts at 1).
 
-Pushes to ``main`` produce release candidates (``-rc1`` prereleases).
-Pull requests from ``main`` to ``release`` produce a release, and pull
-requests from ``release`` to ``stable`` bump the major number while keeping
-``xx.xxx`` from the release.
+Pushes to ``main`` only advance the release-candidate counter (``-rc1``
+prerelease marker, no binaries). Merged pull requests from ``main`` to
+``release`` produce a release, and merged pull requests from ``release`` to
+``stable`` bump the major number while keeping ``xx.xxx`` from the release.
 
 The script intentionally has no third-party dependencies so it runs on every
 GitHub-hosted runner with the preinstalled/setup Python.
@@ -46,9 +46,9 @@ MODE_LABELS = {
 }
 
 MODE_DESCRIPTIONS = {
-    "main": "Release candidate build from `main`.",
-    "release": "Release build created from a pull request targeting `release` from `main`.",
-    "stable": "Stable release created from a pull request targeting `stable` from `release`.",
+    "main": "Release candidate counter from `main` (no binary artifacts).",
+    "release": "Release build created from a merged pull request targeting `release` from `main`.",
+    "stable": "Stable release created from a merged pull request targeting `stable` from `release`.",
 }
 
 # Conventional Commit type -> (heading, emoji, sort order).
