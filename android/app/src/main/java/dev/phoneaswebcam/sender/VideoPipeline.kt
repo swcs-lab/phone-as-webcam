@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
+import android.hardware.display.DisplayManager
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -25,6 +26,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -32,6 +34,9 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Camera2 -> EGL (SurfaceTexture to encoder input surface) -> MediaCodec
  * (H.264/HEVC) -> Annex B 0x08 frames. */
@@ -51,12 +56,23 @@ class VideoPipeline(
     private val characteristics = cameraManager.getCameraCharacteristics(cameraId)
     private val activeArray: Rect =
         characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: Rect(0, 0, width, height)
+    // Camera2 maps SCALER_CROP_REGION directly onto the output buffer. The
+    // sensor active array is usually 4:3 while the stream is often 16:9 (or
+    // 16:9 sensor vs 4:3 stream); using the whole active array would stretch
+    // the image. Crop a centered region with the stream's aspect ratio first,
+    // then apply zoom inside it.
+    private val baseCrop: Rect = centeredCrop(activeArray, width, height)
     private val maxDigitalZoom: Float =
         characteristics.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
     private val maxFocusDistance: Float =
         characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
     private val support = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
     private val hasFlash: Boolean = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
+    private val display: Display? = try {
+        (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+    } catch (_: Throwable) {
+        null
+    }
     @Volatile private var tapRegions: Array<MeteringRectangle>? = null
 
     @Volatile private var running = false
@@ -85,7 +101,6 @@ class VideoPipeline(
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
     private var posLoc = 0
-    private var texLoc = 0
     private var texMatrixLoc = 0
     private var mirrorLoc = 0
     private var textureId = 0
@@ -93,6 +108,12 @@ class VideoPipeline(
     private var surfaceTexture: SurfaceTexture? = null
     private var cameraSurface: Surface? = null
     private val stMatrix = FloatArray(16)
+    // Combined screen-NDC -> buffer-sample matrix uploaded to the shader
+    // (SurfaceTexture transform * rotation/cover-scale geometry).
+    private val uvMatrix = FloatArray(16)
+    // Snapshot for tap-to-focus: s = [0]*x + [1]*y + [2], t = [3]*x + [4]*y + [5].
+    private val tapLock = Any()
+    private val tapMap = floatArrayOf(0f, 0f, 0.5f, 0f, 0f, 0.5f)
 
     fun start() {
         if (running) return
@@ -249,16 +270,124 @@ class VideoPipeline(
         return shader
     }
 
+    private fun displayRotationDegrees(): Int {
+        return try {
+            when (display?.rotation ?: Surface.ROTATION_0) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Build screen-NDC -> buffer-sample matrix from the SurfaceTexture
+     * transform matrix and the current display rotation.
+     *
+     * The SurfaceTexture matrix rotates/mirrors the sensor buffer into the
+     * device's natural orientation (portrait on this phone), so on its own it
+     * turns a landscape stream into a portrait logical image. Mapping that
+     * square UV domain onto a 16:9 viewport without adjusting geometry swaps
+     * the axes and stretches the picture by (16/9)^2. Here we rotate the
+     * logical image by the remaining device rotation and scale uniformly to
+     * cover the output frame with square pixels.
+     */
+    private fun updateUvMatrix() {
+        val m = stMatrix
+        val bufW = width.toDouble()
+        val bufH = height.toDouble()
+        // Logical (SurfaceTexture) image size in pixels for the unit UV square.
+        val lw = hypot(m[0] * bufW, m[1] * bufH)
+        val lh = hypot(m[4] * bufW, m[5] * bufH)
+        val outW = width.toDouble()
+        val outH = height.toDouble()
+        if (!lw.isFinite() || !lh.isFinite() || lw <= 1e-6 || lh <= 1e-6) {
+            // Degenerate transform: map NDC [-1,1] onto UV [0,1] and center taps.
+            uvMatrix.fill(0f)
+            uvMatrix[0] = 0.5f
+            uvMatrix[5] = 0.5f
+            uvMatrix[10] = 1f
+            uvMatrix[12] = 0.5f
+            uvMatrix[13] = 0.5f
+            uvMatrix[15] = 1f
+            synchronized(tapLock) {
+                tapMap[0] = 0.5f
+                tapMap[1] = 0f
+                tapMap[2] = 0.5f
+                tapMap[3] = 0f
+                tapMap[4] = 0.5f
+                tapMap[5] = 0.5f
+            }
+            return
+        }
+        val extraRotation = (360 - displayRotationDegrees()) % 360
+        // G maps screen NDC (x right, y up) to logical-image UV (u right, v up).
+        var ga = 0.0
+        var gb = 0.0
+        var gc = 0.0
+        var gd = 0.0
+        when (extraRotation) {
+            90 -> {
+                // Rotate logical image 90 deg clockwise; upright size = lh x lw.
+                val k = maxOf(outW / lh, outH / lw)
+                gb = -outH / (2.0 * k * lw)
+                gc = outW / (2.0 * k * lh)
+            }
+            180 -> {
+                val k = maxOf(outW / lw, outH / lh)
+                ga = -outW / (2.0 * k * lw)
+                gd = -outH / (2.0 * k * lh)
+            }
+            270 -> {
+                // Rotate logical image 270 deg clockwise (90 deg CCW).
+                val k = maxOf(outW / lh, outH / lw)
+                gb = outH / (2.0 * k * lw)
+                gc = -outW / (2.0 * k * lh)
+            }
+            else -> {
+                val k = maxOf(outW / lw, outH / lh)
+                ga = outW / (2.0 * k * lw)
+                gd = outH / (2.0 * k * lh)
+            }
+        }
+        // T = M * G: screen NDC -> (s, t) in the camera buffer.
+        val t0 = m[0] * ga + m[4] * gc
+        val t1 = m[1] * ga + m[5] * gc
+        val t4 = m[0] * gb + m[4] * gd
+        val t5 = m[1] * gb + m[5] * gd
+        val t12 = m[0] * 0.5 + m[4] * 0.5 + m[12]
+        val t13 = m[1] * 0.5 + m[5] * 0.5 + m[13]
+        uvMatrix.fill(0f)
+        uvMatrix[0] = t0.toFloat()
+        uvMatrix[1] = t1.toFloat()
+        uvMatrix[4] = t4.toFloat()
+        uvMatrix[5] = t5.toFloat()
+        uvMatrix[10] = 1f
+        uvMatrix[12] = t12.toFloat()
+        uvMatrix[13] = t13.toFloat()
+        uvMatrix[15] = 1f
+        synchronized(tapLock) {
+            tapMap[0] = t0.toFloat()
+            tapMap[1] = t4.toFloat()
+            tapMap[2] = t12.toFloat()
+            tapMap[3] = t1.toFloat()
+            tapMap[4] = t5.toFloat()
+            tapMap[5] = t13.toFloat()
+        }
+    }
+
     private fun setupGl() {
         val vertexSrc = """
             attribute vec4 aPos;
-            attribute vec4 aTex;
             uniform mat4 uTexMatrix;
             uniform float uMirror;
             varying vec2 vTex;
             void main() {
                 gl_Position = vec4(aPos.x * uMirror, aPos.y, 0.0, 1.0);
-                vTex = (uTexMatrix * aTex).xy;
+                vTex = (uTexMatrix * vec4(aPos.x, aPos.y, 0.0, 1.0)).xy;
             }
         """.trimIndent()
         val fragmentSrc = """
@@ -282,17 +411,16 @@ class VideoPipeline(
         GLES20.glDeleteShader(vs)
         GLES20.glDeleteShader(fs)
         posLoc = GLES20.glGetAttribLocation(program, "aPos")
-        texLoc = GLES20.glGetAttribLocation(program, "aTex")
         texMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
         mirrorLoc = GLES20.glGetUniformLocation(program, "uMirror")
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "sTex"), 0)
 
         val vertices = floatArrayOf(
-            -1f, -1f, 0f, 0f,
-            1f, -1f, 1f, 0f,
-            -1f, 1f, 0f, 1f,
-            1f, 1f, 1f, 1f
+            -1f, -1f,
+            1f, -1f,
+            -1f, 1f,
+            1f, 1f
         )
         vertexBuffer = ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
             put(vertices)
@@ -314,6 +442,7 @@ class VideoPipeline(
         try {
             st.updateTexImage()
             st.getTransformMatrix(stMatrix)
+            updateUvMatrix()
             EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, System.nanoTime())
             GLES20.glViewport(0, 0, width, height)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -321,18 +450,14 @@ class VideoPipeline(
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
-            GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, stMatrix, 0)
+            GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, uvMatrix, 0)
             GLES20.glUniform1f(mirrorLoc, if (mirror) -1f else 1f)
             val vb = vertexBuffer ?: return
             vb.position(0)
             GLES20.glEnableVertexAttribArray(posLoc)
-            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 16, vb)
-            vb.position(2)
-            GLES20.glEnableVertexAttribArray(texLoc)
-            GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 16, vb)
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 8, vb)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(posLoc)
-            GLES20.glDisableVertexAttribArray(texLoc)
             EGL14.eglSwapBuffers(eglDisplay, eglSurface)
         } catch (t: Throwable) {
             if (running) onError("render error: ${t.message}")
@@ -418,6 +543,50 @@ class VideoPipeline(
     private fun ensureAnnexB(data: ByteArray): ByteArray =
         if (hasStartCode(data)) data else byteArrayOf(0, 0, 0, 1) + data
 
+    private fun centeredCrop(active: Rect, outWidth: Int, outHeight: Int): Rect {
+        if (active.width() <= 0 || active.height() <= 0 || outWidth <= 0 || outHeight <= 0) return active
+        val outAspect = outWidth.toDouble() / outHeight.toDouble()
+        val activeAspect = active.width().toDouble() / active.height().toDouble()
+        return if (activeAspect > outAspect) {
+            // Sensor is wider than the stream: crop left/right.
+            val cropW = (active.height() * outAspect).roundToInt().coerceIn(1, active.width())
+            val left = active.left + (active.width() - cropW) / 2
+            Rect(left, active.top, left + cropW, active.bottom)
+        } else {
+            // Sensor is taller than the stream: crop top/bottom.
+            val cropH = (active.width() / outAspect).roundToInt().coerceIn(1, active.height())
+            val top = active.top + (active.height() - cropH) / 2
+            Rect(active.left, top, active.right, top + cropH)
+        }
+    }
+
+    /** Visible sensor region for the current zoom, always inside [baseCrop]. */
+    private fun currentCropRegion(): Rect {
+        val zoom = zoomPercent.coerceIn(0, 100)
+        val maxZoom = if (maxDigitalZoom.isFinite() && maxDigitalZoom > 1f) maxDigitalZoom else 1f
+        if (zoom <= 0 || maxZoom <= 1f) return baseCrop
+        // Camera2 forbids crop dimensions below activeArray / maxDigitalZoom.
+        val minW = ceil(activeArray.width() / maxZoom.toDouble()).toInt().coerceAtLeast(1)
+        val minH = ceil(activeArray.height() / maxZoom.toDouble()).toInt().coerceAtLeast(1)
+        if (baseCrop.width() < minW || baseCrop.height() < minH) return baseCrop
+        // The stream-aspect crop is smaller than the active array on one axis,
+        // so cap zoom at the largest factor that still respects that minimum.
+        val effectiveMax = minOf(
+            maxZoom.toDouble(),
+            baseCrop.width().toDouble() / minW.toDouble(),
+            baseCrop.height().toDouble() / minH.toDouble()
+        ).toFloat()
+        if (effectiveMax <= 1f) return baseCrop
+        val factor = 1f + (effectiveMax - 1f) * (zoom / 100f)
+        val w = ceil(baseCrop.width() / factor.toDouble()).toInt().coerceIn(minW, baseCrop.width())
+        val h = ceil(baseCrop.height() / factor.toDouble()).toInt().coerceIn(minH, baseCrop.height())
+        val left = baseCrop.centerX() - w / 2
+        val top = baseCrop.centerY() - h / 2
+        val right = (left + w).coerceAtMost(baseCrop.right)
+        val bottom = (top + h).coerceAtMost(baseCrop.bottom)
+        return Rect(left.coerceAtLeast(baseCrop.left), top.coerceAtLeast(baseCrop.top), right, bottom)
+    }
+
     private fun buildRepeatingRequest(): CaptureRequest? {
         val cam = cameraDevice ?: return null
         val surf = cameraSurface ?: return null
@@ -440,16 +609,7 @@ class VideoPipeline(
         builder.set(CaptureRequest.CONTROL_AWB_LOCK, aeAwbLock)
         builder.set(CaptureRequest.FLASH_MODE, if (torchOn && hasFlash) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
         builder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
-        if (zoomPercent > 0 && maxDigitalZoom > 1f) {
-            val factor = 1f + (maxDigitalZoom - 1f) * (zoomPercent.coerceIn(0, 100) / 100f)
-            val w = (activeArray.width() / factor).toInt().coerceAtLeast(16)
-            val h = (activeArray.height() / factor).toInt().coerceAtLeast(16)
-            val cx = activeArray.centerX()
-            val cy = activeArray.centerY()
-            builder.set(CaptureRequest.SCALER_CROP_REGION, Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2))
-        } else {
-            builder.set(CaptureRequest.SCALER_CROP_REGION, activeArray)
-        }
+        builder.set(CaptureRequest.SCALER_CROP_REGION, currentCropRegion())
         return builder.build()
     }
 
@@ -517,14 +677,26 @@ class VideoPipeline(
                 val session = captureSession ?: return@post
                 val cam = cameraDevice ?: return@post
                 val surf = cameraSurface ?: return@post
-                val cx = (x.coerceIn(0f, 1f) * activeArray.width()).toInt() + activeArray.left
-                val cy = (y.coerceIn(0f, 1f) * activeArray.height()).toInt() + activeArray.top
-                val half = minOf(activeArray.width(), activeArray.height()) / 10
+                val crop = currentCropRegion()
+                // Map displayed output (left-top origin) through the same
+                // rotation/cover/mirror transform used for rendering, then
+                // from buffer UV (s,t) into the sensor crop region.
+                val contentX = (2f * x.coerceIn(0f, 1f) - 1f) * (if (mirror) -1f else 1f)
+                val contentY = 1f - 2f * y.coerceIn(0f, 1f)
+                val s: Float
+                val t: Float
+                synchronized(tapLock) {
+                    s = (tapMap[0] * contentX + tapMap[1] * contentY + tapMap[2]).coerceIn(0f, 1f)
+                    t = (tapMap[3] * contentX + tapMap[4] * contentY + tapMap[5]).coerceIn(0f, 1f)
+                }
+                val cx = crop.left + (s * crop.width()).roundToInt().coerceIn(0, crop.width() - 1)
+                val cy = crop.top + (t * crop.height()).roundToInt().coerceIn(0, crop.height() - 1)
+                val half = minOf(crop.width(), crop.height()) / 10
                 val rect = Rect(
-                    (cx - half).coerceIn(activeArray.left, activeArray.right - 1),
-                    (cy - half).coerceIn(activeArray.top, activeArray.bottom - 1),
-                    (cx + half).coerceIn(activeArray.left + 1, activeArray.right),
-                    (cy + half).coerceIn(activeArray.top + 1, activeArray.bottom)
+                    (cx - half).coerceIn(crop.left, crop.right - 1),
+                    (cy - half).coerceIn(crop.top, crop.bottom - 1),
+                    (cx + half).coerceIn(crop.left + 1, crop.right),
+                    (cy + half).coerceIn(crop.top + 1, crop.bottom)
                 )
                 val builder = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                 builder.addTarget(surf)
@@ -540,6 +712,7 @@ class VideoPipeline(
                     builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
                 }
                 builder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_START)
+                builder.set(CaptureRequest.SCALER_CROP_REGION, crop)
                 session.capture(builder.build(), null, handler)
                 tapRegions = regions
                 aeAwbLock = true

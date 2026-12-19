@@ -30,9 +30,17 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
   640x360 @30). First keyframe emits a standalone Annex B config-only `0x08`
   (SPS/PPS or VPS/SPS/PPS), then `0x08` frames with relative `pts_seconds`;
   mid-stream `0x0b` restarts the pipeline at the new format with fresh config
-  and timestamps. Hold the phone in landscape for an upright image (the
-  pipeline passes the camera's native orientation and applies the manual
-  horizontal mirror only).
+  and timestamps. `SCALER_CROP_REGION` is a centered crop of the sensor active
+  array matching the requested stream aspect ratio (for example 1280x720 on
+  the 4640x3472 back sensor uses `Rect(0, 431, 4640, 3041)`, i.e. 4640x2610,
+  reported by `dumpsys media.camera` as `[0 431 4640 2610]`); zoom scales
+  inside that crop and is capped so the crop stays at or above Camera2's
+  `ceil(activeArray / maxDigitalZoom)` minimum. The GL pass combines the
+  `SurfaceTexture` transform matrix with the current display rotation and
+  scales uniformly to cover the output frame, keeping square pixels:
+  landscape fills the frame; portrait is upright and center-cropped to fill
+  the frame (narrower field of view). The manual mirror flips the upright
+  image horizontally; tap-to-focus is mapped through the same transform.
 - **Audio:** `AudioRecord` 48 kHz mono PCM16 (20 ms = 960-sample accumulation)
   -> libopus JNI (`OPUS_APPLICATION_AUDIO`, 64 kbps, mono) -> `0x07` frames.
   Starts when `0x0b audio_enable != 0` and RECORD_AUDIO is granted; button 10
@@ -101,7 +109,7 @@ it once you no longer need it).
    host disconnects/reconnects. Tap **Stop** or the notification Stop action to
    end.
 
-## Verification (2026-12-19, Redmi Note 9 Pro, Android 12/API 31)
+## Verification (Redmi Note 9 Pro, Android 12/API 31; 2026-12-19 and 2026-12-20)
 
 - H.264 1280x720@30 over ADB TCP: host decoded 164 frames, 0 errors; audio
   decoded 306/306 packets, 293760 samples, 0 errors; ~25–30 fps.
@@ -118,16 +126,32 @@ it once you no longer need it).
   (`sources=[DNS_SD]`) and via ADB (`sources=[DNS_SD, ADB]`, `usb=true`,
   `session_target=adb 127.0.0.1:<port>`). UDP multicast send is implemented
   but no UDP peer was observed through the test Wi-Fi AP.
-- Frame extraction from host dump (`video.h264` -> PNG) shows a clear upright
-  camera image.
+- Frame extraction from the 2026-12-19 host dump (`video.h264` -> PNG) showed
+  an upright image, but that build stretched everything horizontally (see the
+  2026-12-20 geometry fix below).
+- Geometry fix (2026-12-20): the `SurfaceTexture` transform matrix logged on
+  the device (back camera affine `(s,t) = (1-v, 1-u)`, front `(v, 1-u)` for
+  the 1280x720 stream) presents a 720x1280 portrait logical image. The
+  original shader sampled that portrait image over the full 1280x720 frame,
+  swapping axes and stretching it by `(16/9)^2` (~3.16x horizontally). The GL
+  pass now rotates the logical image by the remaining display rotation and
+  scales uniformly to cover the output frame (landscape fills the frame,
+  portrait center-crops to fill it); tap-to-focus uses the same matrix.
+  On device, `dumpsys media.camera` during 1280x720 streaming confirmed stream
+  1280x720 and `cropRegion [0 431 4640 2610]`; host dumps decoded H.264
+  1280x720 (140 frames), HEVC 1280x720 (85 frames) and 1280x960 4:3 (40 frames)
+  with 0 errors. Those device checks ran on the stream-aspect crop build before
+  the final GL rotation/cover transform was added. The final transform was
+  checked against synthetic scenes using the exact logged SurfaceTexture
+  matrices for all four display rotations (portrait, ROTATION_180 and both
+  landscape rotations), back and front. A visual end-to-end capture of the
+  final transform on the phone was interrupted when the device disconnected.
 - Build: `:app:assembleDebug` succeeds (Kotlin + NDK CMake libopus JNI);
   `android/` is gitignored for `build/`, `.gradle/`, `.cxx/`.
 
 ## Limitations
 
-- Orientation is passed through from the camera sensor; hold the phone in
-  landscape for an upright image. Mirror toggle works; rotation is not
-  auto-applied.
+- Orientation follows the display rotation reported by Android (`ROTATION_0/90/180/270`). If the display rotation is locked/stale (for example while the screen is off and auto-rotate is disabled), the orientation will not update. Hold the phone in landscape for the widest view; portrait is upright and center-cropped to fill the frame. Mirror toggle works.
 - Android 12 (API 31) device tested; minSdk 26, targetSdk 35. HEVC depends on
   the device's `video/hevc` encoder; advertised only if a HEVC encoder is
   found. Audio requires RECORD_AUDIO; without it the app advertises video only.
