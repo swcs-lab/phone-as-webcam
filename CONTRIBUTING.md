@@ -4,6 +4,8 @@ Thanks for taking the time to help. This project is a clean-room, local-first we
 
 This guide covers the practical side: setting up, making a change, verifying it, and getting it reviewed. If something here does not match what you see in the repo, open an issue or a small PR to fix the guide.
 
+**First time in this repository?** Read [`agents/AGENTS.md`](agents/AGENTS.md) first. It is the onboarding map — architecture, protocol crib sheet, command cheat sheet, current limitations and common traps — so you can start from where the project already is instead of from zero.
+
 ## Ground rules
 
 1. **Clean-room only.** Implementation code and assets in this repository are derived from the behavioral specifications in [`docs/`](docs/) and publicly documented platform APIs — never from decompiled binaries, leaked sources or the original app's assets. Do not paste decompiled code, packet captures of a vendor app, extracted resources or disassembly into issues, PRs, tests or fixtures.

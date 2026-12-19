@@ -22,7 +22,7 @@ Implementation code in this repository is derived from those behavioral
 documents only. Do not copy code or data from decompiled binaries or the
 original application.
 
-**Contributing:** read the [contributing guidelines](#contributing-guidelines) and [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
+**Contributing:** new to the codebase — or an AI coding agent? Start with [`agents/AGENTS.md`](agents/AGENTS.md) for the architecture map, protocol crib sheet, commands, invariants and known traps; then read the [contributing guidelines](#contributing-guidelines) and [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
 
 ## Layout
 
@@ -150,8 +150,9 @@ The project's visual identity is **Outpaw** — a viewfinder with its fourth cor
 
 ## Contributing guidelines
 
-Contributions are welcome. Read the full guide in [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR — it covers setup for the Rust workspace, Android sender and Windows virtual cameras, verification commands, commit/PR conventions, and reporting. The essentials:
+Contributions are welcome. **First time here? Read [`agents/AGENTS.md`](agents/AGENTS.md)** — it is the onboarding map (what the system does, where everything lives, protocol crib sheet, commands, traps and definition of done) written for new contributors and coding agents. Then read the full process guide in [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR. The essentials:
 
+- **Start from the map.** [`agents/AGENTS.md`](agents/AGENTS.md) gets you oriented; a root [`AGENTS.md`](AGENTS.md) points coding agents there automatically.
 - **Clean-room only.** Derive code and assets from the behavioral specs in `docs/` and public platform APIs — never from decompiled binaries, leaked sources or reference-app assets. Do not paste vendor captures or disassembly into issues, tests or fixtures.
 - **Keep the wire compatible.** Protocol work must reference and update `docs/ANDROID_PROTOCOL_SPEC.md` / `docs/DESKTOP_PROTOCOL_SPEC.md`, add tests in `phone-as-webcam-proto`, and explain compatibility with Android v2.9.7 / desktop peers. Don't invent messages or repurpose fields without a spec change.
 - **Verify before review.** Run `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`; build the Android sender with Gradle 8.14.9; run `mf-vcam-selftest.exe` or target-app checks when touching virtual cameras. State exactly what you tested and on which device/OS.
