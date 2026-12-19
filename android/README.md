@@ -144,8 +144,13 @@ it once you no longer need it).
   the final GL rotation/cover transform was added. The final transform was
   checked against synthetic scenes using the exact logged SurfaceTexture
   matrices for all four display rotations (portrait, ROTATION_180 and both
-  landscape rotations), back and front. A visual end-to-end capture of the
-  final transform on the phone was interrupted when the device disconnected.
+  landscape rotations), back and front. After the phone reconnected over Wi-Fi
+  ADB, the final APK was reinstalled and a 1280x720 H.264 + Opus portrait
+  stream ran on device (111 video frames and 204 Opus packets decoded, 0
+  errors); an extracted front-camera portrait frame is upright with natural
+  proportions (no stretch). The back camera was aimed at a dark featureless
+  surface in the phone's current position, so its visual portrait/landscape
+  checks remain covered by the synthetic matrix tests.
 - Build: `:app:assembleDebug` succeeds (Kotlin + NDK CMake libopus JNI);
   `android/` is gitignored for `build/`, `.gradle/`, `.cxx/`.
 
