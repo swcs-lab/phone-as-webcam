@@ -145,3 +145,7 @@ The project's visual identity is **Outpaw** — a viewfinder with its fourth cor
 - [`brand/logo/`](brand/logo/), [`brand/icon/`](brand/icon/), [`brand/web/`](brand/web/), [`brand/social/`](brand/social/), [`brand/applications/`](brand/applications/), [`brand/system/`](brand/system/)
 - Brand colours: Signal `#FF4F1F` · Ink `#111111` · Paper `#F7F7F4` ([`brand/colors.json`](brand/colors.json), [`brand/colors.css`](brand/colors.css))
 - Type: Space Grotesk + JetBrains Mono (SIL OFL 1.1, files in [`brand/fonts/`](brand/fonts/))
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR: it covers the clean-room rules, development setup for the Rust workspace / Android sender / Windows virtual cameras, verification commands, commit and review conventions, and how to report bugs or security issues. Proposed features are tracked in [`docs/FEATURE_REQUESTS.md`](docs/FEATURE_REQUESTS.md).
