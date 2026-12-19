@@ -12,7 +12,8 @@ The clean-room behavioral specifications live in `docs/`:
 
 - `docs/DESKTOP_PROTOCOL_SPEC.md` — desktop host protocol and behavior
 - `docs/ANDROID_PROTOCOL_SPEC.md` — Android v2.9.7 sender behavior (incl. Phase 0 real-device observations)
-- `docs/IMPLEMENTATION_PLAN.md` — phased implementation plan
+- `docs/IMPLEMENTATION_PLAN.md` — phased implementation plan (desktop)
+- `docs/ANDROID_IMPLEMENTATION_PLAN.md` — phased plan/status for the clean-room Android sender
 
 Implementation code in this repository is derived from those behavioral
 documents only. Do not copy code or data from decompiled binaries or the
@@ -29,6 +30,7 @@ original application.
 - `crates/phone-as-webcam-ui` — desktop GUI built with **nsh 0.10** (connection/format/audio selection, live NV12 GPU preview, passcode modal, camera/format/zoom/focus/mic controls, stats/activity log)
 - `sinks/win-vcam-mf` — Windows 11 **Media Foundation virtual camera** (`MFCreateVirtualCamera` software camera source, shown as `phone-as-webcam (Windows Virtual Camera)`) consuming the host's cross-session file-backed NV12 mirror; visible to MF/WinRT apps (Windows Camera, Chromium/Chrome/Discord/Teams) and DirectShow apps via the FrameServer proxy. One-time elevated setup (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm` IPC dir) plus a per-user camera registration; see its README
 - `sinks/win-vcam` — legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
+- `android/` — clean-room **Android sender** app (`phone-as-webcam`, package `dev.phoneaswebcam.sender`): DNS-SD/UDP/ADB discovery, TCP 4697/4699 session with `0x17` passcode gating, Camera2 + EGL + `MediaCodec` H.264/HEVC, 48 kHz Opus via `AudioRecord` + libopus JNI, controls/telemetry, foreground service + native UI. See `android/README.md` and `docs/ANDROID_IMPLEMENTATION_PLAN.md`.
 - `tools/wire-probe` — Phase 0 capture/probe CLI
 - `tools/ask-antigravity.ps1` — Antigravity Gemini Helium xhigh verifier helper
 
