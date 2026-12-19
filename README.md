@@ -69,6 +69,12 @@ The `phone-as-webcam-host` package builds the `phone-as-webcam` binary; the
 `cargo run -p phone-as-webcam-host -- ...` invocations below are equivalent to
 running `phone-as-webcam ...` (or `target\debug\phone-as-webcam ...`) directly.
 
+Release builds are produced by the GitHub Actions pipeline in
+[`.github/workflows/release.yml`](.github/workflows/release.yml) on `master`
+push and merged `release`/`stable` pull requests; see
+[`.github/README.md`](.github/README.md) for the `x.xx.xxx` version scheme,
+release notes and attached desktop/Android artifacts.
+
 ## Quick usage
 
 ```powershell

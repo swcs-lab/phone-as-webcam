@@ -136,6 +136,8 @@ Guidelines for tests:
 
 **Agent sessions auto-commit.** Coding-agent sessions commit their completed work automatically at the end of every chat — local commits only, no push unless the user asks. The rule, guardrails and procedure are in [`.agents/rules/auto-commit.md`](.agents/rules/auto-commit.md) and [`.agents/workflows/finish-session.md`](.agents/workflows/finish-session.md).
 
+**Release pipeline.** Pushes to `master` build release candidates, merged `master` → `release` pull requests build releases (minor bump), and merged `release` → `stable` pull requests build stable releases (major bump). The `x.xx.xxx` version scheme, cache usage, commit-based notes and attached desktop/Android artifacts are documented in [`.github/README.md`](.github/README.md) and implemented in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
 Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope where it helps:
 
 ```
