@@ -29,10 +29,31 @@ The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `sh
 ## Features
 
 - **Connection panel**: editable endpoint (default `192.168.1.8:4699`), optional passcode field, codec selector
-  (H.264 / HEVC), audio output selector (None / System default / enumerated output devices with **Refresh**),
-  and **Connect** / **Disconnect**. Endpoint, passcode, codec, audio output and Connect are locked while a session is
-  active (the inputs use `readonly` in addition to `disabled`, because nsh 0.10's Windows text input ignores
-  `disabled` for focus/editing, and Enter-submit is guarded). Disconnect requests a clean `ControlCommand::Stop`.
+  (H.264 / HEVC), audio output selector (None / System default / enumerated output devices with **Refresh**;
+  microphone-capable virtual-cable outputs come first and are labelled
+  `Virtual cable → phone-as-webcam Microphone (<device>)`), and **Connect** / **Disconnect**. Endpoint, passcode,
+  codec, audio output and Connect are locked while a session is active (the inputs use `readonly` in addition to
+  `disabled`, because nsh 0.10's Windows text input ignores `disabled` for focus/editing, and Enter-submit is
+  guarded). The chosen audio output is persisted to
+  `%APPDATA%\phone-as-webcam\audio-output.txt` (or `$XDG_CONFIG_HOME`/`$HOME/.config` outside Windows); if the saved
+  device is missing, the app falls back to System default and shows an actionable error. Disconnect requests a clean
+  `ControlCommand::Stop`.
+- **Audio & microphone panel**: honest microphone status derived from the phone's `audio_available` flag
+  (`snapshot.format_audio_available`), the selected format's `audio_enable`, any audio output open error
+  (`snapshot.audio_open_error`), the sender's echoed button-10 state (`snapshot.phone_mic_echo`, separate from
+  transient `last_button` and synced back to the optimistic toggle only when the echo changes), live audio route
+  state (`snapshot.audio_status`) and zero-audio-frame detection (3 s while the sender reports on). Shows
+  `Mic live · <route>`, `Mic muted`, `Microphone unavailable` (with reason; toggle disabled for unavailable
+  capability/format/open failure) or `Not routed`, plus a 12-segment peak level bar decoded from the playback
+  pipeline. The canonical mic toggle lives here (sends `Button { button: 10, value: 0 }`). When no microphone-capable
+  output exists it shows a checklist (VB-Cable/VoiceMeeter options, the meeting-app capture endpoint to choose) and a
+  **Rescan** button; no driver is downloaded or installed. Audio route changes apply on the next Connect.
+- **Phone battery**: while connected, the status card shows a persistent `Phone battery <n>%` row with a small battery
+  glyph and segment fill. `≤ 20%` shows `· Low battery` (adaptive amber) and `≤ 10%` shows `· Critical battery`
+  (destructive role); both carry non-colour text labels. After more than 5 s without a valid button-13 update the row
+  dims both glyph and text and shows `Phone battery — · last seen <n> s ago`; the next valid reading restores it.
+  Values outside `0..=100` are ignored by the host (first rejection logged once per session). The value clears on
+  connect/disconnect; `last_button` still works as before for other controls.
 - **Passcode-required reconnect**: when the initial session fails with `passcode_required`, the app shows the nsh
   `alert_dialog` with an input field. On platforms whose alert has no text field (Windows/Linux), the alert
   resolves with `value = null`; the app then opens an in-app passcode dialog (`nsh_base::dialog`, a focus-trapped
@@ -64,7 +85,6 @@ The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `sh
   `Button { button: 14, value: index }`, plus **Next camera** (`button: 5`). An empty list shows
   "Phone did not report a camera list".
 - **Controls**:
-  - Mic toggle -> `Button { button: 10, value: 0 }`
   - Mirror toggle -> `Button { button: 3, value: 0 }`
   - AE/AWB lock toggle -> `Button { button: 1, value: 1 }` (lock) / `0` (unlock)
   - Flash toggle -> `Button { button: 2, value: 0 }`
@@ -98,7 +118,7 @@ The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `sh
 | Connect / Disconnect | starts session / `ControlCommand::Stop` |
 | Format button | `ControlCommand::ChangeFormat { width, height, fps }` |
 | Camera button / Next camera | `Button 14 (index)` / `Button 5 (0)` |
-| Mic / Mirror / Flash | `Button 10 / 3 / 2` (value 0; phone toggles) |
+| Mic (Audio & microphone panel) / Mirror / Flash | `Button 10 / 3 / 2` (value 0; phone toggles) |
 | AE/AWB lock | `Button 1` with `1` (lock) or `0` (unlock) |
 | Zoom bar / − / + | `Button 4` with `0..=100` |
 | AF at center / preview click | `FocusPoint { x, y, TapLock }` |
@@ -126,6 +146,16 @@ The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `sh
 - **Audio device matching**: the host/sinks crate matches `AudioOutputMode::Device(name)` by ASCII
   case-insensitive substring against enumerated device names. The GUI passes the full selected device name, but if
   one enumerated name is a substring of another, the first containing device wins.
+- **Virtual microphone**: the app routes to an existing virtual audio cable's render endpoint and detects known
+  cable names (VB-Audio/VB-Cable, VoiceMeeter, Virtual Audio Cable) via `cpal` input enumeration; it does not ship or
+  install a driver. The meeting app's own microphone selection (the cable's capture endpoint) remains a manual step.
+  A missing or restarted cable during a session surfaces the `cpal` stream error and degrades to `Not routed`; video
+  keeps running. Conferencing-app checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real
+  Windows 11 machine with a cable installed and are not covered by automated tests.
+- **Live level / stream errors**: `snapshot.audio_status` is refreshed by the host session thread at most every
+  100 ms (guarded by `ui_state.is_some()`), so the level bar and error banner update at roughly 10 Hz regardless of
+  how fast video packets wake the socket read. Zero audio frames while the sender reports mic on for more than 3 s
+  surfaces `Microphone unavailable` with the reason and clears when frames resume.
 - **Fixed preview viewport**: the GPU preview is a 700x394 (16:9) viewport; frames with other aspect ratios are
   letterboxed/pillarboxed inside it.
 - **No minimum window size**: nsh 0.10's `AppOptions` has no `min_size`; shrinking the window below about 1084 px

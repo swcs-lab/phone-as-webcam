@@ -3,7 +3,8 @@
 use std::time::{Duration, Instant};
 
 use phone_as_webcam_host::{
-    AudioOutputMode, ControlCommand, DecoderKind, SelectedFormat, UiPhase, VideoSinkMode,
+    AudioOutputMode, BatteryLevel, ControlCommand, DecoderKind, PhoneBattery, SelectedFormat,
+    UiAudioStatus, UiPhase, VideoSinkMode,
 };
 use phone_as_webcam_proto::{Codec, FocusAction, FormatEntry};
 use phone_as_webcam_sinks::AudioDeviceInfo;
@@ -17,6 +18,28 @@ fn device(name: &str, is_default: bool) -> AudioDeviceInfo {
         sample_format: "F32".to_owned(),
         channels: 2,
         sample_rate: 48_000,
+        microphone_capable: false,
+        microphone_capture: None,
+    }
+}
+
+fn mic_device(name: &str, capture: &str) -> AudioDeviceInfo {
+    AudioDeviceInfo {
+        microphone_capable: true,
+        microphone_capture: Some(capture.to_owned()),
+        ..device(name, false)
+    }
+}
+
+fn audio_status(device: &str, microphone_capable: bool) -> UiAudioStatus {
+    UiAudioStatus {
+        device: device.to_owned(),
+        microphone_capable,
+        microphone_capture: microphone_capable
+            .then(|| "CABLE Output (VB-Audio Virtual Cable)".to_owned()),
+        peak_level: 0.25,
+        stream_errors: 0,
+        last_stream_error: None,
     }
 }
 
@@ -200,6 +223,263 @@ fn last_button_formatting() {
         "Exposure time: 0x7fc00000"
     );
     assert_eq!(last_button_description(99, 7), "Button 99: 7 (0x00000007)");
+}
+
+#[test]
+fn microphone_targets_are_labelled_first_and_persisted() {
+    let cable = mic_device(
+        "CABLE Input (VB-Audio Virtual Cable)",
+        "CABLE Output (VB-Audio Virtual Cable)",
+    );
+    let speakers = device("Speakers", true);
+    assert!(!has_microphone_target(std::slice::from_ref(&speakers)));
+    assert!(has_microphone_target(&[speakers.clone(), cable.clone()]));
+
+    let choices = audio_choices(&[speakers.clone(), cable.clone()]);
+    assert_eq!(
+        choices,
+        vec![
+            AudioChoice::None,
+            AudioChoice::Default,
+            AudioChoice::Device(cable.name.clone()),
+            AudioChoice::Device(speakers.name.clone()),
+        ]
+    );
+    assert_eq!(
+        audio_choice_label(&choices[2], &[speakers.clone(), cable.clone()]),
+        "Virtual cable → phone-as-webcam Microphone (CABLE Input (VB-Audio Virtual Cable))"
+    );
+
+    let hint = microphone_capture_hint(&choices[2], &[speakers.clone(), cable.clone()], None);
+    assert_eq!(hint, "CABLE Output (VB-Audio Virtual Cable)");
+    let status = audio_status(&cable.name, true);
+    assert_eq!(
+        microphone_capture_hint(&AudioChoice::Default, &[], Some(&status)),
+        "CABLE Output (VB-Audio Virtual Cable)"
+    );
+
+    for choice in [
+        AudioChoice::None,
+        AudioChoice::Default,
+        AudioChoice::Device("CABLE Input (VB-Audio Virtual Cable)".to_owned()),
+    ] {
+        let text = serialize_audio_choice(&choice);
+        assert_eq!(parse_audio_choice(&text), Some(choice));
+    }
+    assert_eq!(
+        parse_audio_choice("default\r\n"),
+        Some(AudioChoice::Default)
+    );
+    assert_eq!(parse_audio_choice("device:   "), None);
+    assert_eq!(parse_audio_choice("bogus"), None);
+    assert_eq!(
+        parse_audio_choice("device:Line 1 (Virtual Audio Cable)\n"),
+        Some(AudioChoice::Device(
+            "Line 1 (Virtual Audio Cable)".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_audio_choice("device: CABLE Input "),
+        Some(AudioChoice::Device(" CABLE Input ".to_owned()))
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn microphone_status_is_honest_about_route_and_availability() {
+    let route = audio_status("CABLE Input (VB-Audio Virtual Cable)", true);
+    let speakers = audio_status("Speakers (Realtek(R) Audio)", false);
+    let base = MicObservation {
+        active: true,
+        controls_ready: true,
+        audio_enabled: Some(true),
+        audio_available: Some(true),
+        echo: Some(true),
+        optimistic_on: true,
+        audio_error: None,
+        audio_stalled: false,
+        audio_status: Some(&route),
+    };
+
+    let live = microphone_status(&base);
+    assert_eq!(live.state, MicState::Live);
+    assert_eq!(
+        live.label,
+        "Mic live · CABLE Input (VB-Audio Virtual Cable)"
+    );
+    assert!(live.toggle_enabled);
+    assert!(live.is_on(&base));
+
+    let muted = microphone_status(&MicObservation {
+        echo: Some(false),
+        optimistic_on: false,
+        ..base
+    });
+    assert_eq!(muted.state, MicState::Muted);
+    assert_eq!(muted.label, "Mic muted");
+    assert!(muted.toggle_enabled);
+    assert!(!muted.is_on(&MicObservation {
+        echo: Some(false),
+        optimistic_on: false,
+        ..base
+    }));
+
+    // Before the first echo the optimistic toggle state is shown.
+    let optimistic = microphone_status(&MicObservation {
+        echo: None,
+        optimistic_on: true,
+        ..base
+    });
+    assert_eq!(optimistic.state, MicState::Live);
+
+    let disabled_format = microphone_status(&MicObservation {
+        audio_enabled: Some(false),
+        ..base
+    });
+    assert_eq!(disabled_format.state, MicState::Unavailable);
+    assert_eq!(disabled_format.label, "Microphone unavailable");
+    assert!(!disabled_format.toggle_enabled);
+    assert!(disabled_format
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("disabled"));
+
+    let denied = microphone_status(&MicObservation {
+        audio_available: Some(false),
+        ..base
+    });
+    assert_eq!(denied.state, MicState::Unavailable);
+    assert!(denied.detail.as_deref().unwrap().contains("RECORD_AUDIO"));
+    assert!(!denied.toggle_enabled);
+
+    let open_failed = microphone_status(&MicObservation {
+        audio_error: Some("no output device matching 'CABLE Input'"),
+        ..base
+    });
+    assert_eq!(open_failed.state, MicState::Unavailable);
+    assert!(open_failed
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("CABLE Input"));
+    assert!(!open_failed.toggle_enabled);
+
+    // Sender echo false merely means muted; it must not be guessed as
+    // unavailable (the phone can start muted).
+    let starts_muted = microphone_status(&MicObservation {
+        echo: Some(false),
+        optimistic_on: false,
+        ..base
+    });
+    assert_eq!(starts_muted.state, MicState::Muted);
+    assert!(starts_muted.toggle_enabled);
+
+    let stalled = microphone_status(&MicObservation {
+        audio_stalled: true,
+        ..base
+    });
+    assert_eq!(stalled.state, MicState::Unavailable);
+    assert!(stalled
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("No audio frames"));
+    assert!(stalled.toggle_enabled);
+
+    let not_routed = microphone_status(&MicObservation {
+        audio_status: Some(&speakers),
+        ..base
+    });
+    assert_eq!(not_routed.state, MicState::NotRouted);
+    assert_eq!(not_routed.label, "Not routed");
+    assert!(not_routed.toggle_enabled);
+    assert!(not_routed.is_on(&MicObservation {
+        audio_status: Some(&speakers),
+        ..base
+    }));
+
+    let no_output = microphone_status(&MicObservation {
+        audio_status: None,
+        ..base
+    });
+    assert_eq!(no_output.state, MicState::NotRouted);
+
+    let errored = UiAudioStatus {
+        stream_errors: 2,
+        last_stream_error: Some("device lost".to_owned()),
+        ..route.clone()
+    };
+    let broken = microphone_status(&MicObservation {
+        audio_status: Some(&errored),
+        ..base
+    });
+    assert_eq!(broken.state, MicState::NotRouted);
+    assert!(broken.detail.as_deref().unwrap().contains("device lost"));
+    assert!(broken.toggle_enabled);
+
+    let idle = microphone_status(&MicObservation {
+        active: false,
+        ..base
+    });
+    assert_eq!(idle.state, MicState::NotRouted);
+    assert!(!idle.toggle_enabled);
+}
+
+#[test]
+fn battery_readout_tracks_value_levels_and_staleness() {
+    let t0 = Instant::now();
+    assert_eq!(battery_display(None, t0), None);
+
+    for percent in [0_u8, 1, 50, 100] {
+        let battery = PhoneBattery::from_percent(percent, t0).unwrap();
+        let display = battery_display(Some(battery), t0).unwrap();
+        assert!(display.text.contains(&format!("{percent}%")), "{display:?}");
+        assert!(!display.stale);
+    }
+
+    let normal = battery_display(
+        PhoneBattery::from_percent(21, t0),
+        t0 + Duration::from_secs(1),
+    )
+    .unwrap();
+    assert_eq!(normal.text, "Phone battery 21%");
+    assert_eq!(normal.level, BatteryLevel::Normal);
+
+    let low = battery_display(PhoneBattery::from_percent(20, t0), t0).unwrap();
+    assert_eq!(low.text, "Phone battery 20% · Low battery");
+    assert_eq!(low.level, BatteryLevel::Low);
+
+    let critical = battery_display(PhoneBattery::from_percent(10, t0), t0).unwrap();
+    assert_eq!(critical.text, "Phone battery 10% · Critical battery");
+    assert_eq!(critical.level, BatteryLevel::Critical);
+
+    // At exactly 5 s the readout is still fresh; after that it hides the old
+    // percentage and reports how long ago it was last seen.
+    let fresh = battery_display(
+        PhoneBattery::from_percent(87, t0),
+        t0 + Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(!fresh.stale);
+    assert_eq!(fresh.text, "Phone battery 87%");
+
+    let stale = battery_display(
+        PhoneBattery::from_percent(87, t0),
+        t0 + Duration::from_secs(12),
+    )
+    .unwrap();
+    assert!(stale.stale);
+    assert_eq!(stale.text, "Phone battery — · last seen 12 s ago");
+    assert!(!stale.text.contains("87"));
+    assert_eq!(stale.age_secs, 12);
+
+    // A fresh valid value restores the normal readout immediately.
+    let refreshed_at = t0 + Duration::from_secs(13);
+    let restored =
+        battery_display(PhoneBattery::from_percent(86, refreshed_at), refreshed_at).unwrap();
+    assert!(!restored.stale);
+    assert_eq!(restored.text, "Phone battery 86%");
 }
 
 #[test]

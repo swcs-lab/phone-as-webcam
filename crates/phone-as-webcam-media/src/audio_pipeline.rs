@@ -18,7 +18,7 @@
 //! - a hard high-watermark trim (drops the oldest backlog beyond the limit to
 //!   recover from long stalls without seconds of latency).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crossbeam_queue::ArrayQueue;
@@ -241,6 +241,8 @@ pub struct AudioPipelineSnapshot {
     pub queue_pushed: u64,
     /// Input samples overwritten in the queue due to capacity overflow.
     pub queue_dropped: u64,
+    /// Recent output peak amplitude (`0..=32768`), decaying to zero in silence.
+    pub peak_sample: u16,
 }
 
 /// Shared metrics updated by [`AudioPipeline`].
@@ -252,6 +254,7 @@ struct PipelineAtomics {
     underrun_frames: AtomicU64,
     trimmed_samples: AtomicU64,
     hard_trim_events: AtomicU64,
+    peak_sample: AtomicU32,
 }
 
 /// Cloneable monitor for a playback pipeline's live counters.
@@ -273,6 +276,8 @@ impl AudioPipelineMonitor {
             hard_trim_events: self.atomics.hard_trim_events.load(Ordering::Relaxed),
             queue_pushed: self.queue.pushed(),
             queue_dropped: self.queue.dropped_oldest(),
+            peak_sample: u16::try_from(self.atomics.peak_sample.load(Ordering::Relaxed) >> 8)
+                .unwrap_or(u16::MAX),
         }
     }
 }
@@ -434,6 +439,21 @@ impl AudioPipeline {
         self.started = false;
         self.current_adjust = 0.0;
         self.control_countdown = 0;
+        self.atomics.peak_sample.store(0, Ordering::Relaxed);
+    }
+
+    /// Track a decaying peak envelope for level meters. Values are stored with
+    /// eight fractional bits so the exponential release (>> 15 per output
+    /// frame, roughly a 0.7 s time constant at 48 kHz) decays quiet speech at
+    /// the same rate as loud audio and still reaches zero in silence.
+    fn track_peak(&self, sample: i16) {
+        let fixed = u32::from(sample.unsigned_abs()) << 8;
+        let previous = self.atomics.peak_sample.load(Ordering::Relaxed);
+        let decay = (previous >> 15).max(1);
+        let decayed = previous.saturating_sub(decay);
+        self.atomics
+            .peak_sample
+            .store(decayed.max(fixed), Ordering::Relaxed);
     }
 
     fn update_control(&mut self) {
@@ -467,6 +487,7 @@ impl AudioPipeline {
                 self.started = true;
             } else {
                 self.atomics.prefill_frames.fetch_add(1, Ordering::Relaxed);
+                self.track_peak(0);
                 return 0;
             }
         }
@@ -478,9 +499,11 @@ impl AudioPipeline {
         let step = self.nominal_step * (1.0 + self.current_adjust);
         if let Some(sample) = self.resampler.next_sample(&self.queue, step) {
             self.atomics.audio_frames.fetch_add(1, Ordering::Relaxed);
+            self.track_peak(sample);
             sample
         } else {
             self.atomics.underrun_frames.fetch_add(1, Ordering::Relaxed);
+            self.track_peak(0);
             0
         }
     }
@@ -626,6 +649,19 @@ mod tests {
         assert_eq!(snap.prefill_frames, 1);
         assert_eq!(snap.audio_frames, 960);
         assert_eq!(snap.underrun_frames, 2);
+        // Peak tracks the loudest rendered sample (~996) and decays after the
+        // two underrun frames.
+        assert!((900..=996).contains(&snap.peak_sample), "{snap:?}");
+        let before = snap.peak_sample;
+        for _ in 0..100 {
+            assert_eq!(pipeline.next_sample(), 0);
+        }
+        let decayed = monitor.snapshot().peak_sample;
+        assert!(
+            decayed < before,
+            "peak did not decay: {before} -> {decayed}"
+        );
+        assert!(decayed > 0, "release should be gradual, got {decayed}");
     }
 
     #[test]

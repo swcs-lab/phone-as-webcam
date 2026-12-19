@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use phone_as_webcam_media::{DriftConfig, PcmQueue, DEFAULT_AUDIO_BUFFER_SAMPLES};
 use phone_as_webcam_proto::{
     passcode_hash, Codec, FormatEntry, FormatList, FormatSelect, FrameBuffer, HostConstants,
-    Message, ProtoError, Session, SessionEvent,
+    Message, ProtoError, Session, SessionEvent, BUTTON_BATTERY,
 };
 use phone_as_webcam_sinks::{
     cross_session_shm_dir, AudioOutput, AudioSelection, CrossSessionShmPublisher, ShmFramePublisher,
@@ -24,6 +24,7 @@ use phone_as_webcam_sinks::{
 
 use crate::ack::AckTracker;
 use crate::args::{AckMode, AudioOutputMode, DecoderKind, HostConfig, VideoSinkMode};
+use crate::battery::{BatteryChangeTracker, PhoneBattery};
 use crate::decode::{
     native_factory_with_mode, null_factory, AudioDecoder, DecodedVideoFrame, DecoderFactory,
     EncodedVideoUnit, PixelFormat, VideoDecoder,
@@ -31,7 +32,7 @@ use crate::decode::{
 use crate::media::{classify_access_unit, extract_param_sets, AccessUnitKind, ParamSets};
 use crate::queue::{QueueStats, VideoChunk, VideoQueue, VideoQueueItem};
 use crate::tx::{spawn_writer, TxHandle, TxStats};
-use crate::ui::{self, PreviewHub, UiPhase, UiRuntime};
+use crate::ui::{self, PreviewHub, UiAudioStatus, UiPhase, UiRuntime};
 
 const READ_CHUNK: usize = 64 * 1024;
 
@@ -279,6 +280,8 @@ pub struct RunSummary {
     pub audio_output: Option<AudioOutputSummary>,
     pub worker_errors: Vec<String>,
     pub peer_name: Option<String>,
+    /// Last valid phone battery percentage reported over `0x10` button 13.
+    pub phone_battery_last: Option<u8>,
 }
 
 /// Small bounded queue between the video decode worker and the frame sink
@@ -376,6 +379,7 @@ struct MediaWorkers {
     audio_join: Option<JoinHandle<Result<(), String>>>,
     video_sink: Option<VideoSinkWorker>,
     audio_output: Option<AudioOutput>,
+    audio_open_error: Option<String>,
     video_sink_name: Option<String>,
 }
 
@@ -613,6 +617,7 @@ fn start_media(
 
     // Optional audio output sink (cpal), only when audio is expected.
     let mut audio_output: Option<AudioOutput> = None;
+    let mut audio_open_error: Option<String> = None;
     let mut pcm_queue: Option<PcmQueue> = None;
     if sinks_enabled && audio_expected {
         let selection = match &config.audio_output {
@@ -637,7 +642,10 @@ fn start_media(
                     pcm_queue = Some(output.queue());
                     audio_output = Some(output);
                 }
-                Err(e) => eprintln!("[audio-output] disabled: {e}"),
+                Err(e) => {
+                    eprintln!("[audio-output] disabled: {e}");
+                    audio_open_error = Some(e.to_string());
+                }
             }
         }
     }
@@ -699,6 +707,7 @@ fn start_media(
         audio_join: Some(audio_join),
         video_sink: video_sink_worker,
         audio_output,
+        audio_open_error,
         video_sink_name,
     })
 }
@@ -1226,16 +1235,36 @@ pub fn run_audio_devices() -> Result<(), HostError> {
         return Ok(());
     }
     println!("[audio] {} output device(s):", devices.len());
-    for device in devices {
+    let mut has_microphone_target = false;
+    for device in &devices {
         let default_marker = if device.is_default { " [default]" } else { "" };
+        let microphone_marker = if device.microphone_capable {
+            has_microphone_target = true;
+            " [microphone]"
+        } else {
+            ""
+        };
         println!(
-            "  [{}] {}{} {} {}ch {}Hz",
+            "  [{}] {}{}{} {} {}ch {}Hz",
             device.index,
             device.name,
             default_marker,
+            microphone_marker,
             device.sample_format,
             device.channels,
             device.sample_rate
+        );
+        if let Some(capture) = device.microphone_capture.as_deref() {
+            println!("      meeting-app microphone: {capture}");
+        }
+    }
+    if has_microphone_target {
+        println!(
+            "[audio] [microphone] marks a virtual-cable render endpoint; pass a device substring to --audio-output and select its capture endpoint as the microphone in your meeting app."
+        );
+    } else {
+        println!(
+            "[audio] no virtual microphone output found; install a virtual audio cable (for example VB-Cable), then rerun audio-devices"
         );
     }
     Ok(())
@@ -1276,6 +1305,11 @@ pub fn run_session_ui_with_factory(
                 snapshot.phase = UiPhase::Error;
                 snapshot.last_error = Some(err.to_string());
                 snapshot.passcode_required = passcode_required;
+                snapshot.phone_battery = None;
+                snapshot.phone_mic_echo = None;
+                snapshot.format_audio_available = None;
+                snapshot.audio_open_error = None;
+                snapshot.audio_status = None;
             });
         }
     }
@@ -1316,6 +1350,11 @@ fn run_session_inner(
         snapshot.peer_name = None;
         snapshot.peer_uid = None;
         snapshot.last_button = None;
+        snapshot.phone_battery = None;
+        snapshot.phone_mic_echo = None;
+        snapshot.format_audio_available = None;
+        snapshot.audio_open_error = None;
+        snapshot.audio_status = None;
     });
     let stream = resolve_and_connect(
         &config.connect,
@@ -1349,6 +1388,10 @@ fn run_session_inner(
     let mut pending_challenge: Option<u64> = None;
     let mut peer_name: Option<String> = None;
     let mut rx_ack = AckTracker::new();
+    let mut battery_tracker = BatteryChangeTracker::new();
+    let mut battery_rejected_logged = false;
+    let mut battery_last: Option<u8> = None;
+    let mut last_audio_status_sync: Option<Instant> = None;
     let mut fatal: Option<HostError> = None;
     #[allow(unused_assignments)]
     let mut stop_reason = StopReason::Error;
@@ -1402,6 +1445,43 @@ fn run_session_inner(
                 stop_reason = StopReason::SecondsElapsed;
                 break;
             }
+        }
+        if ui_state.is_some()
+            && workers.is_some()
+            && last_audio_status_sync.is_none_or(|at| at.elapsed() >= Duration::from_millis(100))
+        {
+            last_audio_status_sync = Some(Instant::now());
+            let audio_status =
+                workers
+                    .as_ref()
+                    .and_then(|w| w.audio_output.as_ref())
+                    .map(|output| {
+                        let monitor = output.monitor().snapshot();
+                        let errors = output.error_monitor().snapshot();
+                        UiAudioStatus {
+                            device: output.device_name().to_owned(),
+                            microphone_capable: output.is_microphone_capable(),
+                            microphone_capture: output.microphone_capture().map(str::to_owned),
+                            peak_level: (f32::from(monitor.peak_sample) / 32_768.0).clamp(0.0, 1.0),
+                            stream_errors: errors.count,
+                            last_stream_error: errors.last,
+                        }
+                    });
+            let audio_open_error = workers
+                .as_ref()
+                .and_then(|w| w.audio_open_error.as_ref())
+                .cloned();
+            let stats_snapshot = stats.snapshot();
+            ui::update_state(&ui_state, |snapshot| {
+                // Keep stats fresh even when video pauses while audio flows.
+                snapshot.stats = stats_snapshot;
+                if let Some(audio_status) = audio_status {
+                    snapshot.audio_status = Some(audio_status);
+                    snapshot.audio_open_error = None;
+                } else if let Some(error) = audio_open_error {
+                    snapshot.audio_open_error = Some(error);
+                }
+            });
         }
 
         match read_stream.read(read_buf.as_mut_slice()) {
@@ -1534,6 +1614,8 @@ fn run_session_inner(
                                     );
                                     ui::update_state(&ui_state, |snapshot| {
                                         snapshot.formats.clone_from(&list.formats);
+                                        snapshot.format_audio_available =
+                                            Some(list.audio_available());
                                         snapshot.stats = stats.snapshot();
                                     });
                                     let hc_frame = match HostConstants::DEFAULT.to_frame() {
@@ -1712,15 +1794,55 @@ fn run_session_inner(
                                 }
                                 Message::Button(button) => {
                                     Stats::inc(&stats.control_rx);
-                                    println!(
-                                        "[host] button button={} value_bits=0x{:08x} raw={}",
-                                        button.button,
-                                        button.value_bits,
-                                        button.raw_value()
-                                    );
+                                    let mut parsed_battery = None;
+                                    let parsed_mic =
+                                        if button.button == phone_as_webcam_proto::BUTTON_MIC {
+                                            Some(button.raw_value() != 0)
+                                        } else {
+                                            None
+                                        };
+                                    if button.button == BUTTON_BATTERY {
+                                        let raw = button.raw_value();
+                                        match PhoneBattery::from_raw(raw, Instant::now()) {
+                                            Some(battery) => {
+                                                battery_last = Some(battery.percent());
+                                                if let Some(notice) =
+                                                    battery_tracker.observe(battery.percent())
+                                                {
+                                                    println!("[host] {notice}");
+                                                }
+                                                parsed_battery = Some(battery);
+                                            }
+                                            None => {
+                                                if !battery_rejected_logged {
+                                                    battery_rejected_logged = true;
+                                                    eprintln!(
+                                                        "[host] warning: ignoring invalid battery value raw={raw} (expected 0..=100); further invalid values are ignored silently"
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        println!(
+                                            "[host] button button={} value_bits=0x{:08x} raw={}",
+                                            button.button,
+                                            button.value_bits,
+                                            button.raw_value()
+                                        );
+                                    }
+                                    let rejected_battery =
+                                        button.button == BUTTON_BATTERY && parsed_battery.is_none();
                                     ui::update_state(&ui_state, |snapshot| {
-                                        snapshot.last_button =
-                                            Some((button.button, button.value_bits));
+                                        if !rejected_battery {
+                                            snapshot.last_button =
+                                                Some((button.button, button.value_bits));
+                                        }
+                                        if let Some(battery) = parsed_battery {
+                                            snapshot.phone_battery = Some(battery);
+                                        }
+                                        if let Some(mic_on) = parsed_mic {
+                                            snapshot.phone_mic_echo = Some(mic_on);
+                                        }
                                         snapshot.stats = stats.snapshot();
                                     });
                                 }
@@ -1936,6 +2058,7 @@ fn run_session_inner(
         audio_output: audio_summary,
         worker_errors,
         peer_name,
+        phone_battery_last: battery_last,
     };
 
     ui::update_state(&ui_state, |snapshot| {
@@ -1946,6 +2069,11 @@ fn run_session_inner(
         };
         snapshot.stats = summary.stats;
         snapshot.summary = Some(summary.clone());
+        snapshot.phone_battery = None;
+        snapshot.phone_mic_echo = None;
+        snapshot.format_audio_available = None;
+        snapshot.audio_open_error = None;
+        snapshot.audio_status = None;
     });
 
     if let Some(d) = dump_paths.as_mut() {
@@ -1990,6 +2118,9 @@ fn format_summary(s: &RunSummary) -> String {
     }
     if let Some(name) = &s.peer_name {
         out.push_str(&format!("peer_name=\"{name}\"\n"));
+    }
+    if let Some(percent) = s.phone_battery_last {
+        out.push_str(&format!("phone_battery_last={percent}%\n"));
     }
     out.push_str(&format!(
         "rx_frames={} rx_bytes={}\n",
@@ -3565,7 +3696,9 @@ mod tests {
 
     #[test]
     fn loopback_ui_bridge_preview_snapshot_and_controls() {
-        use phone_as_webcam_proto::{Button, CameraList, FocusAction, FocusPoint};
+        use phone_as_webcam_proto::{
+            Button, CameraList, FocusAction, FocusPoint, BUTTON_BATTERY, BUTTON_ZOOM,
+        };
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -3589,6 +3722,23 @@ mod tests {
                 .unwrap();
             s.write_all(&encode_video(1.033, h264_unit(0x41, &[0x9a, 0x11])))
                 .unwrap();
+            // Valid battery, then two invalid values that must be ignored, then
+            // an unrelated control that must not overwrite the battery state.
+            for (button, bits) in [
+                (BUTTON_BATTERY, 87_u32),
+                (BUTTON_BATTERY, 101),
+                (BUTTON_BATTERY, u32::MAX),
+                (BUTTON_ZOOM, 50),
+            ] {
+                s.write_all(
+                    &Button::new(button, bits)
+                        .to_frame()
+                        .unwrap()
+                        .encode()
+                        .unwrap(),
+                )
+                .unwrap();
+            }
 
             let mut buf = FrameBuffer::new();
             let mut rbuf = [0u8; 4096];
@@ -3672,6 +3822,20 @@ mod tests {
         assert_eq!(preview.data.len(), 64 * 48 * 3 / 2);
         assert_eq!(handle.snapshot().phase, UiPhase::Streaming);
 
+        // Battery stays on 87 across invalid values and the zoom event.
+        while handle.snapshot().last_button != Some((BUTTON_ZOOM, 50)) {
+            assert!(
+                Instant::now() < deadline,
+                "UI snapshot did not receive button events"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        let live = handle.snapshot();
+        let battery = live.phone_battery.expect("valid battery reading missing");
+        assert_eq!(battery.percent(), 87);
+        assert!(!battery.is_stale(Instant::now()));
+        assert_eq!(live.last_button, Some((BUTTON_ZOOM, 50)));
+
         handle
             .send(ui::ControlCommand::Button {
                 button: 4,
@@ -3700,6 +3864,8 @@ mod tests {
         assert_eq!(final_snapshot.phase, UiPhase::Ended);
         assert!(final_snapshot.summary.is_some());
         assert_eq!(final_snapshot.selected.unwrap().selection.width, 32);
+        assert!(final_snapshot.phone_battery.is_none());
+        assert_eq!(summary.phone_battery_last, Some(87));
         // Command channel is closed after the session ends.
         assert!(handle
             .send(ui::ControlCommand::Button {

@@ -13,12 +13,13 @@ use nsh_core::color::rgb;
 use nsh_core::element::desktop::{self, window as app_window};
 use nsh_core::prelude::*;
 use nsh_gpu::GpuViewExt;
+use phone_as_webcam_host::BatteryLevel;
 
 use crate::backend::{Backend, PreviewSlot};
 use crate::controller::Ui;
 use crate::model::{
     audio_choice_label, last_button_line, phase_label, placeholder_hint, placeholder_title,
-    selected_line, status_headline, APP_TITLE, PREVIEW_H, PREVIEW_W,
+    selected_line, status_headline, BatteryDisplay, APP_TITLE, PREVIEW_H, PREVIEW_W,
 };
 use crate::panels::{build_passcode_modal, build_sidebar};
 use crate::renderer::Nv12Renderer;
@@ -274,10 +275,118 @@ fn build_preview_badge(ui: &Ui) -> View {
         )
 }
 
+fn battery_color(display: &BatteryDisplay) -> AdaptiveColor {
+    let theme = theme();
+    if display.stale {
+        return theme.muted_foreground;
+    }
+    match display.level {
+        BatteryLevel::Normal => theme.muted_foreground,
+        // `nsh_base::Theme` has no warning token; use an adaptive amber with
+        // enough contrast on both light and dark cards.
+        BatteryLevel::Low => AdaptiveColor::rgb(0x92400e, 0xfbbf24),
+        BatteryLevel::Critical => theme.destructive,
+    }
+}
+
+/// Persistent phone battery row: a small battery glyph plus status text.
+/// Non-colour labels ("Low battery"/"Critical battery", or "—" when stale)
+/// carry the warning so it remains readable in greyscale.
+fn build_battery_row(ui: &Ui) -> View {
+    let u_glyph = ui.clone();
+    let u_segments = ui.clone();
+    let u_nub = ui.clone();
+    let u_text = ui.clone();
+    let u_color = ui.clone();
+    let u_opacity = ui.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .style_when(
+            move || {
+                u_opacity
+                    .battery_display
+                    .get()
+                    .is_some_and(|display| display.stale)
+            },
+            |s| s.opacity(0.55),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(1.0))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(1.0))
+                        .w(px(15.0))
+                        .h(px(9.0))
+                        .rounded(px(2.0))
+                        .border_1()
+                        .border_color(move || {
+                            u_glyph
+                                .battery_display
+                                .get()
+                                .as_ref()
+                                .map_or_else(|| theme().muted_foreground, battery_color)
+                        })
+                        .p(px(1.0))
+                        .child(dynamic(move || build_battery_segments(&u_segments))),
+                )
+                .child(view().w(px(2.0)).h(px(4.0)).rounded(px(1.0)).bg(move || {
+                    u_nub
+                        .battery_display
+                        .get()
+                        .as_ref()
+                        .map_or_else(|| theme().muted_foreground, battery_color)
+                })),
+        )
+        .child(
+            text(move || {
+                u_text
+                    .battery_display
+                    .get()
+                    .map_or_else(String::new, |display| display.text)
+            })
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(move || {
+                u_color
+                    .battery_display
+                    .get()
+                    .as_ref()
+                    .map_or_else(|| theme().muted_foreground, battery_color)
+            }),
+        )
+}
+
+fn build_battery_segments(ui: &Ui) -> Vec<AnyElement> {
+    let Some(display) = ui.battery_display.get() else {
+        return Vec::new();
+    };
+    let color = battery_color(&display);
+    (0..4)
+        .map(|index| {
+            let filled = index < display.fill_segments;
+            view()
+                .w(px(2.0))
+                .h(px(5.0))
+                .rounded(px(1.0))
+                .bg(if filled { color } else { color.opacity(0.2) })
+                .into_element()
+        })
+        .collect()
+}
+
 fn build_status(ui: &Ui) -> View {
     let u_head = ui.clone();
     let u_sel = ui.clone();
     let u_audio = ui.clone();
+    let u_batt_cond = ui.clone();
+    let u_batt = ui.clone();
     let u_button = ui.clone();
     let u_err_cond = ui.clone();
     let u_err = ui.clone();
@@ -325,6 +434,10 @@ fn build_status(ui: &Ui) -> View {
             .text_size(px(12.0))
             .text_color(move || theme().muted_foreground),
         )
+        .child(when(
+            move || u_batt_cond.battery_display.get().is_some(),
+            move || build_battery_row(&u_batt),
+        ))
         .child(
             text(move || {
                 let last = last_button_line(u_button.last_button.get());

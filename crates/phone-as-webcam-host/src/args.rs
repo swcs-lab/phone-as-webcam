@@ -190,7 +190,8 @@ USAGE:
   phone-as-webcam discover [DISCOVERY OPTIONS] [SESSION OPTIONS WITH --connect-uid]
   phone-as-webcam audio-devices
 
-  audio-devices             List audio output devices (name, default format) and exit
+  audio-devices             List audio output devices (name, default format) and exit;
+                             virtual-cable outputs are tagged [microphone]
 
 DIRECT MODE OPTIONS:
   --connect <host:port>      Phone TCP 4699 endpoint (required)
@@ -213,9 +214,13 @@ DIRECT MODE OPTIONS:
                              preference for the native decoder (aliases hw/sw)
   --audio-output <mode>      default (system output device), none, or a
                              case-insensitive device-name substring
-                             (e.g. VB-Audio or VA2432); if the requested
-                             output cannot be opened a warning is printed and
-                             the session continues without audio playback
+                             (e.g. VB-Audio or VA2432); for a virtual
+                             microphone choose the cable's render endpoint
+                             (for example --audio-output \"CABLE Input\") and
+                             select its capture endpoint in the meeting app;
+                             if the requested output cannot be opened a warning
+                             is printed and the session continues without
+                             audio playback
   --video-sink <none|shm>    shm (default) = publish decoded NV12 frames to a
                              triple-buffered named shared-memory mapping;
                              none = decode/count only

@@ -14,6 +14,7 @@ use phone_as_webcam_proto::{
     Button, Codec, FocusAction, FocusDistance, FocusPoint, FormatEntry, FormatSelect,
 };
 
+use crate::battery::PhoneBattery;
 use crate::decode::DecodedVideoFrame;
 use crate::session::{HostStats, RunSummary, SelectedFormat};
 
@@ -87,6 +88,19 @@ pub enum UiPhase {
     Error,
 }
 
+/// Live state of the session's audio output route (microphone capability,
+/// decoded signal level and stream errors).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiAudioStatus {
+    pub device: String,
+    pub microphone_capable: bool,
+    pub microphone_capture: Option<String>,
+    /// Decaying peak level normalized to `0.0..=1.0`.
+    pub peak_level: f32,
+    pub stream_errors: u64,
+    pub last_stream_error: Option<String>,
+}
+
 /// Snapshot of session state polled by the GUI.
 #[derive(Debug, Clone, Default)]
 pub struct UiSnapshot {
@@ -100,6 +114,16 @@ pub struct UiSnapshot {
     pub camera_index: u32,
     pub stats: HostStats,
     pub last_button: Option<(u32, u32)>,
+    /// Most recent valid phone battery percentage (`0x10` button 13).
+    pub phone_battery: Option<PhoneBattery>,
+    /// Latest sender-echoed microphone state (`0x10` button 10).
+    pub phone_mic_echo: Option<bool>,
+    /// `audio_available` flag from the phone's `0x0a` format list.
+    pub format_audio_available: Option<bool>,
+    /// Error opening the selected audio output device, if any.
+    pub audio_open_error: Option<String>,
+    /// Live audio output route state once the session opened a device.
+    pub audio_status: Option<UiAudioStatus>,
     pub last_error: Option<String>,
     pub passcode_required: bool,
     pub summary: Option<RunSummary>,
