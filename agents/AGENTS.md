@@ -36,6 +36,7 @@
 7. **Local-first.** No accounts, telemetry, cloud relay or "phone home" calls in product code. No new dependency without a reason and a licence compatible with `MIT OR Apache-2.0`.
 8. **Brand discipline.** Use `brand/` assets and `brand/guidelines.md`; never recolour the paw separately, stretch lockups, replace the owner-supplied paw with stock art, or use vendor names/marks as branding. Third-party wire identifiers (e.g. `_iriunwebcam._tcp.`) exist only for compatibility and are not marketing.
 9. **Focused changes, honest reporting.** One concern per PR, Conventional Commits with scopes, docs updated with behavior. Say exactly what you ran and on which device/OS; never claim a hardware test you did not perform.
+10. **Release changes start on `main`.** Anything intended to ship in a release — including workflow, packaging, versioning and release docs — must be committed and pushed on `main` first. If the working tree is on another branch (`feature`, `release` or `stable`), check out `main` before committing or pushing. Promote only through pull requests: `main → release` (release) and `release → stable` (stable); never push release changes directly to `release` or `stable`.
 
 ---
 
@@ -322,6 +323,7 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 - [ ] Virtual camera changes: build + registration/selftest or target-app check described; first-time UAC/admin steps called out.
 - [ ] Diff is focused; no unrelated formatting, no committed build artefacts/dumps/secrets, no widened `unsafe` or protocol drift.
 - [ ] PR description says what changed, why, how it was tested, known gaps/risks, and references the issue/FR ID.
+- [ ] Release changes (workflow, packaging, versioning, release docs) were committed and pushed on `main` first, not directly on `release`/`stable`.
 - [ ] Commit messages use Conventional Commits with scopes (`feat(android):`, `fix(host):`, `docs(agent):`, etc.).
 - [ ] For brand work: assets match `brand/guidelines.md`, masters remain outlined/filter-free, and the kit's generator scripts/docs stay in sync.
 
