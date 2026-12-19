@@ -1,5 +1,7 @@
 # phone-as-webcam — clean-room webcam receiver
 
+![phone-as-webcam — Nothing in between.](brand/applications/readme-banner.png)
+
 Clean-room implementation compatible with the Android v2.9.7 webcam sender wire
 protocol documented in `docs/ANDROID_PROTOCOL_SPEC.md` and the desktop host
 protocol documented in `docs/DESKTOP_PROTOCOL_SPEC.md`.
@@ -14,6 +16,7 @@ The clean-room behavioral specifications live in `docs/`:
 - `docs/ANDROID_PROTOCOL_SPEC.md` — Android v2.9.7 sender behavior (incl. Phase 0 real-device observations)
 - `docs/IMPLEMENTATION_PLAN.md` — phased implementation plan (desktop)
 - `docs/ANDROID_IMPLEMENTATION_PLAN.md` — phased plan/status for the clean-room Android sender
+- `docs/FEATURE_REQUESTS.md` — proposed features: battery percentage, microphone routing, orientation detection
 
 Implementation code in this repository is derived from those behavioral
 documents only. Do not copy code or data from decompiled binaries or the
@@ -132,3 +135,13 @@ Audio routing into meeting apps that expect
 a virtual microphone still requires a virtual audio cable (e.g. VB-Cable) as described in
 the plan; the built-in audio output plays to any `cpal` output device (selectable in the GUI
 or `--audio-output`).
+
+## Brand
+
+The project's visual identity is **Outpaw** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = **P**hone **A**s **W**ebcam). Tagline: *Nothing in between.*
+
+- [`brand/README.md`](brand/README.md) — kit index and quick-start table
+- [`brand/guidelines.md`](brand/guidelines.md) — rules in two minutes; designed PDF at [`brand/board/phone-as-webcam-guidelines.pdf`](brand/board/phone-as-webcam-guidelines.pdf)
+- [`brand/logo/`](brand/logo/), [`brand/icon/`](brand/icon/), [`brand/web/`](brand/web/), [`brand/social/`](brand/social/), [`brand/applications/`](brand/applications/), [`brand/system/`](brand/system/)
+- Brand colours: Signal `#FF4F1F` · Ink `#111111` · Paper `#F7F7F4` ([`brand/colors.json`](brand/colors.json), [`brand/colors.css`](brand/colors.css))
+- Type: Space Grotesk + JetBrains Mono (SIL OFL 1.1, files in [`brand/fonts/`](brand/fonts/))

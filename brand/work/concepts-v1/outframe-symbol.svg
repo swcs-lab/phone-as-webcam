@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title"><title id="title">phone-as-webcam — Outframe symbol</title>
+<g id="brackets" fill="none" stroke="#111111" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"><path id="corner-tl" d="M 48 104 V 76 Q 48 50 74 50 H 104"/><path id="corner-tr" d="M 152 50 H 182 Q 208 50 208 76 V 104"/><path id="corner-bl" d="M 48 152 V 180 Q 48 206 74 206 H 104"/></g>
+<rect id="corner-released" x="160" y="158" width="48" height="48" rx="13" fill="#111111"/>
+</svg>

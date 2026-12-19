@@ -1,0 +1,303 @@
+
+=== phone-as-webcam-horizontal-black.svg  (10066 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 1: #000000 · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-color.svg  (10066 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 2: #111111 #ff4f1f · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-dark.svg  (10065 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 2: #f7f7f4 #ff4f1f · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-ink.svg  (10064 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 1: #111111 · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-paper.svg  (10066 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 1: #f7f7f4 · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-signal.svg  (10067 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 1: #ff4f1f · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-horizontal-white.svg  (10066 bytes)
+viewBox 0 0 1162 290 · aspect 4.007 (horizontal)
+colours 1: #ffffff · gradients 0 · anchors 450
+margins L48.0 R48.1 T54.0 B54.0 · bbox fill 0.576
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-black.svg  (9622 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 1: #000000 · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-color.svg  (9622 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 2: #111111 #ff4f1f · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-dark.svg  (9621 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 2: #f7f7f4 #ff4f1f · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-ink.svg  (9620 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 1: #111111 · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-paper.svg  (9622 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 1: #f7f7f4 · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-signal.svg  (9623 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 1: #ff4f1f · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-stacked-white.svg  (9622 bytes)
+viewBox 0 0 722 399 · aspect 1.81 (wide)
+colours 1: #ffffff · gradients 0 · anchors 450
+margins L54.2 R54.1 T48.0 B48.0 · bbox fill 0.645
+▲ WARN [complex] 450 anchor points — more than 95% of comparable reference logos (median 75.0). Simplify: fewer points, merged shapes, less detail.
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 91/100 (heuristic)
+
+=== phone-as-webcam-symbol-black.svg  (2273 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 1: #000000 · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-color.svg  (2274 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 2: #111111 #ff4f1f · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-dark.svg  (2288 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 2: #f7f7f4 #ff4f1f · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-ink.svg  (2271 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 1: #111111 · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-paper.svg  (2273 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 1: #f7f7f4 · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-signal.svg  (2285 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 1: #ff4f1f · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-symbol-white.svg  (2273 bytes)
+viewBox 0 0 256 256 · aspect 1.0 (square)
+colours 1: #ffffff · gradients 0 · anchors 71
+margins L35.0 R35.0 T37.0 B37.0 · bbox fill 0.517
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== phone-as-webcam-wordmark-black.svg  (6632 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #000000 · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-color.svg  (6632 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #111111 · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-dark.svg  (6631 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #f7f7f4 · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-ink.svg  (6630 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #111111 · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-paper.svg  (6632 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #f7f7f4 · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-signal.svg  (6633 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #ff4f1f · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== phone-as-webcam-wordmark-white.svg  (6632 bytes)
+viewBox 0 0 965 170 · aspect 5.676 (extra-wide)
+colours 1: #ffffff · gradients 0 · anchors 379
+margins L44.0 R44.4 T40.0 B40.0 · bbox fill 0.481
+· INFO [complexity] 379 anchor points (library median 75.0, p75 155.0). Check every point earns its place.
+· INFO [extra-wide] Extra-wide lockup (>4.5:1) shrinks badly; provide a stacked lockup and a standalone symbol.
+production-readiness score: 98/100 (heuristic)
+
+=== app-icon-dark.svg  (2278 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 3: #111111 #f7f7f4 #ff4f1f · gradients 0 · anchors 80
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-full-dark.svg  (2269 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 3: #111111 #f7f7f4 #ff4f1f · gradients 0 · anchors 76
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-full-signal.svg  (2272 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 2: #ff4f1f #111111 · gradients 0 · anchors 76
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-maskable-dark.svg  (2264 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 3: #111111 #f7f7f4 #ff4f1f · gradients 0 · anchors 76
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-maskable-signal.svg  (2267 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 2: #ff4f1f #111111 · gradients 0 · anchors 76
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-paper.svg  (2280 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 3: #f7f7f4 #111111 #ff4f1f · gradients 0 · anchors 80
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-paw.svg  (1866 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 2: #ff4f1f #111111 · gradients 0 · anchors 53
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== app-icon-signal.svg  (2281 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 2: #ff4f1f #111111 · gradients 0 · anchors 80
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== sticker-outpaw.svg  (2454 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 3: #ffffff #ff4f1f #111111 · gradients 0 · anchors 77
+margins L10.0 R10.0 T10.0 B10.0 · bbox fill 0.923
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== sticker-paw.svg  (1879 bytes)
+viewBox 0 0 512 512 · aspect 1.0 (square)
+colours 2: #ff4f1f #111111 · gradients 0 · anchors 50
+margins L10.0 R10.0 T10.0 B10.0 · bbox fill 0.923
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+production-readiness score: 99/100 (heuristic)
+
+=== pattern-dark.svg  (4275 bytes)
+viewBox 0 0 320 320 · aspect 1.0 (square)
+colours 4: #111111 #22211e #2a2a25 #ff4f1f · gradients 0 · anchors 129
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+· INFO [complexity] 129 anchor points (library median 53.0, p75 95.5). Check every point earns its place.
+production-readiness score: 98/100 (heuristic)
+
+=== pattern-light.svg  (4276 bytes)
+viewBox 0 0 320 320 · aspect 1.0 (square)
+colours 4: #f7f7f4 #e2e1d9 #d5d4ca #ff4f1f · gradients 0 · anchors 129
+margins L0.0 R0.0 T0.0 B0.0 · bbox fill 1.0
+· INFO [precision] Coordinates with 4+ decimals: round to 0–2 decimals to reduce size and reveal misalignments.
+· INFO [complexity] 129 anchor points (library median 53.0, p75 95.5). Check every point earns its place.
+production-readiness score: 98/100 (heuristic)

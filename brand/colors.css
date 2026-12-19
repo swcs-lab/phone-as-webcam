@@ -1,0 +1,16 @@
+/* phone-as-webcam brand tokens — v1.0 */
+:root {
+  --paw-signal: #FF4F1F;
+  --paw-ink: #111111;
+  --paw-paper: #F7F7F4;
+  --paw-graphite: #454540;
+  --paw-mist: #E4E3DC;
+  --paw-night: #1B1B19;
+  --paw-muted-on-dark: #9C9C94;
+
+  --paw-font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --paw-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  --paw-radius-card: 22px;
+  --paw-radius-tile: 58px; /* on a 256 tile: 22.7% */
+}

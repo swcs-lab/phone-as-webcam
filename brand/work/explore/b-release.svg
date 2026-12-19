@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title"><title id="title">phone-as-webcam concept</title><g fill="none" stroke="#111111" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+<path d="M48 108 V72 Q48 46 74 46 H110"/>
+<path d="M146 46 H182 Q208 46 208 72 V108"/>
+<path d="M48 146 V182 Q48 208 74 208 H110"/>
+</g>
+<rect x="162" y="162" width="46" height="46" rx="13" fill="#111111"/></svg>
