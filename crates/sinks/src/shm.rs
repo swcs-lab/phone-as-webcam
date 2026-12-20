@@ -1938,6 +1938,7 @@ mod tests {
         dir
     }
 
+    #[cfg(windows)]
     fn poll_cross_frame(
         reader: &mut CrossSessionShmReader,
         want: Option<(u32, u32)>,
@@ -1955,6 +1956,7 @@ mod tests {
         None
     }
 
+    #[cfg(windows)]
     #[test]
     fn cross_session_publish_read_restart_and_single_reader_lock() {
         let dir = unique_dir("cross");
@@ -2009,6 +2011,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn cross_session_reader_waits_for_host_and_rejects_bad_pointer() {
         let dir = unique_dir("cross_wait");

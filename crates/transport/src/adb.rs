@@ -439,6 +439,7 @@ fn find_in_path(program: &OsStr, path_var: Option<&OsStr>) -> Option<PathBuf> {
         return None;
     }
     let path_var = path_var?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut names: Vec<OsString> = vec![program.to_os_string()];
     #[cfg(windows)]
     if Path::new(program).extension().is_none() {
