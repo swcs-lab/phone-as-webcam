@@ -14,12 +14,11 @@
 // worker thread is the only caller of ReadFrames(); teardown joins that thread
 // before Reset()/destruction.
 //
-// WDK NOTE: the Zw*/section mapping code below follows the public Nt/Zw
-// documentation and must be compiled and reviewed against the WDK headers on a
-// machine with the WDK installed. See the TODO(WDK) markers.
+// Compiled against the NuGet WDK 10.0.26100.0; the Nt/Zw section-mapping path
+// still needs runtime verification with Driver Verifier on a test machine.
 #pragma once
 
-#include <ntddk.h>
+#include <ntifs.h>
 
 #include "paw_audio_shm.h"
 #include "paw_pcm_ring.h"

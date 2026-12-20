@@ -16,23 +16,89 @@ constexpr ULONG kMaxWaveRtBufferBytes = 1024u * 1024u;
 // Number of notification events the port may register (NotificationCount 1/2).
 constexpr size_t kMaxNotificationEvents = 2;
 
-constexpr ULONG kPawCapturePinId = 0;
+constexpr ULONG kPawAdcNodeId = 0;
 
-// TODO(WDK): Replace this placeholder with the real KS filter descriptor.
-// Required shape (validate field names and constants against ks.h, ksmedia.h
-// and portcls.h on a WDK machine):
-//   - 1 streaming pin factory for capture; data flows OUT of the filter toward
-//     the audio engine (KSPIN_DATAFLOW_OUT, KSPIN_COMMUNICATION_SOURCE),
-//     categories KSCATEGORY_AUDIO / KSCATEGORY_CAPTURE / KSCATEGORY_REALTIME;
-//   - 1 data range: KSDATAFORMAT_TYPE_AUDIO, KSDATAFORMAT_SUBTYPE_PCM,
-//     WAVEFORMATEX 48000 Hz, 1 channel, 16-bit, block align 2, avg 96000 B/s;
-//   - filter categories: KSCATEGORY_AUDIO, KSCATEGORY_CAPTURE,
-//     KSCATEGORY_REALTIME;
-//   - check whether a companion Topology filter (KSNODETYPE_MICROPHONE,
-//     KSCATEGORY_TOPOLOGY) is required for an MMDevice capture endpoint.
-// Until this is filled in, the endpoint has no pin/format description and will
-// not be usable by WASAPI even if the driver loads.
-PCFILTER_DESCRIPTOR g_PawFilterDescriptor = {};
+// Capture streaming format range: 48 kHz mono 16-bit PCM only.
+KSDATARANGE_AUDIO g_PawCaptureDataRange = {
+    {sizeof(KSDATARANGE_AUDIO), 0, 0, 0,
+     {STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO)},
+     {STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM)},
+     {STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)}},
+    paw_audio::kChannels,
+    paw_audio::kBitsPerSample,
+    paw_audio::kBitsPerSample,
+    paw_audio::kSampleRate,
+    paw_audio::kSampleRate
+};
+
+PKSDATARANGE g_PawCaptureDataRanges[] = {
+    reinterpret_cast<PKSDATARANGE>(&g_PawCaptureDataRange)
+};
+
+KSDATARANGE g_PawBridgeDataRange = {
+    {sizeof(KSDATARANGE), 0, 0, 0,
+     {STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO)},
+     {STATICGUIDOF(KSDATAFORMAT_SUBTYPE_ANALOG)},
+     {STATICGUIDOF(KSDATAFORMAT_SPECIFIER_NONE)}}
+};
+
+PKSDATARANGE g_PawBridgeDataRanges[] = {
+    &g_PawBridgeDataRange
+};
+
+// Pin 0 is the bridge from the topology filter; pin 1 is the host capture pin.
+PCPIN_DESCRIPTOR g_PawWavePins[] = {
+    {
+        0, 0, 0, nullptr,
+        {
+            0, nullptr,
+            0, nullptr,
+            RTL_NUMBER_OF(g_PawBridgeDataRanges), g_PawBridgeDataRanges,
+            KSPIN_DATAFLOW_IN,
+            KSPIN_COMMUNICATION_NONE,
+            &KSCATEGORY_AUDIO,
+            nullptr,
+            {0}
+        }
+    },
+    {
+        1, 1, 0, nullptr,
+        {
+            0, nullptr,
+            0, nullptr,
+            RTL_NUMBER_OF(g_PawCaptureDataRanges), g_PawCaptureDataRanges,
+            KSPIN_DATAFLOW_OUT,
+            KSPIN_COMMUNICATION_SINK,
+            &KSCATEGORY_AUDIO,
+            &KSAUDFNAME_RECORDING_CONTROL,
+            {0}
+        }
+    }
+};
+
+PCNODE_DESCRIPTOR g_PawWaveNodes[] = {
+    {0, nullptr, &KSNODETYPE_ADC, nullptr}
+};
+
+PCCONNECTION_DESCRIPTOR g_PawWaveConnections[] = {
+    {PCFILTER_NODE, kPawWaveBridgePinId, kPawAdcNodeId, 1},
+    {kPawAdcNodeId, 0, PCFILTER_NODE, kPawCapturePinId}
+};
+
+const GUID g_PawWaveCategories[] = {
+    STATICGUIDOF(KSCATEGORY_AUDIO),
+    STATICGUIDOF(KSCATEGORY_CAPTURE),
+    STATICGUIDOF(KSCATEGORY_REALTIME)
+};
+
+PCFILTER_DESCRIPTOR g_PawFilterDescriptor = {
+    0,
+    nullptr,
+    sizeof(PCPIN_DESCRIPTOR), RTL_NUMBER_OF(g_PawWavePins), g_PawWavePins,
+    sizeof(PCNODE_DESCRIPTOR), RTL_NUMBER_OF(g_PawWaveNodes), g_PawWaveNodes,
+    RTL_NUMBER_OF(g_PawWaveConnections), g_PawWaveConnections,
+    RTL_NUMBER_OF(g_PawWaveCategories), g_PawWaveCategories
+};
 
 bool IsSupportedFormat(const KSDATAFORMAT* dataFormat) {
     if (dataFormat == nullptr || dataFormat->FormatSize < sizeof(KSDATAFORMAT_WAVEFORMATEX)) {
@@ -139,16 +205,76 @@ NTSTATUS PawWaveRtMiniport::DataRangeIntersection(ULONG PinId, PKSDATARANGE Data
                                                   PKSDATARANGE MatchingDataRange,
                                                   ULONG OutputBufferLength, PVOID ResultantFormat,
                                                   PULONG ResultantFormatLength) {
-    UNREFERENCED_PARAMETER(PinId);
-    UNREFERENCED_PARAMETER(DataRange);
-    UNREFERENCED_PARAMETER(MatchingDataRange);
-    UNREFERENCED_PARAMETER(OutputBufferLength);
-    UNREFERENCED_PARAMETER(ResultantFormat);
-    UNREFERENCED_PARAMETER(ResultantFormatLength);
-    // TODO(WDK): implement the 48 kHz / mono / 16-bit PCM intersection (or
-    // validate that returning STATUS_NOT_IMPLEMENTED defers to PortCls' default
-    // handler with the descriptor data range above).
-    return STATUS_NOT_IMPLEMENTED;
+    if (DataRange == nullptr || MatchingDataRange == nullptr ||
+        ResultantFormatLength == nullptr) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (PinId != kPawCapturePinId) {
+        return STATUS_NOT_IMPLEMENTED;
+    }
+    if (DataRange->FormatSize < sizeof(KSDATAFORMAT)) {
+        return STATUS_NO_MATCH;
+    }
+    const auto matches_or_wildcard = [](const GUID& actual, const GUID& expected) {
+        return IsEqualGUIDAligned(actual, expected) ||
+               IsEqualGUIDAligned(actual, GUID_NULL);
+    };
+    if (!matches_or_wildcard(DataRange->MajorFormat, KSDATAFORMAT_TYPE_AUDIO) ||
+        !matches_or_wildcard(DataRange->SubFormat, KSDATAFORMAT_SUBTYPE_PCM) ||
+        !matches_or_wildcard(DataRange->Specifier, KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)) {
+        return STATUS_NO_MATCH;
+    }
+    if (DataRange->FormatSize >= sizeof(KSDATARANGE_AUDIO)) {
+        const auto* requested = reinterpret_cast<const KSDATARANGE_AUDIO*>(DataRange);
+        if (requested->MaximumChannels < paw_audio::kChannels ||
+            requested->MinimumBitsPerSample > paw_audio::kBitsPerSample ||
+            requested->MaximumBitsPerSample < paw_audio::kBitsPerSample ||
+            requested->MinimumSampleFrequency > paw_audio::kSampleRate ||
+            requested->MaximumSampleFrequency < paw_audio::kSampleRate) {
+            return STATUS_NO_MATCH;
+        }
+    } else if (!IsEqualGUIDAligned(DataRange->SubFormat, GUID_NULL) &&
+               !IsEqualGUIDAligned(DataRange->Specifier, GUID_NULL)) {
+        // A WAVEFORMATEX/EXTENSIBLE request needs the full audio range fields.
+        return STATUS_NO_MATCH;
+    }
+
+    constexpr ULONG kRequiredSize = sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE);
+    *ResultantFormatLength = kRequiredSize;
+    if (OutputBufferLength == 0) {
+        return STATUS_BUFFER_OVERFLOW;
+    }
+    if (ResultantFormat == nullptr) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (OutputBufferLength < kRequiredSize) {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+
+    auto* format = static_cast<PKSDATAFORMAT_WAVEFORMATEXTENSIBLE>(ResultantFormat);
+    RtlZeroMemory(format, kRequiredSize);
+    format->DataFormat.FormatSize = kRequiredSize;
+    format->DataFormat.MajorFormat = KSDATAFORMAT_TYPE_AUDIO;
+    format->DataFormat.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+    format->DataFormat.Specifier = KSDATAFORMAT_SPECIFIER_WAVEFORMATEX;
+    format->DataFormat.SampleSize = paw_audio::kBytesPerFrame;
+    format->DataFormat.Reserved = 0;
+    format->WaveFormatExt.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+    format->WaveFormatExt.Format.nChannels = static_cast<WORD>(paw_audio::kChannels);
+    format->WaveFormatExt.Format.nSamplesPerSec = paw_audio::kSampleRate;
+    format->WaveFormatExt.Format.wBitsPerSample =
+        static_cast<WORD>(paw_audio::kBitsPerSample);
+    format->WaveFormatExt.Format.nBlockAlign =
+        static_cast<WORD>(paw_audio::kBytesPerFrame);
+    format->WaveFormatExt.Format.nAvgBytesPerSec =
+        paw_audio::kSampleRate * paw_audio::kBytesPerFrame;
+    format->WaveFormatExt.Format.cbSize =
+        static_cast<WORD>(sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX));
+    format->WaveFormatExt.Samples.wValidBitsPerSample =
+        static_cast<WORD>(paw_audio::kBitsPerSample);
+    format->WaveFormatExt.dwChannelMask = SPEAKER_FRONT_CENTER;
+    format->WaveFormatExt.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+    return STATUS_SUCCESS;
 }
 
 NTSTATUS PawWaveRtMiniport::Init(PUNKNOWN UnknownAdapter, PRESOURCELIST ResourceList,

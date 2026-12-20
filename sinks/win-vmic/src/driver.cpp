@@ -12,16 +12,25 @@
 // This model is WDM, not WDF/ACX, so there is no WDF EvtDeviceAdd: the
 // equivalent device-creation callbacks are PawAddDevice / PawStartDevice.
 //
-// WDK VERIFICATION REQUIRED: this file has not been compiled (no WDK on this
-// machine). Signature checks and TODOs are detailed in wave_rt_miniport.h.
-#include <ntddk.h>
+// Compiled against the NuGet WDK 10.0.26100.0 (see build.ps1); runtime
+// installation/hardware verification is tracked in VERIFICATION.md.
+#define INITGUID
+#include <ntifs.h>
 #include <portcls.h>
 #include <ks.h>
 #include <ksmedia.h>
 
 #include "paw_kernel_alloc.h"
 #include "paw_pcm_source.h"
+#include "topology_miniport.h"
 #include "wave_rt_miniport.h"
+
+void* __cdecl operator new(decltype(sizeof(0)), void* where) noexcept { return where; }
+void __cdecl operator delete(void*, void*) noexcept {}
+// MSVC emits scalar deleting destructors for polymorphic classes; PawDeleteObject
+// calls the destructor + ExFreePoolWithTag explicitly, so this is intentionally
+// a no-op. Never use `delete` on PawNewObject allocations.
+void __cdecl operator delete(void*, decltype(sizeof(0))) noexcept {}
 
 namespace {
 
@@ -36,6 +45,7 @@ static_assert(sizeof(PawAdapterContext) <= 64, "adapter context stays small");
 // (KSNAME_Audio / KSNAME_Capture / KSNAME_Realtime = "PawWaveRT"); verify with
 // the WDK INF/PortCls docs during a real install.
 WCHAR g_PawSubdeviceName[] = L"PawWaveRT";
+WCHAR g_PawTopologySubdeviceName[] = L"PawTopology";
 
 PawAdapterContext* GetAdapterContext(PDEVICE_OBJECT deviceObject) {
     return reinterpret_cast<PawAdapterContext*>(
@@ -45,9 +55,9 @@ PawAdapterContext* GetAdapterContext(PDEVICE_OBJECT deviceObject) {
 // IRP_MN_START_DEVICE handler invoked by PortCls via PcAddAdapterDevice.
 NTSTATUS PawStartDevice(PDEVICE_OBJECT DeviceObject, PIRP Irp, PRESOURCELIST ResourceList) {
     PawAdapterContext* context = GetAdapterContext(DeviceObject);
-    // TODO(WDK): device stop/restart is not implemented in this scaffold. If a
-    // start arrives while a previous PawPcmSource still exists, fail cleanly
-    // instead of leaking or overwriting a possibly-live pointer.
+    // Device stop/restart is not implemented yet. If a start arrives while a
+    // previous PawPcmSource still exists, fail cleanly instead of leaking or
+    // overwriting a possibly-live pointer.
     if (context->pcm != nullptr) {
         return STATUS_UNSUCCESSFUL;
     }
@@ -66,25 +76,57 @@ NTSTATUS PawStartDevice(PDEVICE_OBJECT DeviceObject, PIRP Irp, PRESOURCELIST Res
     }
     miniport->SetPcmSource(pcm);
 
+    auto* topology = PawNewObject<PawTopologyMiniport>(POOL_FLAG_NON_PAGED, kPawPoolTag);
+    if (topology == nullptr) {
+        miniport->SetPcmSource(nullptr);
+        miniport->Release();
+        PawDeleteObject(pcm, kPawPoolTag);
+        context->pcm = nullptr;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
     PPORT port = nullptr;
     NTSTATUS status = PcNewPort(&port, CLSID_PortWaveRT);
     if (!NT_SUCCESS(status) || port == nullptr) {
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
         miniport->Release();
         PawDeleteObject(pcm, kPawPoolTag);
         context->pcm = nullptr;
         return NT_SUCCESS(status) ? STATUS_INSUFFICIENT_RESOURCES : status;
     }
 
-    // IPort::Init binds the WaveRT port to our miniport (calls
-    // IMiniportWaveRT::Init). UnknownAdapter is optional and NULL here.
-    // TODO(WDK): confirm reference ownership of miniport/port around Init and
-    // PcRegisterSubdevice (the port driver retains its own references).
+    PPORT topologyPort = nullptr;
+    status = PcNewPort(&topologyPort, CLSID_PortTopology);
+    if (!NT_SUCCESS(status) || topologyPort == nullptr) {
+        port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
+        miniport->Release();
+        PawDeleteObject(pcm, kPawPoolTag);
+        context->pcm = nullptr;
+        return NT_SUCCESS(status) ? STATUS_INSUFFICIENT_RESOURCES : status;
+    }
+
+    // IPort::Init binds each port to its miniport.
     status = port->Init(DeviceObject, Irp, miniport, nullptr, ResourceList);
     if (!NT_SUCCESS(status)) {
-        // Clear the back-pointer before releasing references that may free the
-        // miniport (never touch miniport after its final Release()).
-        miniport->SetPcmSource(nullptr);
+        topologyPort->Release();
         port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
+        miniport->Release();
+        PawDeleteObject(pcm, kPawPoolTag);
+        context->pcm = nullptr;
+        return status;
+    }
+
+    status = topologyPort->Init(DeviceObject, Irp, topology, nullptr, ResourceList);
+    if (!NT_SUCCESS(status)) {
+        topologyPort->Release();
+        port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
         miniport->Release();
         PawDeleteObject(pcm, kPawPoolTag);
         context->pcm = nullptr;
@@ -93,26 +135,56 @@ NTSTATUS PawStartDevice(PDEVICE_OBJECT DeviceObject, PIRP Irp, PRESOURCELIST Res
 
     status = PcRegisterSubdevice(DeviceObject, g_PawSubdeviceName, port);
     if (!NT_SUCCESS(status)) {
-        // TODO(WDK): if registration fails after Init, the port may still hold
-        // a reference to the miniport; validate cleanup on failure. Clear the
-        // pcm back-pointer before any Release() that could free the miniport.
-        miniport->SetPcmSource(nullptr);
+        topologyPort->Release();
         port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
         miniport->Release();
         PawDeleteObject(pcm, kPawPoolTag);
         context->pcm = nullptr;
         return status;
     }
+
+    status = PcRegisterSubdevice(DeviceObject, g_PawTopologySubdeviceName, topologyPort);
+    if (!NT_SUCCESS(status)) {
+        topologyPort->Release();
+        port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
+        miniport->Release();
+        PawDeleteObject(pcm, kPawPoolTag);
+        context->pcm = nullptr;
+        return status;
+    }
+
+    // Hardwire the topology filter's output pin to the WaveRT bridge input pin.
+    status = PcRegisterPhysicalConnection(DeviceObject,
+                                          static_cast<PUNKNOWN>(topologyPort),
+                                          kPawTopologyWavePinId,
+                                          static_cast<PUNKNOWN>(port),
+                                          kPawWaveBridgePinId);
+    if (!NT_SUCCESS(status)) {
+        topologyPort->Release();
+        port->Release();
+        topology->Release();
+        miniport->SetPcmSource(nullptr);
+        miniport->Release();
+        PawDeleteObject(pcm, kPawPoolTag);
+        context->pcm = nullptr;
+        return status;
+    }
+
+    topologyPort->Release();
     port->Release();
+    topology->Release();
     miniport->Release();
     return STATUS_SUCCESS;
 }
 
 // IRP_MN_ADD_DEVICE callback installed by PcInitializeAdapterDriver.
 NTSTATUS PawAddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject) {
-    // TODO(WDK): confirm the PcAddAdapterDevice signature
-    // (DriverObject, PhysicalDeviceObject, StartDevice, MaxObjects,
-    // DeviceExtensionSize) against the installed portcls.h.
+    // Signature verified against portcls.h (DriverObject, PhysicalDeviceObject,
+    // StartDevice, MaxObjects, DeviceExtensionSize).
     return PcAddAdapterDevice(DriverObject, PhysicalDeviceObject, PawStartDevice, kPawMaxMiniports,
                               PORT_CLASS_DEVICE_EXTENSION_SIZE + sizeof(PawAdapterContext));
 }

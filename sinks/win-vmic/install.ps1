@@ -1,7 +1,8 @@
 param(
     [string]$InfPath = '',
     [string]$UserSid = '',
-    [string]$TrustTestCertPath = ''
+    [string]$TrustTestCertPath = '',
+    [string]$DevconPath = ''
 )
 
 # Installs the phone-as-webcam virtual microphone driver package and prepares
@@ -14,8 +15,8 @@ param(
 #   - Test-signing enabled + test certificate trusted is a MANUAL step unless
 #     -TrustTestCertPath <cer> is passed explicitly (only accepts a .cer under
 #     this project's build\certs directory).
-#   - The driver source is a scaffold that has not been compiled/tested; see
-#     README.md and VERIFICATION.md before running this on a real machine.
+#   - The driver package is compiled/INF-validated/test-signed; runtime behavior
+#     still needs verification per README.md and VERIFICATION.md.
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -143,10 +144,36 @@ function Assert-RegularFileUnder([string]$Path, [string]$RootDir) {
     return $full
 }
 
+function Assert-TrustedMicrosoftBinary([string]$Path, [string]$Label) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $cursor = $full
+    while ($cursor -and (Test-Path -LiteralPath $cursor)) {
+        $attr = [System.IO.File]::GetAttributes($cursor)
+        if (($attr -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Refusing $Label at reparse point: $cursor"
+        }
+        $parent = Split-Path -Parent $cursor
+        if (-not $parent -or $parent -eq $cursor) { break }
+        $cursor = $parent
+    }
+    $sig = Get-AuthenticodeSignature -LiteralPath $full
+    if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or
+        $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+        throw "Refusing ${Label}: not a valid Microsoft-signed binary ($full; status=$($sig.Status))."
+    }
+    return $full
+}
+
 function Find-Devcon {
+    if ($DevconPath) {
+        if (-not (Test-Path -LiteralPath $DevconPath -PathType Leaf)) {
+            throw "DevconPath not found: $DevconPath"
+        }
+        return Assert-TrustedMicrosoftBinary $DevconPath 'DevconPath'
+    }
     $onPath = Get-Command devcon.exe -ErrorAction SilentlyContinue
     if ($onPath) {
-        return $onPath.Source
+        return Assert-TrustedMicrosoftBinary $onPath.Source 'devcon.exe on PATH'
     }
     $kitsTools = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Tools'
     if (Test-Path -LiteralPath $kitsTools) {
@@ -156,7 +183,7 @@ function Find-Devcon {
             Where-Object { Test-Path -LiteralPath $_ } |
             Select-Object -First 1
         if ($found) {
-            return $found
+            return Assert-TrustedMicrosoftBinary $found 'WDK devcon.exe'
         }
     }
     return $null

@@ -160,9 +160,9 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   one enumerated name is a substring of another, the first containing device wins.
 - **Virtual microphone**: the app routes to an existing virtual audio cable's render endpoint and detects known
   cable names (VB-Audio/VB-Cable, VoiceMeeter, Virtual Audio Cable) via `cpal` input enumeration; it does not ship or
-  install a driver. A clean-room native virtual-microphone driver scaffold (FR-002 Option B) lives in
-  `sinks/win-vmic/` but is not built, signed or verified yet, and its capture endpoint is not yet selectable in the
-  GUI/CLI; the host does publish decoded PCM to the driver's shared-memory ring when its directory exists. The meeting
+  install a driver. A clean-room native virtual-microphone driver (FR-002 Option B) lives in `sinks/win-vmic/`; it
+  compiles and is test-signed but not installed/hardware-verified yet, and its capture endpoint is not yet selectable
+  in the GUI/CLI; the host does publish decoded PCM to the driver's shared-memory ring when its directory exists. The meeting
   app's own microphone selection (the cable's capture endpoint) remains a manual step. A missing or restarted cable
   during a session surfaces the `cpal` stream error and degrades to `Not routed`; video keeps running.
   Conferencing-app checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real Windows 11 machine

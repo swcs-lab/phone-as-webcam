@@ -2,34 +2,21 @@
 ; (PortCls/WaveRT capture device, root-enumerated, x64 Windows 10 2004+ / 11).
 ;
 ; ===========================================================================
-; WDK VALIDATION REQUIRED - NOT VALIDATED WITH inf2cat / chkinf / a real install
+; Passes Inf2Cat /os:10_X64 with 0 errors / 0 warnings; runtime install still
+; needs clean-VM verification (see README.md / VERIFICATION.md).
 ; ===========================================================================
-; This machine has no WDK and no administrator rights, so this INF has only
-; been reviewed by hand against public Windows driver INF documentation. The
-; following items must be checked on a WDK machine (and before any signing or
-; release) using the WDK INF verifier, inf2cat and a clean test VM:
-;   1. Root-device install flow: pnputil /add-driver ... /install may not
-;      create a ROOT\ device node; verify whether devcon.exe install (WDK) or
-;      a different root-enumeration directive is required.
-;   2. Interface sections: KSCATEGORY_AUDIO / KSCATEGORY_CAPTURE /
-;      KSCATEGORY_REALTIME GUIDs, the KS proxy CLSID (Proxy.CLSID) and the
-;      Include=ks.inf,wdmaudio.inf / Needs=KS.Registration,WDMAUDIO.Registration
-;      directives below must be confirmed against ks.h / ksmedia.h / the WDK
-;      audio INF docs.
-;   3. AddInterface reference strings (KSNAME_* = "PawWaveRT") must match the
-;      subdevice name passed to PcRegisterSubdevice in src/driver.cpp. Confirm
-;      whether three AddInterface lines sharing that reference string are
-;      correct, and that Windows Sound / WASAPI shows exactly
-;      "phone-as-webcam Microphone" for the capture endpoint.
-;   4. Whether the PortCls subdevice registration alone creates the KS
-;      interfaces or whether these AddInterface lines are required / duplicate.
-;   5. A complete MMDevice capture endpoint usually pairs the WaveRT filter with
-;      a Topology filter (KSNODETYPE_MICROPHONE / KSCATEGORY_TOPOLOGY). This
-;      scaffold registers only the WaveRT subdevice; validate whether Windows
-;      exposes a capture endpoint without a topology subdevice.
-;   6. PnpLockdown=1, CatalogFile and DriverVer once a signed catalog exists
-;      (sign.ps1 runs inf2cat; stampinf or a manual DriverVer update is still
-;      needed for release builds).
+; Reference strings match src/driver.cpp: wave subdevice "PawWaveRT" and
+; topology subdevice "PawTopology". Runtime items still to verify:
+;   1. Root-device install: pnputil /add-driver /install stages the package;
+;      devcon install creates the ROOT\phone_as_webcam_vmic node.
+;   2. Interface sections: KSCATEGORY_AUDIO/CAPTURE/REALTIME for PawWaveRT,
+;      KSCATEGORY_AUDIO/TOPOLOGY for PawTopology, Proxy.CLSID, and
+;      Include=ks.inf,wdmaudio.inf / Needs=KS.Registration,WDMAUDIO.Registration.
+;   3. Windows Sound / WASAPI shows exactly "phone-as-webcam Microphone" for
+;      the capture endpoint (rename/rebuild may require Plug and Play refresh).
+;   4. Topology bridge pin (KSNODETYPE_MICROPHONE) creates the endpoint and is
+;      physically connected to the WaveRT capture filter.
+;   5. PnpLockdown=1, CatalogFile and DriverVer for release builds.
 ; ===========================================================================
 
 [Version]
@@ -84,11 +71,20 @@ ServiceBinary = %12%\phone_as_webcam_vmic.sys
 AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_Audio%,    PawVmic.Interface
 AddInterface = %KSCATEGORY_CAPTURE%,  %KSNAME_Capture%,  PawVmic.Interface
 AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_Realtime%, PawVmic.Interface
+AddInterface = %KSCATEGORY_AUDIO%,    %KSNAME_Topology%, PawVmic.TopologyInterface
+AddInterface = %KSCATEGORY_TOPOLOGY%, %KSNAME_Topology%, PawVmic.TopologyInterface
 
 [PawVmic.Interface]
 AddReg = PawVmic.Interface.AddReg
 
 [PawVmic.Interface.AddReg]
+HKR,, CLSID,,        %Proxy.CLSID%
+HKR,, FriendlyName,, %DeviceName%
+
+[PawVmic.TopologyInterface]
+AddReg = PawVmic.TopologyInterface.AddReg
+
+[PawVmic.TopologyInterface.AddReg]
 HKR,, CLSID,,        %Proxy.CLSID%
 HKR,, FriendlyName,, %DeviceName%
 
@@ -100,8 +96,10 @@ DiskName            = "phone-as-webcam Virtual Microphone Installation Files"
 KSCATEGORY_AUDIO    = "{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
 KSCATEGORY_CAPTURE  = "{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
 KSCATEGORY_REALTIME = "{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
-; Reference string must match g_PawSubdeviceName in src/driver.cpp.
+KSCATEGORY_TOPOLOGY = "{DDA54A40-1E4C-11D1-A050-405705C10000}"
+; Reference strings must match g_PawSubdeviceName / g_PawTopologySubdeviceName.
 KSNAME_Audio        = "PawWaveRT"
 KSNAME_Capture      = "PawWaveRT"
 KSNAME_Realtime     = "PawWaveRT"
+KSNAME_Topology     = "PawTopology"
 Proxy.CLSID         = "{17CCA71B-ECD7-11D0-B908-00A0C9223196}"

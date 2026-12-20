@@ -1,21 +1,25 @@
 # phone-as-webcam — Windows virtual microphone (`sinks/win-vmic`)
 
-> ## Status: SCAFFOLD ONLY — NOT COMPILED, NOT SIGNED, NOT INSTALLED, NOT TESTED
+> ## Status: COMPILED + INF-VALIDATED + TEST-SIGNED PACKAGE — NOT INSTALLED / NOT HARDWARE-TESTED
 >
-> This directory is a clean-room **scaffold** for FR-002 Option B: a real
+> This directory is a clean-room implementation of FR-002 Option B: a
 > Windows virtual audio capture driver that exposes a WASAPI/MMDevice input
 > named **`phone-as-webcam Microphone`**.
 >
-> **Nothing here has been built, signed, installed or hardware-verified.**
-> The scaffolding environment had **no WDK**, **no administrator rights**,
-> **VBS/Secure Boot enabled** and **no signing certificate**, so the kernel
-> driver could not be compiled, test-signed, installed or exercised. Only the
-> user-mode pieces (`paw_audio_shm.h`, `paw_pcm_ring.h`, the synthetic
-> `paw_audio_shm_writer` tool and PowerShell syntax checks) were exercised, on
-> a dev machine, in a temporary directory. Do **not** claim the microphone
-> works, do **not** ship this, and treat every `TODO(WDK)` marker as
-> unverified. See [`VERIFICATION.md`](VERIFICATION.md) for the manual test
-> matrix a developer with WDK + admin + signing certificate must run.
+> **Built in the dev environment with the NuGet WDK (`Microsoft.Windows.WDK.x64`
+> 10.0.26100.6584):** `build.ps1` now falls back to the NuGet WDK package when
+> `km\portcls.h` is not installed, compiles the WDM PortCls/WaveRT + Topology
+> driver with warnings-as-errors, and links `phone_as_webcam_vmic.sys`.
+> `inf2cat` reports 0 errors/0 warnings for the INF, and `sign.ps1` produces a
+> test-signed `.sys` + `.cat` package.
+>
+> **NOT installed, loaded, or hardware-verified.** This machine has no
+> Administrator elevation in the agent shell and **Secure Boot is enabled**;
+> Windows refuses test-signed kernel drivers while Secure Boot is on, so the
+> endpoint could not be created or tested here. Do **not** claim the
+> microphone works until [`VERIFICATION.md`](VERIFICATION.md) sections E–J are
+> run on a test machine (or after disabling Secure Boot + enabling
+> `testsigning` as described below).
 
 ## Goal
 
@@ -37,15 +41,15 @@ publishing.
 
 - A kernel-mode audio driver is required to create an OS capture endpoint;
   user-mode code (`cpal`/WASAPI) cannot create one.
-- The driver source is a scaffold: it has never been compiled against a real
-  WDK (the WDK headers, `inf2cat.exe`, `stampinf.exe` and the WDK Visual Studio
-  integration were absent on the scaffolding machine). Expect compile fixes
-  for the `TODO(WDK)` items before there is a binary.
+- The source now compiles and links cleanly with the NuGet WDK
+  (`Microsoft.Windows.WDK.x64` 10.0.26100.6584), passes `inf2cat`, and produces
+  a test-signed package, but it has **not** been installed or verified at
+  runtime on a real test machine yet.
 - Distributing a driver needs signing. Test-signing is not distributable; a
   production package needs an EV/Attestation code-signing certificate plus
   Microsoft attestation/WHQL submission (and likely HLK/audio driver review).
-  No signing certificate or secrets exist in this repository, and none should
-  ever be committed.
+  No production signing certificate or secrets exist in this repository, and
+  none should ever be committed.
 - Driver installation needs Administrator rights (UAC), may be blocked or
   flagged by enterprise policy / Secure Boot / VBS / memory-integrity / AV,
   and uninstallation leaves endpoint history unless the device and package are
@@ -55,7 +59,8 @@ publishing.
   `crates/phone-as-webcam-sinks/src/audio_shm.rs` (`AudioShmPublisher`) and is
   created automatically by the host session when `C:\ProgramData\phone-as-webcam\audio`
   exists (created by `install.ps1`) or `PHONE_AS_WEBCAM_AUDIO_SHM_DIR` is set.
-  Even with the publisher, the unbuilt driver here produces no endpoint.
+  Even with the publisher, the driver produces no endpoint until the signed
+  package is installed and loaded on a test machine (see VERIFICATION.md).
 
 ## Architecture
 
@@ -66,14 +71,16 @@ publishing.
 documented Windows audio driver model with a single capture pin and the
 `IMiniportWaveRTStreamNotification` notification-event path.
 
-Why not WDF/ACX in this scaffold: ACX is the modern WDF-based model and a
-reasonable future migration, but its circuit/pin/stream API surface was too
-large to scaffold credibly without the ACX WDK headers. PortCls/WaveRT is
+A companion Topology filter (`KSNODETYPE_MICROPHONE` bridge pin +
+`KSCATEGORY_TOPOLOGY`) is registered as `PawTopology` and physically connected
+to the WaveRT bridge pin, so Windows AudioEndpointBuilder can create the
+capture endpoint.
+
+Why not WDF/ACX: ACX is the modern WDF-based model and a reasonable future
+migration, but its circuit/pin/stream API surface is larger. PortCls/WaveRT is
 WDM, not WDF, so there is intentionally **no `EvtDeviceAdd`**: the documented
 WDM equivalents are `PawAddDevice` and `PawStartDevice` in
-`src/driver.cpp`. The public API signatures used were checked against
-Microsoft Learn (PortCls/WaveRT DDI pages) where possible and are still marked
-`TODO(WDK)` where they depend on installed headers.
+`src/driver.cpp`.
 
 ```text
   phone-as-webcam host (crates/phone-as-webcam-sinks AudioShmPublisher)
@@ -185,8 +192,9 @@ and `tools/paw_audio_shm_writer.cpp`):
 | `src/paw_pcm_ring.h` | Pure ring reader/cursor logic (stale/underrun/lap handling) |
 | `src/paw_kernel_alloc.h` | Kernel pool `PawNewObject`/`PawDeleteObject` helpers (WDK validation TODO) |
 | `src/paw_pcm_source.{h,cpp}` | Kernel read-only SHM mapping, SEH guard, single-threaded + silence fallback |
-| `src/wave_rt_miniport.{h,cpp}` | WaveRT miniport/stream skeleton (capture, notification events, worker) |
-| `src/driver.cpp` | PortCls adapter entry points (`DriverEntry`, `AddDevice`, `StartDevice`) |
+| `src/wave_rt_miniport.{h,cpp}` | WaveRT miniport/stream (capture pin descriptors, notification events, worker) |
+| `src/topology_miniport.{h,cpp}` | Topology miniport (KSNODETYPE_MICROPHONE bridge pin connected to WaveRT) |
+| `src/driver.cpp` | PortCls adapter entry points (`DriverEntry`, `AddDevice`, `StartDevice`, physical connection) |
 | `src/driver.vcxproj` | WDK MSBuild project (x64, WDM, `portcls.lib`) |
 | `inf/phone_as_webcam_vmic.inf` | Device/interface/service INF (`phone-as-webcam Microphone`) |
 | `build.ps1` | Checks VS/MSBuild/WDK, builds driver + writer into `build\` |
@@ -195,17 +203,54 @@ and `tools/paw_audio_shm_writer.cpp`):
 | `tools/paw_audio_shm_writer.cpp`, `tools/CMakeLists.txt` | User-mode synthetic PCM writer (sine/silence, duration) |
 | `VERIFICATION.md` | Manual build/sign/install/runtime/uninstall test matrix |
 
-## Prerequisites (for a developer who wants to take this further)
+## Prerequisites (for a developer who wants to run this)
 
-- Windows 10 (2004 / build 19041+, required by `ExAllocatePool2`) or Windows 11 x64 test machine (a VM is strongly recommended for
-  test-signing), **Administrator** rights, **Visual Studio 2022** with Desktop
-  C++ workload, a matching **Windows SDK + Windows Driver Kit (WDK)** and the
-  **WDK Visual Studio extension** (provides the `WindowsKernelModeDriver10.0`
-  toolset, `portcls.h` under `km\`, `inf2cat.exe`, `stampinf.exe` and
-  `devcon.exe`).
+- Windows 10 (2004 / build 19041+, required by `ExAllocatePool2`) or Windows 11
+  x64 test machine (a VM is strongly recommended for test-signing),
+  **Administrator** rights, **Visual Studio 2022 Build Tools** with Desktop C++
+  workload and Windows SDK.
+- **WDK:** either the full WDK + Visual Studio WDK extension, or let
+  `build.ps1` use the **NuGet WDK** fallback
+  (`Microsoft.Windows.WDK.x64` 10.0.26100.6584; cached under
+  `%LOCALAPPDATA%\phone-as-webcam\wdk-nuget`, or pass `-WdkNuGetRoot <dir>`).
+  The NuGet fallback needs no administrator install and provides `km\`
+  headers/libs, `inf2cat` and `devcon`.
 - A code-signing certificate: self-signed test certificate for development
-  (with `bcdedit /set testsigning on` + reboot, and Secure Boot disabled on
-  many systems) or an EV/Attestation production certificate for release.
+  (with `bcdedit /set testsigning on` + reboot, and **Secure Boot disabled** —
+  Windows refuses test-signed kernel drivers with Secure Boot on) or an
+  EV/Attestation production certificate for release.
+
+### Using the test-signed build on this machine (exact manual sequence)
+
+The package is already built and test-signed under `build\bin\`. Because this
+machine has Secure Boot enabled, Windows will not load it until you do the
+following **manually from an elevated prompt / firmware UI** (the agent shell
+cannot change UEFI or elevate):
+
+1. Reboot into UEFI firmware settings and **disable Secure Boot** (required for
+   `testsigning`).
+2. In an elevated PowerShell:
+   ```powershell
+   cd D:\Documents\Projects\phone-as-webcam
+   bcdedit /set testsigning on
+   shutdown /r /t 0
+   ```
+3. After reboot, in an elevated PowerShell (this machine has no machine-wide
+   WDK `devcon`; pass the Microsoft-signed WDK NuGet `devcon.exe` explicitly
+   if the root device node does not exist yet):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\sinks\win-vmic\install.ps1 `
+     -TrustTestCertPath .\sinks\win-vmic\build\certs\phone-as-webcam-test.cer `
+     -DevconPath "$env:LOCALAPPDATA\phone-as-webcam\wdk-nuget\pkg\c\tools\10.0.26100.0\x64\devcon.exe"
+   ```
+4. Start the host/GUI and select **`phone-as-webcam Microphone`** in Windows
+   Sound / your meeting app. Use
+   `.\sinks\win-vmic\build\bin\paw_audio_shm_writer.exe --seconds 15 --tone 440`
+   to test without a phone if needed.
+5. Afterwards: `uninstall.ps1` elevated, remove the test cert from
+   `LocalMachine\Root`/`TrustedPublisher`, `bcdedit /set testsigning off`, and
+   re-enable Secure Boot. Production distribution requires Microsoft
+   attestation/WHQL signing instead.
 
 ## Build, sign, install, test, uninstall
 
@@ -213,7 +258,7 @@ Run from `sinks\win-vmic` in PowerShell. Full checklist and expected results
 are in [`VERIFICATION.md`](VERIFICATION.md).
 
 ```powershell
-# 1. Build (fails with a clear WDK-missing error on a machine without the WDK).
+# 1. Build (uses local WDK if present, otherwise downloads/caches the NuGet WDK).
 #    Outputs: build\bin\phone_as_webcam_vmic.sys, .inf and paw_audio_shm_writer.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Configuration Release -Clean
 
@@ -247,17 +292,20 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ### Signing notes
 
 - `sign.ps1` finds `signtool.exe` / `inf2cat.exe` in
-  `Windows Kits\10\bin\<ver>\x64` or on `PATH`; `-SignToolPath` /
-  `-Inf2CatPath` override. It signs the `.sys` first, builds the catalog with
-  `inf2cat /driver:build\bin /os:10_X64` (adjust `-Os` for your WDK's valid
-  list) and signs the `.cat`. It never runs `bcdedit`, never installs certs
-  and never handles PFX passwords.
+  `Windows Kits\10\bin\<ver>\{x64,x86}` or on `PATH`, and falls back to the
+  NuGet WDK cache; `-SignToolPath` / `-Inf2CatPath` override. It signs the
+  `.sys` first, builds the catalog with `inf2cat /driver:build\bin /os:10_X64`
+  (adjust `-Os` for your WDK's valid list) and signs the `.cat`. It never runs
+  `bcdedit`, never installs certs and never handles PFX passwords.
 - To create a self-signed test certificate manually (example; private key
   stays in your user store, never commit it):
   `New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=phone-as-webcam Test Signing" -CertStoreLocation Cert:\CurrentUser\My`
   — then export the **public** `.cer` to `build\certs\` and trust it in
   `LocalMachine\Root` and `LocalMachine\TrustedPublisher` (or pass
-  `-TrustTestCertPath` to `install.ps1`).
+  `-TrustTestCertPath` to `install.ps1`). The current dev package is signed by
+  certificate thumbprint `191A93FDFF35FB5FC946E166B9483FFF5A2AA6CB`; its public
+  `.cer` is at `build\certs\phone-as-webcam-test.cer` (never commit certs or
+  build outputs).
 - `-TestSign` only prints reminders; the signed package is identical either
   way. Windows decides whether to accept it based on test-signing/trust or a
   production chain.
@@ -298,24 +346,24 @@ For synthetic testing without a phone or driver, use
 
 ## Current gaps / TODO
 
-- [ ] **Driver has never been compiled.** All `TODO(WDK)` items in
-  `wave_rt_miniport.*`, `driver.cpp`, `paw_pcm_source.cpp`,
-  `paw_kernel_alloc.h`, `driver.vcxproj` and `inf/phone_as_webcam_vmic.inf`
-  need checking against the installed WDK (IUnknown/STDMETHODIMP signatures
-  and `IID_*` names, `IMiniportWaveRT::Init` Port type, `IPort::Init`
-  5-argument call, kernel `__try`/`__except` without C++ EH, placement-new
-  helper, `FILE_OPEN_REPARSE_POINT`, `ObReferenceObjectByHandle`,
-  System-process attach for section mapping).
-- [ ] KS filter/pin descriptors and `DataRangeIntersection` are placeholders:
-  the endpoint will not advertise/negotiate 48 kHz mono 16-bit PCM
-  (`WAVE_FORMAT_PCM` or `WAVE_FORMAT_EXTENSIBLE`) until they are filled in and
-  validated.
-- [ ] A complete MMDevice capture endpoint usually needs a companion Topology
-  filter (`KSNODETYPE_MICROPHONE`, `KSCATEGORY_TOPOLOGY`); this scaffold
-  registers only the WaveRT subdevice. Validate whether Windows exposes the
-  capture endpoint and friendly name without a topology subdevice, and whether
-  the INF's `Include=ks.inf,wdmaudio.inf` / `Needs=` and AddInterface reference
-  strings are right.
+- [x] Driver compiles and links cleanly with `/W4 /WX` against the NuGet WDK
+  10.0.26100.0 (`build.ps1` NuGet fallback; `driver.cpp`, `wave_rt_miniport.*`,
+  `topology_miniport.*`, `paw_pcm_source.cpp`, `paw_kernel_alloc.h`).
+- [x] KS filter/pin descriptors (bridge + capture pin with 48 kHz mono 16-bit
+  PCM range, ADC node/connections) and `DataRangeIntersection` implemented.
+- [x] Companion Topology filter (`KSNODETYPE_MICROPHONE`, `KSCATEGORY_TOPOLOGY`)
+  added, registered as `PawTopology` and physically connected to the WaveRT
+  bridge pin via `PcRegisterPhysicalConnection`; INF AddInterface updated.
+- [x] INF passes `inf2cat /os:10_X64` with 0 errors / 0 warnings.
+- [x] Package test-signed with `signtool` (`.sys` embedded + `.cat` catalog)
+  using a self-signed CurrentUser code-signing certificate; public `.cer`
+  exported under `build\certs\`.
+- [ ] **Still not tested at runtime:** install/device creation, MMDevice
+  endpoint enumeration/friendly name, WaveRT notification-event capture flow
+  (`KSAUDIO_POSITION` / `GetClockRegister` / `GetPositionRegister`), kernel
+  section mapping under load, Driver Verifier / audio DDI rules, stop/restart
+  cleanup, uninstall, Windows 10/11 + Secure Boot/VBS matrix.
+- [ ] Production EV/Attestation + WHQL signing and release packaging.
 - [ ] Validate the WaveRT notification-event capture flow (and consider
   `IMiniportWaveRTInputStream::GetReadPacket` on Windows 10+), position
   semantics (`KSAUDIO_POSITION`), and whether `GetClockRegister` /
@@ -324,18 +372,15 @@ For synthetic testing without a phone or driver, use
   (`ZwCreateSection` / `ZwMapViewOfSection` with `NtCurrentProcess()` while
   attached to the System process) and keep it PASSIVE_LEVEL-only.
 - [ ] Driver stop/restart/unload cleanup (adapter `PawPcmSource` teardown and
-  re-start are not implemented in the scaffold) and Driver Verifier (audio
-  rules) checks.
-- [ ] INF validation with `chkinf`/`inf2cat` and a clean-VM install; confirm
-  the friendly name in Sound/WASAPI is exactly `phone-as-webcam Microphone`;
-  confirm root-device creation via `pnputil`/`devcon` (instance ID is assigned
-  by Windows, e.g. `ROOT\MEDIA\0000`, and scripts locate it by hardware ID).
-- [ ] Test-sign and hardware-verify on Windows 10 and Windows 11 (including
-  Secure Boot / VBS environments), then production EV/WHQL signing.
+  re-start are not implemented yet) and Driver Verifier (audio rules) checks.
+- [ ] Clean-VM install; confirm the friendly name in Sound/WASAPI is exactly
+  `phone-as-webcam Microphone`; confirm root-device creation via
+  `pnputil`/`devcon` (instance ID is assigned by Windows, e.g.
+  `ROOT\MEDIA\0000`, and scripts locate it by hardware ID).
 - [x] Host PCM publisher (`AudioShmPublisher`) and automatic session mirror.
 - [ ] GUI/CLI discovery and routing selection for the native capture endpoint
   (see above).
 - [ ] Stereo capture variant (duplicate mono) if a target app cannot use mono.
 - [ ] Per-device endpoints (`P.A.W: <device name>`) and multi-endpoint support
-  for FR-005 are not designed here; the single fixed name/device is the
-  scaffold's scope.
+  for FR-005 are not designed here; this driver exposes a single fixed
+  name/device.

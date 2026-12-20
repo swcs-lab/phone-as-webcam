@@ -1,15 +1,14 @@
-# Verification — `sinks/win-vmic` (virtual microphone scaffold)
+# Verification - `sinks/win-vmic` (virtual microphone driver)
 
-This file is the manual acceptance matrix for a developer who has the pieces
-the scaffolding environment lacked: **WDK + Visual Studio WDK integration,
-Administrator rights, and a code-signing certificate** (test or production).
-Nothing in this file has been executed for the driver. See section B below
-for the honest record of what *was* run while creating the scaffold.
+This file is the manual acceptance matrix for installing and verifying the
+virtual microphone driver. The driver now compiles, passes `inf2cat`, and is
+test-signed with the NuGet WDK (see section B). Runtime sections E–J have
+**not** been executed yet because this machine has Secure Boot enabled and the
+agent shell is not elevated; test-signing on it requires disabling Secure Boot
+in UEFI, enabling `testsigning`, and rebooting manually.
 
-> **Do not treat any item below as passed until you have run it and recorded
-> the OS build, WDK version and certificate used.** The driver currently does
-> not compile as-is without resolving the `TODO(WDK)` markers; a first
-> verification pass is expected to fix those before any runtime check applies.
+> **Do not treat any runtime item below as passed until you have run it and
+> recorded the OS build, WDK version and certificate used.**
 
 ## A. Environment
 
@@ -41,9 +40,9 @@ for the honest record of what *was* run while creating the scaffold.
 - Test-signed builds are **development-only** and must never be distributed.
   Re-enable enforcement (`bcdedit /set testsigning off` + reboot) afterwards.
 
-## B. Scaffolding-time checks (what was actually run here)
+## B. Checks actually run here (build/sign stage)
 
-Executed on the dev machine (Windows, no WDK, no admin, VBS/Secure Boot on):
+Executed on the dev machine (Windows 11, no local WDK, no admin, Secure Boot on):
 
 - [x] Compiled `tools/paw_audio_shm_writer.cpp` with MSVC 14.44 (VS 2022 Build
       Tools `cl.exe` via `VsDevCmd.bat`) using `/W4 /WX /std:c++17` in a
@@ -62,34 +61,46 @@ Executed on the dev machine (Windows, no WDK, no admin, VBS/Secure Boot on):
       5,760 frames in 12 polls: peak = 8000, RMS = 5658.9 (expected
       `8000/√2 ≈ 5656.9`). After graceful exit, both the `.current` pointer
       and the backing file were removed.
-- [x] Ran `build.ps1`: fails with the clear WDK-missing error (expected).
+- [x] Downloaded/extracted the NuGet WDK `Microsoft.Windows.WDK.x64`
+      `10.0.26100.6584` (cached under `%LOCALAPPDATA%\phone-as-webcam\wdk-nuget`)
+      and added a `build.ps1` fallback that compiles with `cl.exe`/`link.exe`
+      using `/kernel /W4 /WX /std:c++17 /GR- /EHs-c-`.
+- [x] `build.ps1 -Configuration Release -Clean` built
+      `phone_as_webcam_vmic.sys` (22,528 bytes unsigned / 23,976 bytes after
+      embedded signing: `driver.cpp`, `wave_rt_miniport.cpp`,
+      `topology_miniport.cpp`, `paw_pcm_source.cpp`, `/O2 /INTEGRITYCHECK`)
+      and `paw_audio_shm_writer.exe` with no warnings.
+- [x] `Inf2Cat.exe /driver:build\bin /os:10_X64` parsed the INF and generated
+      `phone_as_webcam_vmic.cat`: **0 errors, 0 warnings**.
+- [x] Created a self-signed code-signing test certificate in
+      `Cert:\CurrentUser\My` (thumbprint
+      `191A93FDFF35FB5FC946E166B9483FFF5A2AA6CB`, public `.cer` under
+      `build\certs\`) and ran
+      `sign.ps1 -TestSign -CertThumbprint 191A93FDFF35FB5FC946E166B9483FFF5A2AA6CB`;
+      `signtool` embedded signed the `.sys` and signed the `.cat`.
+      `signtool verify /pa` fails only with the expected untrusted-self-signed-root
+      error until the test cert is trusted in LocalMachine stores (admin).
 - [x] Parsed `build.ps1`, `sign.ps1`, `install.ps1`, `uninstall.ps1` with the
       PowerShell parser (no syntax errors).
-- [ ] **Not run:** driver compile (no WDK / no `km\portcls.h`), driver signing
-      (no cert / no `inf2cat`), INF validation, install, device creation,
-      endpoint enumeration, audio capture, Event Viewer checks, uninstall.
-      The user-mode writer/harness test proves only the SHM contract and ring
-      logic — it says nothing about the kernel driver.
+- [ ] **Not run:** driver install/device creation, test-cert trust, endpoint
+      enumeration, audio capture, Event Viewer checks, Driver Verifier,
+      uninstall. Test-signing is blocked here by Secure Boot + no elevated
+      shell; see README "Using the test-signed build on this machine".
 
 ## C. Build
 
-- [ ] `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean` on a WDK
-      machine reaches MSBuild (no WDK-missing error).
-- [ ] Resolve all `TODO(WDK)` compile errors/warnings in `driver.cpp`,
-      `wave_rt_miniport.*`, `paw_pcm_source.cpp`, `paw_kernel_alloc.h`,
-      `src\driver.vcxproj` (explicit `IUnknown`/`STDMETHODIMP` signatures and
-      `IID_*` names, `IMiniportWaveRT::Init` port type, `IPort::Init` 5-arg
-      call, `KSDATAFORMAT`/`WAVEFORMATEXTENSIBLE` fields, kernel sizes,
-      `ExAllocatePool2` + placement-new helper, `__try`/`__except` settings,
-      `FILE_OPEN_REPARSE_POINT`, `ObReferenceObjectByHandle`). Warnings-as-errors
-      is on.
-- [ ] `build\bin\phone_as_webcam_vmic.sys` (x64, kernel driver), `.inf` and
-      `build\bin\paw_audio_shm_writer.exe` exist.
+- [x] `powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean` builds
+      with the NuGet WDK fallback on a machine without a local WDK.
+- [x] Driver source compiles with `/W4 /WX` (errors/warnings treated as
+      errors) and links against `portcls.lib`/`ntoskrnl.lib`/`hal.lib`/`ks.lib`.
+- [x] `build\bin\phone_as_webcam_vmic.sys` (x64 kernel driver), `.inf` and
+      `build\bin\paw_audio_shm_writer.exe` exist; `.sys` has
+      `FORCE_INTEGRITY` (`/INTEGRITYCHECK`).
 - [ ] Run WDK **Code Analysis / Static Driver Verifier** and **Driver
       Verifier** (`verifier /standard /driver phone_as_webcam_vmic.sys`, or
       the audio DDI rules) on the test VM: no violations.
-- [ ] Optional: `inf\phone_as_webcam_vmic.inf` checked with `chkinf`/`inf2cat`
-      for syntax/version issues; fix `TODO(WDK)` INF items first.
+- [x] `inf\phone_as_webcam_vmic.inf` passes `inf2cat /os:10_X64` with 0
+      errors / 0 warnings.
 - [ ] `build\bin\paw_audio_shm_writer.exe --help` prints usage.
 
 ## D. Sign

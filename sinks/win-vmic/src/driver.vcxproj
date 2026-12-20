@@ -2,11 +2,9 @@
 <!--
   phone_as_webcam_vmic.sys - PortCls/WaveRT WDM audio driver project.
 
-  WDK VALIDATION REQUIRED: hand-written from public WDK/MSBuild documentation;
-  not loaded or built on this machine (no WDK installed). Requires the WDK
-  Visual Studio integration (platform toolset WindowsKernelModeDriver10.0) and
-  a matching Windows SDK/WDK version. build.ps1 checks for km\portcls.h before
-  invoking MSBuild.
+  MSBuild/WDK Visual Studio toolset path (requires the WDK VS integration).
+  build.ps1 uses this vcxproj when a local WDK is installed, or falls back to
+  cl.exe/link.exe with the NuGet WDK package (the configuration verified here).
 -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -63,8 +61,7 @@
       <TreatWarningAsError>true</TreatWarningAsError>
       <!-- C++ exceptions are not used. The __try/__except guard around
            mapped-view reads in paw_pcm_source.cpp is MSVC SEH, which on x64
-           kernel builds does not require /EHa; TODO(WDK): confirm with the
-           installed WDK toolchain. -->
+           kernel builds does not require /EHa. -->
       <ExceptionHandling>false</ExceptionHandling>
       <RuntimeTypeInfo>false</RuntimeTypeInfo>
       <LanguageStandard>stdcpp17</LanguageStandard>
@@ -78,6 +75,7 @@
   <ItemGroup>
     <ClCompile Include="driver.cpp" />
     <ClCompile Include="wave_rt_miniport.cpp" />
+    <ClCompile Include="topology_miniport.cpp" />
     <ClCompile Include="paw_pcm_source.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -85,6 +83,7 @@
     <ClInclude Include="paw_kernel_alloc.h" />
     <ClInclude Include="paw_pcm_ring.h" />
     <ClInclude Include="paw_pcm_source.h" />
+    <ClInclude Include="topology_miniport.h" />
     <ClInclude Include="wave_rt_miniport.h" />
   </ItemGroup>
 

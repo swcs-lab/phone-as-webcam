@@ -1,12 +1,11 @@
-// wave_rt_miniport.h - PortCls/WaveRT capture miniport + stream skeleton for
+// wave_rt_miniport.h - PortCls/WaveRT capture miniport + stream for
 // the phone-as-webcam virtual microphone (x64 Windows 10 2004+ / Windows 11).
 //
 // ===========================================================================
-// WDK VERIFICATION REQUIRED - THIS FILE HAS NOT BEEN COMPILED
+// Compiled with the NuGet WDK 10.0.26100.0; runtime not hardware-verified yet
 // ===========================================================================
-// This machine has no WDK (no km\ headers, no portcls.h, no portcls.lib, no
-// inf2cat.exe). The declarations below follow the public Microsoft Learn
-// PortCls/WaveRT documentation for:
+// The declarations below follow the public Microsoft Learn PortCls/WaveRT
+// documentation for:
 //   IUnknown (kernel COM: QueryInterface/AddRef/Release)
 //   IMiniportWaveRT::Init, NewStream, GetDeviceDescription
 //   IMiniport::GetDescription, DataRangeIntersection
@@ -17,26 +16,18 @@
 //     RegisterNotificationEvent, UnregisterNotificationEvent
 //   IPortWaveRTStream::AllocatePagesForMdl, MapAllocatedPages,
 //     UnmapAllocatedPages, FreePagesFromMdl
-// Items that still need to be checked against the installed WDK headers, and
-// are marked TODO(WDK) in the .cpp files:
-//   1. Exact IUnknown method signatures/calling convention (STDMETHODIMP
-//      expands to HRESULT or NTSTATUS in kernel headers) and IID_* names.
-//   2. IMiniportWaveRT::Init Port parameter type (PPORTWAVERT) and the
-//      IPort::Init 5-argument call in driver.cpp.
-//   3. The KS filter/pin descriptor (PCFILTER_DESCRIPTOR / PCPIN_DESCRIPTOR)
-//      and data-range intersection implementation (placeholders today).
-//   4. Whether a notification-event capture stream without
+// The API shapes compile against WDK 10.0.26100.0. Still to verify at runtime
+// on a test machine (see VERIFICATION.md):
+//   1. Whether a notification-event capture stream without
 //      IMiniportWaveRTInputStream (Windows 10+) is accepted by the audio
-//      engine; if not, implement GetReadPacket as well. Whether a Topology
-//      subdevice (KSNODETYPE_MICROPHONE) is also required for an MMDevice
-//      capture endpoint.
-//   5. Position semantics for capture (KSAUDIO_POSITION PlayOffset vs
+//      engine; if not, implement GetReadPacket as well.
+//   2. Position semantics for capture (KSAUDIO_POSITION PlayOffset vs
 //      WriteOffset) and GetClockRegister/GetPositionRegister expectations.
-//   6. Kernel C++ allocation helpers in paw_kernel_alloc.h.
+//   3. Driver Verifier / stop-restart cleanup behavior.
 // ===========================================================================
 #pragma once
 
-#include <ntddk.h>
+#include <ntifs.h>
 #include <portcls.h>
 #include <ks.h>
 #include <ksmedia.h>
@@ -44,9 +35,12 @@
 #include "paw_audio_shm.h"
 #include "paw_pcm_source.h"
 
-// Max miniports registered for one adapter device (one WaveRT filter).
-constexpr ULONG kPawMaxMiniports = 1;
+// Max miniports/subdevices registered for one adapter device: WaveRT + Topology.
+constexpr ULONG kPawMaxMiniports = 2;
 constexpr ULONG kPawPoolTag = 'VWAP';  // 'PAWV' in memory byte order
+// Wave filter pin IDs: 0 = topology bridge input, 1 = host capture output.
+constexpr ULONG kPawWaveBridgePinId = 0;
+constexpr ULONG kPawCapturePinId = 1;
 
 class PawWaveRtStream;
 

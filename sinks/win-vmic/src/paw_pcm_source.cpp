@@ -59,7 +59,7 @@ bool SameName(const char* a, size_t aLen, const char* b, size_t bLen) {
 // Returns nullptr on any failure (missing file, reparse point, directory).
 // TODO(WDK): confirm FILE_OPEN_REPARSE_POINT and FileBasicInformation
 // attribute checks against the installed WDK headers.
-HANDLE OpenReadOnlyNoReparse(PCUNICODE_STRING path, NTSTATUS* outError) {
+HANDLE OpenReadOnlyNoReparse(PUNICODE_STRING path, NTSTATUS* outError) {
     if (outError != nullptr) {
         *outError = STATUS_SUCCESS;
     }

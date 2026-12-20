@@ -29,6 +29,9 @@ $root = $PSScriptRoot
 $infName = 'phone_as_webcam_vmic.inf'
 $sysName = 'phone_as_webcam_vmic.sys'
 $catName = 'phone_as_webcam_vmic.cat'
+# Pinned SHA-256 of Inf2Cat.exe from NuGet WDK 10.0.26100.6584 (the x86 tool
+# has no valid Authenticode chain but is required for catalog generation).
+$script:PinnedNuGetInf2CatSha256 = 'B594728D38B271979367ABC8060A971B8E42422738009BE126710B1F5DD0FCBC'
 
 function Find-KitTool([string]$Name, [string]$Explicit) {
     if ($Explicit) {
@@ -41,12 +44,52 @@ function Find-KitTool([string]$Name, [string]$Explicit) {
     if (Test-Path -LiteralPath $kitsBin) {
         $found = Get-ChildItem -LiteralPath $kitsBin -Directory |
             Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0.0' } } -Descending |
-            ForEach-Object { Join-Path $_.FullName "x64\$Name" } |
+            ForEach-Object { @((Join-Path $_.FullName "x64\$Name"), (Join-Path $_.FullName "x86\$Name")) } |
             Where-Object { Test-Path -LiteralPath $_ } |
             Select-Object -First 1
         if ($found) {
             return $found
         }
+    }
+    # NuGet WDK fallback (same fixed cache as build.ps1): tools live under c\bin.
+    $nugetRoots = @()
+    if ($env:LOCALAPPDATA) {
+        $nugetRoots += (Join-Path $env:LOCALAPPDATA 'phone-as-webcam\wdk-nuget\pkg\c')
+    }
+    foreach ($nugetRoot in $nugetRoots) {
+        $nugetBin = Join-Path $nugetRoot 'bin'
+        if (-not (Test-Path -LiteralPath $nugetBin)) { continue }
+        $lookup = Get-ChildItem -LiteralPath $nugetBin -Directory |
+            Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0.0' } } -Descending |
+            ForEach-Object { @((Join-Path $_.FullName "x64\$Name"), (Join-Path $_.FullName "x86\$Name")) } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if (-not $lookup) { continue }
+        $cursor = [System.IO.Path]::GetFullPath($lookup)
+        while ($cursor) {
+            if (Test-Path -LiteralPath $cursor) {
+                $attr = [System.IO.File]::GetAttributes($cursor)
+                if (($attr -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    throw "Refusing NuGet WDK tool at reparse point: $cursor"
+                }
+            }
+            $parent = Split-Path -Parent $cursor
+            if (-not $parent -or $parent -eq $cursor) { break }
+            $cursor = $parent
+        }
+        if ($Name -ieq 'inf2cat.exe') {
+            $toolHash = (Get-FileHash -LiteralPath $lookup -Algorithm SHA256).Hash
+            if ($toolHash -eq $script:PinnedNuGetInf2CatSha256) {
+                return $lookup
+            }
+            throw "Refusing Inf2Cat.exe from NuGet cache: SHA-256 mismatch (expected $($script:PinnedNuGetInf2CatSha256), got $toolHash)."
+        }
+        $sig = Get-AuthenticodeSignature -LiteralPath $lookup
+        if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate -and
+            $sig.SignerCertificate.Subject -match 'Microsoft Corporation') {
+            return $lookup
+        }
+        throw "Refusing NuGet WDK tool with untrusted signature: $lookup (status=$($sig.Status))."
     }
     $onPath = Get-Command $Name -ErrorAction SilentlyContinue
     if ($onPath) {
@@ -57,15 +100,20 @@ function Find-KitTool([string]$Name, [string]$Explicit) {
 
 function Assert-NoReparseInPath([string]$Path) {
     $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
-    if (-not (Test-Path -LiteralPath $full)) {
-        return
-    }
-    $attr = [System.IO.File]::GetAttributes($full)
-    if (($attr -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "Refusing to use reparse point (junction/symlink): $full"
-    }
-    if (($attr -band [System.IO.FileAttributes]::Directory) -eq 0) {
-        throw "Expected a directory: $full"
+    $cursor = $full
+    while ($cursor) {
+        if (Test-Path -LiteralPath $cursor) {
+            $attr = [System.IO.File]::GetAttributes($cursor)
+            if (($attr -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Refusing to use reparse point (junction/symlink): $cursor"
+            }
+            if ($cursor -ieq $full -and ($attr -band [System.IO.FileAttributes]::Directory) -eq 0) {
+                throw "Expected a directory: $full"
+            }
+        }
+        $parent = Split-Path -Parent $cursor
+        if (-not $parent -or $parent -eq $cursor) { break }
+        $cursor = $parent
     }
 }
 
@@ -111,7 +159,9 @@ try {
         throw "Certificate $thumb in $storePath has no private key available for signing."
     }
     $codeSigningOid = '1.3.6.1.5.5.7.3.3'
-    $ekuOids = @($cert.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId.Value })
+    $ekuOids = @($cert.EnhancedKeyUsageList | ForEach-Object {
+        if ($_.ObjectId -is [string]) { $_.ObjectId } else { $_.ObjectId.Value }
+    })
     if ($ekuOids -notcontains $codeSigningOid) {
         throw "Certificate $thumb does not have the Code Signing EKU ($codeSigningOid)."
     }
