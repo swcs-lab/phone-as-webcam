@@ -50,6 +50,9 @@ class SenderService : Service(), Session.Host {
             private set
         @Volatile var running: Boolean = false
             private set
+        @Volatile var serverReady: Boolean = false
+            private set
+        const val EXTRA_DEVICE_NAME = "device_name"
     }
 
     private lateinit var cameraManager: CameraManager
@@ -85,6 +88,7 @@ class SenderService : Service(), Session.Host {
     @Volatile private var telemetryRunning = false
 
     private val orientationLock = Any()
+    private val deviceBlockLock = Any()
     private val orientationTracker = OrientationTracker()
     private var sensorManager: SensorManager? = null
     private var orientationListener: SensorEventListener? = null
@@ -100,10 +104,20 @@ class SenderService : Service(), Session.Host {
         cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         loadOrCreateUid()
-        deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-        deviceBlock = Proto.deviceBlock(uid, deviceName)
+        applyDeviceName(prefs.getString("device_name", null) ?: Build.MODEL)
         createNotificationChannel()
         enumerateCameras()
+    }
+
+    private fun applyDeviceName(raw: String?) {
+        val cleaned = raw?.filter { !it.isISOControl() }
+        val name = cleaned?.trim()?.takeIf { it.isNotEmpty() }
+            ?: Build.MODEL?.takeIf { it.isNotBlank() }
+            ?: "Android"
+        synchronized(deviceBlockLock) {
+            deviceName = name
+            deviceBlock = Proto.deviceBlock(uid, name)
+        }
     }
 
     private fun logStatus(message: String) {
@@ -224,7 +238,13 @@ class SenderService : Service(), Session.Host {
             }
             ACTION_START -> {
                 val pass = intent.getStringExtra(EXTRA_PASSCODE) ?: prefs.getString("passcode", "") ?: ""
-                prefs.edit().putString("passcode", pass).apply()
+                val editor = prefs.edit().putString("passcode", pass)
+                intent.getStringExtra(EXTRA_DEVICE_NAME)?.let { name ->
+                    val stored = name.trim().takeIf { it.isNotEmpty() } ?: "Android"
+                    editor.putString("device_name", stored)
+                    applyDeviceName(stored)
+                }
+                editor.apply()
                 if (!running) startSender()
             }
         }
@@ -239,8 +259,12 @@ class SenderService : Service(), Session.Host {
         }
         running = true
         statusText = "Starting…"
+        serverReady = false
         startForegroundCompat()
         acquireLocks()
+        synchronized(deviceBlockLock) {
+            deviceBlock = Proto.deviceBlock(uid, deviceName)
+        }
         val d = Discovery(this, uid, uidHex, deviceName) { msg -> log(msg) }
         discovery = d
         d.start()
@@ -342,7 +366,8 @@ class SenderService : Service(), Session.Host {
                     Thread({
                         try {
                             client.soTimeout = 1500
-                            client.getOutputStream().apply { write(deviceBlock); flush() }
+                            val block = synchronized(deviceBlockLock) { deviceBlock }
+                client.getOutputStream().apply { write(block); flush() }
                             // Give the peer a moment to read before closing (avoid RST).
                             runCatching { client.inputStream.read() }
                         } catch (_: Throwable) {
@@ -363,12 +388,18 @@ class SenderService : Service(), Session.Host {
                 val server = ServerSocket()
                 server.reuseAddress = true
                 server.bind(java.net.InetSocketAddress(4699))
+                if (!running) {
+                    runCatching { server.close() }
+                    return@Thread
+                }
                 server4699 = server
+                serverReady = true
                 while (running) {
                     val client = try { server.accept() } catch (_: Throwable) { break }
                     onClientAccepted(client)
                 }
             } catch (t: Throwable) {
+                serverReady = false
                 if (running) Log.w(TAG, "4699 server error: ${t.message}")
             }
         }, "pw-server-4699").also { it.isDaemon = true; it.start() }
@@ -414,7 +445,7 @@ class SenderService : Service(), Session.Host {
 
     override fun passcode(): String = prefs.getString("passcode", "") ?: ""
 
-    override fun deviceBlockFrame(): ByteArray = deviceBlock
+    override fun deviceBlockFrame(): ByteArray = synchronized(deviceBlockLock) { deviceBlock }
 
     override fun formatListFrame(): ByteArray {
         val audioAvailable = hasPermission(Manifest.permission.RECORD_AUDIO) && AudioPipeline.isSupported()
@@ -750,6 +781,7 @@ class SenderService : Service(), Session.Host {
 
     override fun onDestroy() {
         running = false
+        serverReady = false
         stopTelemetry()
         streamGeneration.incrementAndGet()
         val session = synchronized(sessionLock) {
@@ -777,6 +809,7 @@ class SenderService : Service(), Session.Host {
     private fun updateStatusStopped() {
         statusText = "Stopped"
         orientationStatus = ""
+        serverReady = false
         running = false
     }
 }

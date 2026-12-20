@@ -806,7 +806,29 @@ Other subobject vtables (slot numbering restarts at 0 for each):
 
 ---
 
-## Appendix A — Key native function map
+## 18. Clean-room additive extension: local QR pairing (`FR-005`)
+
+This is a **phone-as-webcam extension**, not documented reference v2.9.7 behavior. It never changes TCP 4699 framing or any `0x01`-`0x1a` message; reference phones/hosts ignore it and keep using discovery, ADB or direct `--connect`.
+
+- **Roles:** the phone remains the TCP **server** on 4699 for the session. For pairing only, the desktop host starts a short-lived TCP listener bound to one LAN IPv4 address and an **ephemeral** port while the "Pair phone (QR)" popup is open.
+- **QR payload (UTF-8, ASCII only, max 128 bytes):**
+  `paw-pair:1:<host-ipv4>:<port>:<32-hex-token>:<expires-unix-seconds>`
+  - `host-ipv4`: dotted IPv4 unicast address (unspecified/broadcast/multicast rejected).
+  - `port`: ephemeral TCP port of the host pairing listener (`1..65535`).
+  - token: 128-bit random one-time token, 32 hex characters (case-insensitive input, lowercase output).
+  - `expires-unix-seconds`: advisory absolute Unix expiry; the host enforces expiry with a monotonic deadline.
+- **Pairing request:** the phone connects to `host-ipv4:port` and sends one ASCII line:
+  `PAWPAIR/1 <32-hex-token>\n`
+- **Pairing reply:** the host responds with one ASCII line and closes the connection:
+  - `OK\n` — token valid, offer unused and unexpired; the offer is consumed and the listener stops.
+  - `ERR <code>\n` — rejected (`token`, `expired`, `protocol`, ...). The offer remains available for a valid token unless it expires.
+- **Hand-off:** after `OK`, the host connects to `<phone-source-ip>:4699` (the address observed on the accepted pairing TCP connection, standard session port 4699) using the normal session flow. The phone keeps its 4699 server listening. The `0x17` passcode gate is unchanged; a configured passcode is not carried in the QR payload.
+- **Security/lifecycle:** the QR offer is local-only, short-lived (default 120 s), single-use, invalidated on Cancel/Regenerate/dialog close, and the token is compared in constant time. QR payloads and tokens must never be written to logs or crash reports. This protocol is unencrypted like the rest of the local wire; use a trusted LAN/USB.
+- **Clean-room apps only:** the clean-room Android sender scans the QR with its own camera scanner and sends the request; reference Android v2.9.7 cannot scan QR and continues via existing discovery paths. Existing single-device session behavior is unchanged; multi-device sessions/endpoints remain a later FR-005 phase.
+
+---
+
+## Appendix A - Key native function map
 
 | Function | Address | Purpose |
 |---|---|---|

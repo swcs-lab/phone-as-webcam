@@ -14,7 +14,8 @@ Never commit or attach:
 
 - No accounts, telemetry, cloud relay or silent "phone home" calls in product code.
 - No new dependency without a reason and a licence compatible with `MIT OR Apache-2.0`; explain what it replaces and keep third-party licence texts alongside (vendored libopus, OpenH264 crates, SIL OFL fonts).
-- Discovery and transport stay on the local network / USB: DNS-SD, UDP multicast 4698, device-info TCP 4697, session TCP 4699, ADB forwarding.
+- Discovery and transport stay on the local network / USB: DNS-SD, UDP multicast 4698, device-info TCP 4697, session TCP 4699, ADB forwarding, and the ephemeral local QR pairing listener opened only while the pairing QR modal is shown.
+- Never log QR pairing payloads or tokens; the QR contains a short-lived one-time pairing token (not the passcode) and must stay local.
 
 ## Passcode reality
 

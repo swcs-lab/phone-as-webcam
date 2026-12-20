@@ -807,8 +807,8 @@ fn start_media(
         }
     }
 
-    let atx = stats.clone();
-    let astop = stop.clone();
+    let atx = stats;
+    let astop = stop;
     let audio_spawn = thread::Builder::new()
         .name("phone-webcam-audio".to_owned())
         .spawn(move || -> Result<(), String> {

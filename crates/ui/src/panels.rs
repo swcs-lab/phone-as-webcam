@@ -14,7 +14,9 @@ use crate::{
     model::{
         audio_choice_label,
         audio_choices,
+        encode_qr_matrix,
         format_entry_label,
+        format_pairing_countdown,
         has_microphone_target,
         is_microphone_route,
         microphone_capture_hint,
@@ -118,11 +120,13 @@ fn build_connection_panel(ui: &Ui) -> View {
     let u_audio_err = ui.clone();
     let u_connect = ui.clone();
     let u_disconnect = ui.clone();
+    let u_pair = ui.clone();
     let connect_busy = {
         let active = ui.active;
         let stopping = ui.stopping;
         move || active.get() || stopping.get()
     };
+    let pair_busy = connect_busy;
     let disconnect_inactive = {
         let active = ui.active;
         let stopping = ui.stopping;
@@ -167,6 +171,14 @@ fn build_connection_panel(ui: &Ui) -> View {
             .readonly(move || active_pass.get())
             .disabled(move || active_pass.get())
             .style_when(move || active_pass.get(), |s| s.opacity(0.6)),
+        )
+        .child(field_label("QR pairing"))
+        .child(
+            action_button("Pair phone (QR)", false)
+                .w_full()
+                .disabled(pair_busy)
+                .style_when(pair_busy, |s| s.opacity(0.5))
+                .on_press(move || u_pair.open_pairing()),
         )
         .child(field_label("Codec"))
         .child(
@@ -803,6 +815,127 @@ fn build_shm_panel() -> View {
                 .text_color(move || theme().foreground),
         )
         .child(hint_text(SHM_HINT))
+}
+
+// ---------------------------------------------------------------------------
+// QR pairing modal
+// ---------------------------------------------------------------------------
+
+fn build_qr_rows(ui: &Ui) -> Vec<AnyElement> {
+    let Some(text) = ui.pairing_qr.get() else {
+        return Vec::new();
+    };
+    let matrix = match encode_qr_matrix(&text) {
+        Ok(matrix) => matrix,
+        Err(error) => {
+            return vec![hint_text(error).into_element()];
+        }
+    };
+    let cell = 5.0;
+    let size = matrix.width;
+    let grid = (0..size).fold(view().flex_col().gap(px(0.0)), |col, y| {
+        let row = (0..size).fold(view().flex_row().gap(px(0.0)), |row, x| {
+            let dark = matrix.is_dark(x, y);
+            row.child(view().w(px(cell)).h(px(cell)).bg(if dark {
+                rgb(0x111111)
+            } else {
+                rgb(0xffffff)
+            }))
+        });
+        col.child(row)
+    });
+    vec![view()
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .bg(rgb(0xffffff))
+        .border_1()
+        .border_color(move || theme().border)
+        .child(grid)
+        .into_element()]
+}
+
+pub(crate) fn build_pairing_modal(ui: &Ui) -> AnyElement {
+    let u_qr = ui.clone();
+    let u_count = ui.clone();
+    let u_err_cond = ui.clone();
+    let u_err = ui.clone();
+    let u_regen = ui.clone();
+    let u_cancel = ui.clone();
+    let u_dialog_cancel = ui.clone();
+    dialog()
+        .label("Pair a phone")
+        .auto_focus(true)
+        .close_on_escape(true)
+        .on_cancel(move || u_dialog_cancel.cancel_pairing())
+        .child(
+            overlay()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0.0, 0.0, 0.0, 0.55))
+                .child(
+                    view()
+                        .w(px(380.0))
+                        .flex_col()
+                        .items_center()
+                        .gap(px(10.0))
+                        .p(px(18.0))
+                        .rounded(px(12.0))
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().card)
+                        .child(
+                            text("Pair a phone")
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().card_foreground),
+                        )
+                        .child(
+                            text("In the phone-as-webcam Android app, tap Scan QR to pair and point the camera at this code. The QR is single-use and expires.")
+                                .text_size(px(12.5))
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(dynamic(move || build_qr_rows(&u_qr)))
+                        .child(
+                            text(move || {
+                                if u_count.pairing_qr.get().is_some() {
+                                    format!(
+                                        "Expires in {}",
+                                        format_pairing_countdown(u_count.pairing_remaining.get())
+                                    )
+                                } else {
+                                    String::new()
+                                }
+                            })
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().foreground),
+                        )
+                        .child(when(
+                            move || u_err_cond.pairing_error.get().is_some(),
+                            move || {
+                                text(move || u_err.pairing_error.get().unwrap_or_default())
+                                    .text_size(px(12.0))
+                                    .text_color(move || theme().destructive)
+                            },
+                        ))
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(
+                                    action_button("Cancel", false)
+                                        .on_press(move || u_cancel.cancel_pairing()),
+                                )
+                                .child(
+                                    action_button("Regenerate", true)
+                                        .on_press(move || u_regen.regenerate_pairing()),
+                                ),
+                        ),
+                ),
+        )
+        .into_element()
 }
 
 // ---------------------------------------------------------------------------

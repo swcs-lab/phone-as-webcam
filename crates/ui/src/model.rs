@@ -31,6 +31,62 @@ use phone_as_webcam_proto::{
     FormatEntry,
 };
 use phone_as_webcam_sinks::AudioDeviceInfo;
+use qrcode::{
+    Color as QrColor,
+    EcLevel,
+    QrCode,
+};
+
+/// Quiet-zone width in modules around a rendered QR code.
+pub const QR_QUIET_ZONE: usize = 4;
+
+/// Pure boolean matrix of a QR code (including the quiet zone).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QrMatrix {
+    /// Width and height in modules (square).
+    pub width: usize,
+    /// Row-major modules; `true` = dark.
+    pub cells: Vec<bool>,
+}
+
+impl QrMatrix {
+    /// Returns whether the module at `(x, y)` is dark (out-of-bounds = light).
+    #[must_use]
+    pub fn is_dark(&self, x: usize, y: usize) -> bool {
+        if x >= self.width || y >= self.width {
+            return false;
+        }
+        self.cells
+            .get(y.saturating_mul(self.width).saturating_add(x))
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+/// Encodes a pairing payload as a medium-error-correction QR matrix with a
+/// four-module quiet zone.
+///
+/// # Errors
+///
+/// Returns a human-readable error when the payload cannot fit in a QR symbol.
+pub fn encode_qr_matrix(text: &str) -> Result<QrMatrix, String> {
+    let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M)
+        .map_err(|error| format!("QR encoding failed: {error}"))?;
+    let base = code.width();
+    let width = base + QR_QUIET_ZONE * 2;
+    let mut cells = vec![false; width * width];
+    let colors = code.to_colors();
+    for y in 0..base {
+        for x in 0..base {
+            if matches!(colors.get(y * base + x), Some(QrColor::Dark)) {
+                let dst_y = y + QR_QUIET_ZONE;
+                let dst_x = x + QR_QUIET_ZONE;
+                cells[dst_y * width + dst_x] = true;
+            }
+        }
+    }
+    Ok(QrMatrix { width, cells })
+}
 
 /// Window title and product name (clean-room `phone-as-webcam`).
 pub const APP_TITLE: &str = "phone-as-webcam";
@@ -75,6 +131,12 @@ pub fn app_started() -> Instant {
 pub fn format_elapsed(elapsed: Duration) -> String {
     let secs = elapsed.as_secs();
     format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+/// Formats a pairing countdown in whole seconds as `m:ss`.
+#[must_use]
+pub fn format_pairing_countdown(seconds: u64) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// Audio playback selection exposed by the connection panel.

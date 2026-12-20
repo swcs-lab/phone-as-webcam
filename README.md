@@ -118,6 +118,10 @@ cd ..\..
 # Synthetic cross-session SHM publisher (for testing the MF camera without a phone)
 cargo run -p phone-as-webcam-sinks --example cross_shm_writer -- C:\ProgramData\phone-as-webcam\shm phone_as_webcam_nv12_v1 15 1280 720
 
+# GUI: pair a clean-room Android phone by QR — open "Pair phone (QR)", scan the
+# QR with the app's "Scan QR to pair" button; the host fills the endpoint and connects.
+cargo run -p phone-as-webcam-ui
+
 # Route phone audio into a virtual audio cable so meeting apps can use it as a
 # microphone (install VB-Cable/VoiceMeeter first; see "Use the phone as a microphone")
 cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 30 --audio-output "CABLE Input"
@@ -126,6 +130,28 @@ cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 30 --a
 cargo run -p phone-as-webcam-host -- discover --seconds 5
 cargo run -p phone-as-webcam-host -- discover --connect-uid <32-hex-UID> --discover-seconds 5 --run-seconds 10 --audio-output default
 ```
+
+### Pair by QR (clean-room sender + desktop GUI)
+
+1. Open the desktop GUI and press **Pair phone (QR)** in the Connection panel. A modal shows a
+   single-use QR code with a 120 s countdown plus **Regenerate** and **Cancel**; closing the modal
+   invalidates the offer.
+2. In the clean-room Android sender, press **Scan QR to pair**, allow the camera permission if
+   asked, and point the phone at the desktop QR. The phone starts its normal 4699 sender service
+   if needed, sends a one-time pairing token to the desktop's ephemeral local pairing listener,
+   and the desktop automatically fills the phone's endpoint and connects with the current codec,
+   audio output and passcode field.
+3. A configured phone passcode is **not** included in the QR (the normal `0x17` gate still
+   applies); type it in the Passcode field before scanning. QR pairing needs both devices on the
+   same trusted LAN and replaces manual IP/port entry; reference v2.9.7 phones/desktop peers keep
+   using DNS-SD/UDP/ADB/direct `--connect`. The pairing token/QR is never logged.
+4. The Android sender also has a persistent **Device name** field sent in the normal `0x01`
+   device block (shown by the desktop as the peer name).
+
+QR pairing is an additive clean-room protocol (`paw-pair:1` / `PAWPAIR/1`, separate from TCP 4699
+framing) documented in both protocol specs. This slice pairs and connects the single UI session;
+the full FR-005 device list, simultaneous multi-device sessions and per-device virtual endpoints
+remain open.
 
 ### Use the phone as a microphone
 

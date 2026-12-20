@@ -92,6 +92,7 @@ pub mod frame;
 pub mod host;
 pub mod media;
 pub mod message;
+pub mod pairing;
 pub mod session;
 pub mod telemetry;
 mod util;
@@ -272,6 +273,24 @@ pub use message::{
     MSG_TIMING_ACK,
     MSG_VIDEO,
     MSG_WB_INFO,
+};
+pub use pairing::{
+    decode_token_hex,
+    encode_pairing_error,
+    encode_pairing_request,
+    encode_token_hex,
+    parse_pairing_reply,
+    parse_pairing_request,
+    PairingError,
+    PairingOffer,
+    PairingReply,
+    PAIRING_ERROR_REPLY_PREFIX,
+    PAIRING_MAX_LINE_LEN,
+    PAIRING_MAX_QR_LEN,
+    PAIRING_OK_REPLY,
+    PAIRING_QR_PREFIX,
+    PAIRING_REQUEST_PREFIX,
+    PAIRING_TOKEN_LEN,
 };
 pub use session::{
     Session,

@@ -87,7 +87,8 @@ phone-as-webcam/
 | Desktop GUI | `crates/ui/src/{controller,model,app,panels,renderer}.rs`; tests in `tests/model_tests.rs` |
 | Audio sink / SHM | `crates/sinks/src/{audio,audio_shm,shm}.rs` and its README; experimental virtual mic driver in `sinks/win-vmic/` |
 | Hardware decode | `crates/winmedia/src/` (`mf/` COM/D3D11, `annexb.rs`, `stub.rs` for non-Windows) |
-| Android sender | `android/app/src/main/java/dev/phoneaswebcam/sender/{Protocol,Discovery,Session,SenderService,VideoPipeline,AudioPipeline,OpusEncoder,MainActivity}.kt`; native code in `android/app/src/main/cpp/` |
+| Android sender | `android/app/src/main/java/dev/phoneaswebcam/sender/{Protocol,Discovery,Session,SenderService,VideoPipeline,AudioPipeline,OpusEncoder,MainActivity,PairingClient,QrScannerActivity}.kt`; native code in `android/app/src/main/cpp/` |
+| QR pairing | `crates/proto/src/pairing.rs` (QR/request/reply codec), `crates/host/src/pairing.rs` (ephemeral local listener), GUI pairing modal (`crates/ui/src/{controller,model,panels}.rs`), Android `Scan QR to pair` |
 | Virtual cameras | `sinks/win-vcam-mf/` and `sinks/win-vcam/` — read their READMEs and `VERIFICATION.md` before touching COM/FrameServer code |
 | Brand | `brand/README.md`, `brand/guidelines.md`; generators in `brand/work/` (internal, safe to ignore for code work) |
 

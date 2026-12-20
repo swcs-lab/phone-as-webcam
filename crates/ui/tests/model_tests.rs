@@ -702,3 +702,31 @@ fn elapsed_formatting() {
     assert_eq!(format_elapsed(Duration::from_secs(75)), "01:15");
     assert_eq!(format_elapsed(Duration::from_secs(6003)), "100:03");
 }
+
+#[test]
+fn qr_matrix_encodes_with_quiet_zone_and_countdown_formats() {
+    let text = "paw-pair:1:192.168.1.25:51234:00112233445566778899aabbccddeeff:1800000000";
+    let matrix = encode_qr_matrix(text).expect("pairing QR fits");
+    assert!(
+        matrix.width >= 29,
+        "expected at least version 2 with quiet zone"
+    );
+    assert_eq!(matrix.cells.len(), matrix.width * matrix.width);
+    // Four-module quiet zone stays light on all edges.
+    for i in 0..matrix.width {
+        for q in 0..QR_QUIET_ZONE {
+            assert!(!matrix.is_dark(i, q));
+            assert!(!matrix.is_dark(i, matrix.width - 1 - q));
+            assert!(!matrix.is_dark(q, i));
+            assert!(!matrix.is_dark(matrix.width - 1 - q, i));
+        }
+    }
+    assert!(matrix.cells.iter().any(|dark| *dark));
+    assert!(!matrix.is_dark(matrix.width, matrix.width));
+    assert!(encode_qr_matrix(&"x".repeat(5000)).is_err());
+
+    assert_eq!(format_pairing_countdown(0), "0:00");
+    assert_eq!(format_pairing_countdown(5), "0:05");
+    assert_eq!(format_pairing_countdown(65), "1:05");
+    assert_eq!(format_pairing_countdown(120), "2:00");
+}

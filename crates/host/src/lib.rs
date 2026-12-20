@@ -28,6 +28,7 @@ pub mod decode;
 pub mod discover;
 pub mod interrupt;
 pub mod media;
+pub mod pairing;
 pub mod queue;
 pub mod session;
 pub mod tx;
@@ -67,6 +68,12 @@ pub use interrupt::{
     install_ctrl_c_handler,
     interrupt_requested,
     request_interrupt,
+};
+pub use pairing::{
+    PairingListener,
+    PairingStartError,
+    DEFAULT_PAIRING_TTL,
+    PHONE_SESSION_PORT,
 };
 pub use session::{
     run_audio_devices,

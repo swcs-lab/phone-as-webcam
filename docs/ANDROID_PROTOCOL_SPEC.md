@@ -642,7 +642,21 @@ Captured with `tools/wire-probe` over direct Wi-Fi TCP 4697/4699 (raw captures k
 
 ---
 
-## Appendix — Key native addresses (Android `libnative-lib.so`)
+## 13. Clean-room additive extension: local QR pairing (`FR-005`)
+
+This is a **phone-as-webcam extension**, not reference v2.9.7 behavior. It adds no messages to the TCP 4699 session catalog above; reference desktop hosts are unaffected.
+
+- **QR payload (shown by the clean-room desktop host):**
+  `paw-pair:1:<host-ipv4>:<port>:<32-hex-token>:<expires-unix-seconds>`
+  ASCII only, max 128 bytes; the phone rejects malformed/oversized/non-unicast offers and shows an error without contacting the host.
+- **Flow on the clean-room Android sender:** the user taps **Scan QR to pair**, scans the desktop popup with Camera2 + ZXing (camera permission already required by sender; scanner releases the camera before streaming). The app starts its normal 4699 sender service if not already running, then connects to `host-ipv4:port` and sends one ASCII line: `PAWPAIR/1 <32-hex-token>\n`.
+- **Reply:** `OK\n` (accepted) or `ERR <code>\n` (`token`, `expired`, `protocol`). On `OK` the desktop connects to the phone's normal session server on TCP **4699** from the phone's observed source IPv4 address; the standard `0x17`/`0x01`/`0x0a`/`0x18` session flow then runs unchanged. The pairing token is not a session passcode and does not bypass `0x17`.
+- **Security/lifecycle:** the token is 128-bit random, compared in constant time, single-use and expires (host default 120 s). QR payloads/tokens are never logged. The phone must stay on the same trusted LAN as the desktop. Reference desktop peers and discovery/ADB paths keep working; a reference v2.9.7 phone cannot scan QR and continues via existing discovery.
+- **Device name:** the clean-room app persists a user-editable device name and sends it in the normal `0x01`/UDP/4697 device block (control characters removed, trimmed, empty falls back to the model/`Android`, UTF-8-truncated to 255 bytes in the existing 0x100 field).
+
+---
+
+## Appendix - Key native addresses (Android `libnative-lib.so`)
 
 | Address | Symbol/function | Role |
 |---|---|---|

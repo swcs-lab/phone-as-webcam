@@ -8,6 +8,10 @@
     <string name="passcode_hint">Leave empty for no passcode</string>
     <string name="start">Start sending</string>
     <string name="stop">Stop</string>
+    <string name="cancel">Cancel</string>
+    <string name="device_name_label">DEVICE NAME</string>
+    <string name="device_name_hint">Shown on the desktop</string>
+    <string name="scan_qr">Scan QR to pair</string>
     <string name="status_label">STATUS</string>
     <string name="footer_command">phone-as-webcam --connect &lt;phone-ip&gt;:4699</string>
     <string name="footer_hint">Start the desktop host or GUI, then connect to this phone on port 4699.</string>

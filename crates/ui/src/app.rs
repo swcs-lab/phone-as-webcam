@@ -42,6 +42,7 @@ use crate::{
         PREVIEW_W,
     },
     panels::{
+        build_pairing_modal,
         build_passcode_modal,
         build_sidebar,
     },
@@ -112,6 +113,8 @@ pub fn App() -> impl IntoElement {
 fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
     let ui_cond = ui.clone();
     let ui_modal = ui.clone();
+    let ui_pair_cond = ui.clone();
+    let ui_pair_modal = ui.clone();
     view()
         .size_full()
         .relative()
@@ -129,6 +132,10 @@ fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
                 .child(build_left_column(&ui, slot))
                 .child(build_sidebar(&ui)),
         )
+        .child(when(
+            move || ui_pair_cond.pairing_open.get(),
+            move || build_pairing_modal(&ui_pair_modal),
+        ))
         .child(when(
             move || ui_cond.passcode_prompt.get(),
             move || build_passcode_modal(&ui_modal),

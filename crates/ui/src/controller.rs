@@ -24,6 +24,7 @@ use nsh_core::prelude::*;
 use phone_as_webcam_host::{
     ControlCommand,
     HostStats,
+    PairingListener,
     PhoneBattery,
     UiAudioStatus,
     UiPhase,
@@ -154,6 +155,12 @@ pub struct Ui {
     pub passcode_prompt: Signal<bool>,
     pub passcode_draft: Signal<String>,
     pub passcode_error: Signal<Option<String>>,
+    // QR pairing modal.
+    pub pairing_open: Signal<bool>,
+    pub pairing_qr: Signal<Option<String>>,
+    pub pairing_error: Signal<Option<String>>,
+    pub pairing_remaining: Signal<u64>,
+    pairing_listener: Rc<RefCell<Option<PairingListener>>>,
     fps_meter: Rc<RefCell<RateMeter>>,
     mic_tracker: Rc<RefCell<MicTracker>>,
     audio_flow: Rc<RefCell<AudioFlowTracker>>,
@@ -202,6 +209,11 @@ impl Ui {
             passcode_prompt: signal(false),
             passcode_draft: signal(String::new()),
             passcode_error: signal(None),
+            pairing_open: signal(false),
+            pairing_qr: signal(None),
+            pairing_error: signal(None),
+            pairing_remaining: signal(0),
+            pairing_listener: Rc::new(RefCell::new(None)),
             fps_meter: Rc::new(RefCell::new(RateMeter::default())),
             mic_tracker: Rc::new(RefCell::new(MicTracker::default())),
             audio_flow: Rc::new(RefCell::new(AudioFlowTracker::default())),
@@ -240,9 +252,12 @@ impl Ui {
 
     // ----- reactive predicates used by widget bindings -------------------
 
-    /// Ticker guard: only poll while a session thread or a displayed preview exists.
+    /// Ticker guard: poll while a session thread, a displayed preview or the QR
+    /// pairing modal is active.
     pub fn should_tick(&self) -> bool {
-        self.active.get_untracked() || self.has_preview.get_untracked()
+        self.active.get_untracked()
+            || self.has_preview.get_untracked()
+            || self.pairing_open.get_untracked()
     }
 
     /// Controls are accepted once the handshake completed and not while stopping.
@@ -407,6 +422,110 @@ impl Ui {
         self.log(format!("Audio output selected: {label}"));
     }
 
+    // ----- QR pairing -------------------------------------------------------
+
+    /// Opens the pairing modal and starts a fresh local QR offer.
+    pub fn open_pairing(&self) {
+        if self.active.get_untracked() || self.stopping.get_untracked() {
+            self.log("Disconnect the current session before pairing another phone with QR.");
+            return;
+        }
+        self.start_pairing_offer();
+    }
+
+    /// Replaces the current QR offer with a new token/expiry.
+    pub fn regenerate_pairing(&self) {
+        if self.active.get_untracked() || self.stopping.get_untracked() {
+            self.log("Disconnect the current session before pairing another phone with QR.");
+            return;
+        }
+        self.start_pairing_offer();
+    }
+
+    fn start_pairing_offer(&self) {
+        *self.pairing_listener.borrow_mut() = None;
+        self.pairing_open.set(true);
+        self.pairing_error.set(None);
+        self.pairing_qr.set(None);
+        self.pairing_remaining.set(0);
+        match PairingListener::start() {
+            Ok(listener) => {
+                let qr = listener.qr_string().to_owned();
+                let remaining = listener.expires_in().as_secs();
+                self.pairing_qr.set(Some(qr));
+                self.pairing_remaining.set(remaining);
+                *self.pairing_listener.borrow_mut() = Some(listener);
+                self.log("Pairing QR ready — scan it with the phone-as-webcam Android app");
+            }
+            Err(error) => {
+                let message = format!("Could not start QR pairing: {error}");
+                self.pairing_error.set(Some(message.clone()));
+                self.log(message);
+            }
+        }
+    }
+
+    /// Closes the pairing modal and invalidates the current QR offer.
+    pub fn cancel_pairing(&self) {
+        let was_open = self.pairing_open.get_untracked();
+        self.stop_pairing_offer();
+        if was_open {
+            self.log("Pairing cancelled");
+        }
+    }
+
+    fn stop_pairing_offer(&self) {
+        *self.pairing_listener.borrow_mut() = None;
+        self.pairing_open.set(false);
+        self.pairing_qr.set(None);
+        self.pairing_remaining.set(0);
+    }
+
+    fn poll_pairing(&self) {
+        if !self.pairing_open.get_untracked() {
+            return;
+        }
+        let (paired, expired, remaining) = {
+            let listener = self.pairing_listener.borrow();
+            match listener.as_ref() {
+                Some(listener) => (
+                    listener.poll(),
+                    listener.is_expired(),
+                    listener.expires_in().as_secs(),
+                ),
+                None => (None, false, 0),
+            }
+        };
+        if let Some(endpoint) = paired {
+            *self.pairing_listener.borrow_mut() = None;
+            self.pairing_open.set(false);
+            self.pairing_qr.set(None);
+            self.pairing_remaining.set(0);
+            self.pairing_error.set(None);
+            let endpoint = endpoint.to_string();
+            self.endpoint.set(endpoint.clone());
+            self.log(format!("Paired with phone at {endpoint} — connecting"));
+            if let Err(error) = self.try_connect(None) {
+                self.log(error);
+            }
+            return;
+        }
+        if expired {
+            if self.pairing_qr.get_untracked().is_some() {
+                *self.pairing_listener.borrow_mut() = None;
+                self.pairing_qr.set(None);
+                self.pairing_remaining.set(0);
+                let message = "Pairing QR expired — press Regenerate to show a new code".to_owned();
+                self.pairing_error.set(Some(message.clone()));
+                self.log(message);
+            }
+            return;
+        }
+        if remaining != self.pairing_remaining.get_untracked() {
+            self.pairing_remaining.set(remaining);
+        }
+    }
+
     /// Selects the codec for the next connection (only while disconnected).
     pub fn select_codec(&self, codec: u32) {
         if self.active.get_untracked() {
@@ -440,6 +559,10 @@ impl Ui {
     /// success the override becomes the form passcode, the connecting state is
     /// shown immediately and the passcode modal state is cleared.
     fn try_connect(&self, passcode_override: Option<String>) -> Result<(), String> {
+        if self.pairing_open.get_untracked() {
+            self.stop_pairing_offer();
+            self.pairing_error.set(None);
+        }
         let form = ConnectForm {
             endpoint: self.endpoint.get_untracked(),
             passcode: passcode_override
@@ -931,6 +1054,7 @@ impl Ui {
         let display = battery_display(self.phone_battery.get_untracked(), Instant::now());
         self.battery_display.set(display);
         self.update_audio_stall();
+        self.poll_pairing();
     }
 
     fn update_audio_stall(&self) {
@@ -1013,6 +1137,11 @@ impl Ui {
     /// Called from the app-quit listener: asks the session to stop and waits
     /// briefly for the thread to finish (bounded by the nsh quit timeout).
     pub fn shutdown(&self) {
+        *self.pairing_listener.borrow_mut() = None;
+        self.pairing_open.set(false);
+        self.pairing_qr.set(None);
+        self.pairing_error.set(None);
+        self.pairing_remaining.set(0);
         if let Some(report) = self.backend.shutdown(Duration::from_millis(150)) {
             log::info!("app quit: {report}");
         }

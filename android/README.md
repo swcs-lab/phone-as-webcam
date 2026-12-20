@@ -75,10 +75,23 @@ The sender uses the `phone-as-webcam` identity from `brand/guidelines.md`:
   `0x12` tap-to-focus/unlock (AF/AE regions + trigger); `0x19` manual focus
   distance/auto. Phone emits `0x10` button state echoes (2/3/4/5/10/13) and
   1 s battery/zoom telemetry, plus `0x18` camera list updates.
+- **QR pairing (FR-005 slice):** **Scan QR to pair** opens a Camera2 + ZXing
+  scanner (camera permission already required by the sender; scanner releases
+  the camera before streaming) for the desktop's `paw-pair:1:...` QR offer. On
+  a valid offer it starts the normal sender service if needed and sends
+  `PAWPAIR/1 <token>\n` to the host's ephemeral pairing port; the desktop then
+  connects to the phone's normal TCP 4699 session. Offers are validated for
+  format/unicast IPv4 and tokens are never logged; stale/used QRs are rejected
+  by the host. The normal `0x17` passcode gate is unchanged (the QR does not
+  contain the passcode). ZXing core `3.5.3` is an Apache-2.0 Gradle dependency.
+  The **Device name** field is persisted and sent in the normal `0x01` device
+  block (control characters removed, trimmed, fallback model/`Android`,
+  UTF-8-truncated to 255 bytes; host shows it as the peer name).
 - **Service/UI:** foreground service (`camera|microphone`) with notification
   Stop action, partial WakeLock and MulticastLock; native Android UI with
-  Start/Stop, passcode field (stored in SharedPreferences), live status line,
-  runtime permission requests (CAMERA, RECORD_AUDIO, POST_NOTIFICATIONS).
+  Start/Stop, device name, passcode field (stored in SharedPreferences), Scan
+  QR to pair, live status line, runtime permission requests (CAMERA,
+  RECORD_AUDIO, POST_NOTIFICATIONS).
 
 ## Build & install
 

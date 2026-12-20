@@ -43,7 +43,13 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
 - **Connection panel**: editable endpoint (default `192.168.1.8:4699`), optional passcode field, codec selector
   (H.264 / HEVC), audio output selector (None / System default / enumerated output devices with **Refresh**;
   the list re-enumerates when opened; microphone-capable virtual-cable outputs come first and are labelled
-  `Microphone: <render device> → <capture device>`), and **Connect** / **Disconnect**. Endpoint, passcode,
+  `Microphone: <render device> → <capture device>`), **Pair phone (QR)** and **Connect** / **Disconnect**.
+  **Pair phone (QR)** (enabled while disconnected) opens a modal with a locally generated, single-use QR
+  code (`paw-pair:1:<lan-ipv4>:<port>:<token>:<expiry>`), a 120 s countdown, **Regenerate** and **Cancel**;
+  the host binds an ephemeral TCP pairing listener on the selected LAN interface only while the modal is open,
+  and on a matching `PAWPAIR/1 <token>` request fills the endpoint with `<phone-ip>:4699` and connects using
+  the current form settings. Closing/expiring/cancelling invalidates the offer; the QR payload/token is never
+  logged. Endpoint, passcode,
   codec, audio output and Connect are locked while a session is active (the inputs use `readonly` in addition to
   `disabled`, because nsh 0.10's Windows text input ignores `disabled` for focus/editing, and Enter-submit is
   guarded). The chosen audio output is persisted to

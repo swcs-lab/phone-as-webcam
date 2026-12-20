@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -36,10 +37,14 @@ class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var statusDot: View
     private lateinit var passcodeEdit: EditText
+    private lateinit var deviceNameEdit: EditText
+    private lateinit var pairNotice: TextView
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private val handler = Handler(Looper.getMainLooper())
     private var pendingStartWithPasscode: String? = null
+    private var pendingScanAfterPermission = false
+    private var pairingThread: Thread? = null
 
     private val paper = Color.parseColor("#F7F7F4")
     private val ink = Color.parseColor("#111111")
@@ -166,9 +171,36 @@ class MainActivity : Activity() {
             background = rounded(white, mist, dp(18), dp(1))
         }
 
+        val nameLabel = TextView(this).apply {
+            text = getString(R.string.device_name_label)
+            applyType(R.font.jetbrains_mono_medium, 11f, graphite, letterSpacingEm = 0.12f)
+        }
+        card.addView(nameLabel)
+        val storedName = getSharedPreferences("sender", MODE_PRIVATE)
+            .getString("device_name", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: (Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android")
+        deviceNameEdit = EditText(this).apply {
+            hint = getString(R.string.device_name_hint)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setText(storedName)
+            applyType(R.font.space_grotesk_medium, 15f, ink)
+            setHintTextColor(Color.parseColor("#77776F"))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            minimumHeight = dp(48)
+            background = rounded(paper, mist, dp(12), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        }
+        card.addView(deviceNameEdit)
+
         val passLabel = TextView(this).apply {
             text = getString(R.string.passcode_label)
             applyType(R.font.jetbrains_mono_medium, 11f, graphite, letterSpacingEm = 0.12f)
+            setPadding(0, dp(16), 0, 0)
         }
         card.addView(passLabel)
 
@@ -226,6 +258,29 @@ class MainActivity : Activity() {
         buttons.addView(startButton)
         buttons.addView(stopButton)
         card.addView(buttons)
+
+        val scanButton = Button(this).apply {
+            text = getString(R.string.scan_qr)
+            isAllCaps = false
+            applyType(R.font.space_grotesk_bold, 15f, ink)
+            backgroundTintList = null
+            background = rounded(white, mist, dp(14), dp(1))
+            stateListAnimator = null
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(10) }
+            setOnClickListener { requestScan() }
+        }
+        card.addView(scanButton)
+        pairNotice = TextView(this).apply {
+            text = ""
+            applyType(R.font.space_grotesk_medium, 12.5f, graphite)
+            setPadding(0, dp(8), 0, 0)
+        }
+        card.addView(pairNotice)
         return card
     }
 
@@ -334,9 +389,16 @@ class MainActivity : Activity() {
     }
 
     private fun startSender(passcode: String) {
+        val deviceName = deviceNameEdit.text.toString().trim().ifEmpty {
+            Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+        }
+        getSharedPreferences("sender", MODE_PRIVATE).edit()
+            .putString("device_name", deviceName)
+            .apply()
         val intent = Intent(this, SenderService::class.java)
             .setAction(SenderService.ACTION_START)
             .putExtra(SenderService.EXTRA_PASSCODE, passcode)
+            .putExtra(SenderService.EXTRA_DEVICE_NAME, deviceName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
@@ -344,8 +406,92 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestScan() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingScanAfterPermission = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_SCAN_PERMISSIONS)
+            return
+        }
+        launchScanner()
+    }
+
+    private fun launchScanner() {
+        pairNotice.text = ""
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, QrScannerActivity::class.java), REQUEST_SCAN_QR)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCAN_QR) return
+        if (resultCode != RESULT_OK) {
+            pairNotice.text = "QR scan cancelled"
+            return
+        }
+        val offer = data?.getStringExtra(QrScannerActivity.EXTRA_QR)?.let { PairingProtocol.parseOffer(it) }
+        if (offer == null) {
+            pairNotice.text = "Not a phone-as-webcam pairing QR code"
+            return
+        }
+        pairNotice.text = "Pairing with desktop…"
+        if (!SenderService.running) {
+            startSender(passcodeEdit.text.toString())
+        }
+        pairingThread?.interrupt()
+        val worker = Thread({
+            val deadline = SystemClock.elapsedRealtime() + 5000L
+            while ((!SenderService.running || !SenderService.serverReady) &&
+                SystemClock.elapsedRealtime() < deadline
+            ) {
+                try {
+                    Thread.sleep(50)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            if (!SenderService.running || !SenderService.serverReady) {
+                if (!isFinishing && !isDestroyed) {
+                    runOnUiThread {
+                        pairNotice.text = "Could not start sending; tap Start sending and retry the QR scan."
+                    }
+                }
+                return@Thread
+            }
+            val result = PairingProtocol.send(offer)
+            if (isFinishing || isDestroyed) return@Thread
+            runOnUiThread {
+                pairNotice.text = when (result) {
+                    is PairingProtocol.SendResult.Ok -> "Paired — waiting for desktop to connect"
+                    is PairingProtocol.SendResult.Rejected ->
+                        if (result.code == "expired") {
+                            "QR code expired — press Regenerate on the desktop and scan again"
+                        } else {
+                            "Pairing rejected — scan a fresh QR code from the desktop"
+                        }
+                    is PairingProtocol.SendResult.Failed ->
+                        "Pairing failed; make sure the phone and desktop are on the same Wi-Fi network"
+                }
+            }
+        }, "pw-pair")
+        pairingThread = worker
+        worker.start()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_SCAN_PERMISSIONS) {
+            val granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (granted && pendingScanAfterPermission) {
+                pendingScanAfterPermission = false
+                launchScanner()
+            } else if (!granted) {
+                pendingScanAfterPermission = false
+                pairNotice.text = "Camera permission is required to scan the QR code."
+            }
+            return
+        }
         if (requestCode != REQUEST_PERMISSIONS) return
         val pass = pendingStartWithPasscode
         pendingStartWithPasscode = null
@@ -367,6 +513,12 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        pairingThread?.interrupt()
+        pairingThread = null
+        super.onDestroy()
+    }
+
     private fun refreshUi() {
         val running = SenderService.running
         statusView.text = listOf(SenderService.statusText, SenderService.orientationStatus)
@@ -379,9 +531,13 @@ class MainActivity : Activity() {
         stopButton.alpha = if (running) 1f else 0.45f
         passcodeEdit.isEnabled = !running
         passcodeEdit.alpha = if (running) 0.55f else 1f
+        deviceNameEdit.isEnabled = !running
+        deviceNameEdit.alpha = if (running) 0.55f else 1f
     }
 
     companion object {
         private const val REQUEST_PERMISSIONS = 4699
+        private const val REQUEST_SCAN_PERMISSIONS = 4700
+        private const val REQUEST_SCAN_QR = 4701
     }
 }
