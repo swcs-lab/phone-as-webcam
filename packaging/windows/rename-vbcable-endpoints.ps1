@@ -21,6 +21,8 @@
 param(
     [switch]$Restore,
     [switch]$NoServiceRestart,
+    [switch]$RestartAudioService,
+    [switch]$Elevate,
     [string]$BackupPath = (Join-Path $env:ProgramData 'phone-as-webcam\audio-endpoint-backup.json'),
     [string]$Root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio'
 )
@@ -48,8 +50,30 @@ function Test-IsAdministrator {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+if ($Elevate -and -not $WhatIfPreference -and -not (Test-IsAdministrator)) {
+    $argumentList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+    foreach ($switchName in @('Restore', 'NoServiceRestart', 'RestartAudioService')) {
+        if (Get-Variable -Name $switchName -ValueOnly) {
+            $argumentList += "-$switchName"
+        }
+    }
+    if ($PSBoundParameters.ContainsKey('BackupPath')) {
+        $argumentList += @('-BackupPath', "`"$BackupPath`"")
+    }
+    if ($PSBoundParameters.ContainsKey('Root')) {
+        $argumentList += @('-Root', "`"$Root`"")
+    }
+    try {
+        $child = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argumentList -Wait -PassThru
+        exit $child.ExitCode
+    } catch {
+        Write-Error "Elevation was cancelled or failed: $($_.Exception.Message)"
+        exit 1
+    }
+}
+
 if (-not $WhatIfPreference -and -not (Test-IsAdministrator)) {
-    Write-Error 'This script must run from an elevated PowerShell (Administrator).'
+    Write-Error 'This script must run from an elevated PowerShell (Administrator), or pass -Elevate.'
     exit 1
 }
 
@@ -200,6 +224,25 @@ function Get-TargetGroups {
     return $groups
 }
 
+function Remove-StaleBackupEntries {
+    param($Backup)
+    $entries = @($Backup.Entries)
+    if ($entries.Count -eq 0) { return }
+    $endpoints = @(Get-MmdevicesEndpoints)
+    $kept = @($entries | Where-Object {
+        $entry = $_
+        $null -ne ($endpoints | Where-Object {
+            $_.Flow -eq $entry.Flow -and $_.Guid -eq $entry.Guid
+        } | Select-Object -First 1)
+    })
+    if ($kept.Count -ne $entries.Count) {
+        $removed = $entries.Count - $kept.Count
+        $noun = if ($removed -eq 1) { 'entry' } else { 'entries' }
+        Write-Host "Pruned $removed stale endpoint backup $noun."
+    }
+    $Backup.Entries = $kept
+}
+
 function Add-BackupEntries {
     param($Backup, $Targets)
     $entries = @($Backup.Entries)
@@ -232,7 +275,11 @@ function Add-BackupEntries {
 }
 
 function Invoke-RestartAudioService {
-    if ($NoServiceRestart -or $WhatIfPreference) { return }
+    if ($WhatIfPreference -or $NoServiceRestart) { return }
+    if (-not $RestartAudioService) {
+        Write-Host 'Endpoint names will refresh after a reboot or after restarting the Windows Audio service (Audiosrv). No audio service was restarted automatically.'
+        return
+    }
     try {
         Restart-Service -Name Audiosrv -Force -ErrorAction Stop
         Write-Host 'Restarted Windows Audio service to refresh endpoint names.'
@@ -314,6 +361,7 @@ function Invoke-Rename {
     }
 
     $backup = Read-Backup
+    Remove-StaleBackupEntries $backup
     Add-BackupEntries $backup $targets
     Save-Backup $backup
 

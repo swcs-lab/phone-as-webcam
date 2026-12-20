@@ -26,6 +26,11 @@ The host's built-in detection still supports the original `CABLE Input` /
 - The setup shows `VB-CABLE-NOTICE.txt` before installation and requires the
   user to explicitly select the optional VB-CABLE component. It never installs
   the driver silently.
+- Both microphone tasks (`vbcable` and `renameendpoints`) are **unchecked by
+  default**. The host itself can be installed per-user without Administrator
+  elevation; the optional cable tasks request elevation. Selecting endpoint
+  renaming shows a confirmation warning because it changes names used by other
+  apps (OBS/Discord/VoiceMeeter) and restarts the Windows Audio service.
 - If written confirmation is not available, ship the host/setup without the
   bundled vendor binary and keep the manual download/selection guidance.
 
@@ -45,10 +50,14 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\build-installer.ps1
 ```
 
 The vendor setup runs interactively (unmodified) only when the user selects
-the VB-CABLE task. The endpoint rename helper runs elevated from the installer
-afterward; if VB-CABLE requires a reboot before its endpoints exist, run the
-installed **P.A.W. Microphone setup (name VB-CABLE endpoints)** Start Menu
-shortcut after reboot (it self-elevates), or rerun the setup.
+the VB-CABLE task. The endpoint rename helper runs only when the user selects
+the separate rename task, after confirming the warning; it self-elevates with
+`-Elevate` and restarts `Audiosrv` only with `-RestartAudioService`. If
+VB-CABLE requires a reboot before its endpoints exist (or you run the Start
+Menu shortcut manually), run the installed **P.A.W. Microphone setup (name
+VB-CABLE endpoints)** shortcut after reboot, or rerun the setup with the rename
+task selected. The manual shortcut does not restart the Windows Audio service
+automatically; reboot or restart `Audiosrv` to refresh names.
 
 `-WhatIf` on `rename-vbcable-endpoints.ps1` inspects the endpoint registry
 without writing anything or requiring elevation:
@@ -65,12 +74,18 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\rename-vbcable-endp
   applied P.A.W. names); custom names and auxiliary `CABLE In 16ch` endpoints
   are left alone.
 - Writes the endpoint `Properties` friendly-name and device-description values
-  to the new names, saves originals to
-  `C:\ProgramData\phone-as-webcam\audio-endpoint-backup.json`, and restarts the
-  Windows Audio service (or warns to reboot).
+  to the new names and saves originals (including whether each property
+  existed) to `C:\ProgramData\phone-as-webcam\audio-endpoint-backup.json`.
+  The exact property set should still be confirmed against a manual
+  `mmsys.cpl` rename on a clean Windows VM before release. Stale backup entries
+  for endpoints that no longer exist are pruned on the next rename.
+- Does not restart the Windows Audio service unless `-RestartAudioService` is
+  passed; otherwise it prints that a reboot or `Audiosrv` restart is needed.
+  The installer asks for confirmation before passing `-RestartAudioService`.
 - `-Restore` restores only endpoints whose names still match what the helper
   applied, and removes backup entries it restores.
-- Requires Administrator when applying/restoring. `-WhatIf` is read-only.
+- Requires Administrator when applying/restoring, or pass `-Elevate` to
+  self-elevate via UAC. `-WhatIf` is read-only.
 
 Endpoint GUIDs are generated per driver install, so the helper discovers them
 by adapter/device instance instead of hardcoding GUIDs. A VB-CABLE driver

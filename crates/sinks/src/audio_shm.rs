@@ -15,7 +15,11 @@
 //! This publisher mirrors the video [`crate::CrossSessionShmPublisher`]
 //! lifecycle: a fresh backing file per host run, an atomically replaced pointer
 //! file, and stale-file cleanup. It uses ordinary file writes (no new `unsafe`
-//! code); the file cache is coherent with the driver's mapped section view.
+//! code). Note: the driver maps the same backing file with
+//! `ZwMapViewOfSection`; Windows does not guarantee coherence between file I/O
+//! and a mapped section view, so the `write_frame` ordering here is not a
+//! proven cross-process memory-ordering contract. The driver/transport needs
+//! validation before any production claim.
 
 use std::{
     fs::{

@@ -40,7 +40,8 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
@@ -57,8 +58,8 @@ UninstallDisplayIcon={app}\{#AppExeName}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "vbcable"; Description: "Install official VB-CABLE virtual audio driver (third-party, unmodified package; may ask you to reboot)"; GroupDescription: "Microphone support (optional):"; Flags: unchecked
-Name: "renameendpoints"; Description: "Name the standard VB-CABLE endpoints ""phone as webcam microphone"" (recording) and ""phone as webcam playback"" (playback)"; GroupDescription: "Microphone support (optional):"
+Name: "vbcable"; Description: "Install official VB-CABLE virtual audio driver (third-party, unmodified package; may ask you to reboot)"; GroupDescription: "Microphone support (optional, requires Administrator):"; Flags: unchecked
+Name: "renameendpoints"; Description: "Rename standard VB-CABLE endpoints to ""phone as webcam microphone"" and ""phone as webcam playback"" (changes existing OBS/Discord/VoiceMeeter endpoint names; requires Administrator)"; GroupDescription: "Microphone support (optional, requires Administrator):"; Flags: unchecked
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
@@ -74,13 +75,18 @@ Name: "{group}\VB-CABLE third-party notice"; Filename: "{app}\VB-CABLE-NOTICE.tx
 
 [Run]
 Filename: "{tmp}\vbcable\{#VendorInstallerName}"; StatusMsg: "Running the official VB-CABLE installer..."; Flags: waituntilterminated; Tasks: vbcable
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename-vbcable-endpoints.ps1"""; StatusMsg: "Naming the P.A.W. microphone endpoints..."; Flags: waituntilterminated runhidden; Tasks: renameendpoints
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename-vbcable-endpoints.ps1"" -RestartAudioService -Elevate"; StatusMsg: "Naming the P.A.W. microphone endpoints..."; Flags: waituntilterminated runhidden; Tasks: renameendpoints
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename-vbcable-endpoints.ps1"" -Restore"; RunOnceId: "PawRestoreVbCableEndpointNames"; Flags: waituntilterminated runhidden
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename-vbcable-endpoints.ps1"" -Restore -Elevate"; RunOnceId: "PawRestoreVbCableEndpointNames"; Flags: waituntilterminated runhidden
 
 [Code]
-function InitializeSetup(): Boolean;
+function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if (CurPageID = wpSelectTasks) and WizardIsTaskSelected('renameendpoints') then
+  begin
+    if MsgBox('Renaming VB-CABLE endpoints changes names used by other apps such as OBS, Discord or VoiceMeeter and restarts the Windows Audio service, which may interrupt active audio or calls.' + #13#10#13#10 + 'Continue?', mbConfirmation, MB_YESNO) <> IDYES then
+      Result := False;
+  end;
 end;
