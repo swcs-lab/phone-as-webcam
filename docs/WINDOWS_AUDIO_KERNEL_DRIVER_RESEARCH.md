@@ -110,6 +110,52 @@ That is the wall.
   on a lab machine. See the
   [Sysvad virtual audio driver sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/).
 
+### Evaluated third-party open-source option: Virtual-Audio-Driver
+
+[`VirtualDrivers/Virtual-Audio-Driver`](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
+(MikeTheTech) was reviewed as a possible shortcut or starting point. It is a
+Sysvad-derived WDM/PortCls WaveRT driver exposing a virtual speaker (`Virtual
+Audio Driver by MTT`) and a virtual microphone (`Virtual Mic Driver by MTT`).
+Original code is MIT-licensed; the Microsoft Sysvad sample portions are MS-PL
+and the repository includes the required `THIRD_PARTY_NOTICES.md`.
+
+Key findings (checked against source, the 25.7.14 release package and its
+issue tracker on 2026-12-20):
+
+- **It does not solve the Windows signing wall.** The 25.7.14 release is signed
+  by the SignPath Foundation with a GlobalSign code-signing certificate.
+  `signtool verify /pa` succeeds, but `signtool verify /kp` (kernel policy)
+  fails: it is Authenticode-signed, not Microsoft attestation-signed. The README
+  still requires test signing, and users report Code 52 on normal Secure Boot
+  machines unless `testsigning` is enabled. The maintainer states in issue #15
+  that they are stuck in Microsoft attestation and need funding to complete it.
+  So it is in the same position as our Option B, not an alternative to it.
+- **It is not a loopback microphone.** The capture path's `WriteBytes()` in
+  `Source/Main/minwavertstream.cpp` zero-fills the capture buffer (silence);
+  there is no path copying rendered speaker audio into the microphone endpoint.
+  Issue #18 reports blank audio from the virtual mic. The README's "custom
+  named pipes, shared memory buffers, direct integration" is offered as a paid
+  custom build, not shipped in the open repository.
+- **It is a separate device set, not a host-fed microphone.** There is no
+  documented IPC contract in the repository for a host process to publish PCM
+  into the mic; adding one would be our own work. The project does expose
+  formats from 8 kHz to 192 kHz and a speaker/mic topology, which is useful as
+  a reference for endpoint/format design.
+- **Compatibility caveat.** The source INF targets `NT$ARCH$.10.0...22000`
+  (Windows 11), while the README claims Windows 10 1903+; issue #23 reports the
+  signed package fails on Windows 10 build 19045. The CI workflow also has
+  workaround steps (placeholder `infverif.dll`, dummy ARM64 catalog) that are
+  not a substitute for real driver validation.
+- **Licensing and clean-room impact.** Because it is derived from Sysvad under
+  MS-PL, adopting or copying its driver code into this MIT/Apache-2.0 project
+  would require retaining MS-PL notices and reviewing compatibility with the
+  project's clean-room policy. Using the prebuilt package would still fail
+  Secure Boot without Microsoft signing and would not feed our PCM anyway.
+- **Bottom line:** useful as a public reference for Sysvad-style endpoint
+  topology and formats, and as evidence that SignPath OSS signing alone does
+  not satisfy Windows kernel signing. It is not a usable drop-in virtual
+  microphone for P.A.W. and does not change the Option A/B/C/D decision.
+
 ## 3. Current reality in the repository
 
 - **Option A (shipped):** the host routes decoded PCM through `cpal` into an
@@ -370,6 +416,7 @@ For an independent, open-source project like P.A.W.:
 | Optional integrated cable installation | **Investigate under vendor terms** |
 | Programmable OEM SDK / vendor driver | **Evaluate for FR-005** |
 | Native driver development (Option B) | **Retain as experimental** |
+| Third-party OSS driver (Virtual-Audio-Driver) | **Reference only; not a signing shortcut** |
 | Purchasing an EV certificate | **Defer until the driver is validated** |
 | Disabling Secure Boot for users | **Reject** |
 
@@ -412,5 +459,10 @@ During the research (before this document was added):
 - [Microsoft: HLK — select target to test](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/getstarted/step-5--select-target-to-test)
 - [VB-Audio: Licensing](https://vb-audio.com/Services/licensing.htm)
 - [VB-Audio: Terms of use](https://shop.vb-audio.com/en/content/3-Terms-of-use)
+- [VirtualDrivers/Virtual-Audio-Driver (GitHub)](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
+- [Virtual-Audio-Driver 25.7.14 signed release](https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/tag/25.7.14)
+- [Virtual-Audio-Driver issue #15 — driver signature problem](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/15)
+- [Virtual-Audio-Driver issue #18 — blank audio from virtual mic](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/18)
+- [Virtual-Audio-Driver issue #23 — signed driver build restriction](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/23)
 - Repository: [`sinks/win-vmic/README.md`](../sinks/win-vmic/README.md) and [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md)
 - Repository: [`docs/FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) (FR-002, FR-005)
