@@ -1932,6 +1932,7 @@ mod tests {
         assert!(poisoned_reader.read_into(&mut out).is_err());
     }
 
+    #[cfg(windows)]
     fn unique_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(unique_name(label));
         std::fs::create_dir_all(&dir).unwrap();

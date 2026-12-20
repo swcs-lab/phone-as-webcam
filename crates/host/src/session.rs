@@ -2389,8 +2389,9 @@ mod tests {
         VideoFrame,
         FLAG_AUDIO_AVAILABLE,
     };
+    #[cfg(windows)]
+    use phone_as_webcam_sinks::CrossSessionShmReader;
     use phone_as_webcam_sinks::{
-        CrossSessionShmReader,
         ShmFramePublisher,
         ShmFrameReader,
     };

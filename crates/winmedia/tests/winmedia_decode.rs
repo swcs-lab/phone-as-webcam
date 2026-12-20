@@ -1,6 +1,7 @@
 //! Integration tests for the Media Foundation decoder backend using small
 //! synthetic H.264/HEVC Annex B fixtures generated from a test pattern.
 
+#![cfg(windows)]
 #![allow(
     clippy::assert_is_empty,
     clippy::unwrap_used,
