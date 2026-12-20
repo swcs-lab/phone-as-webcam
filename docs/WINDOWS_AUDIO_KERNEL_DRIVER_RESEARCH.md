@@ -260,29 +260,61 @@ Important caveats and gates:
   ship on `0.9.8.1` for this use case; wait for a signed release containing
   #200/#203/#209 and retest.
 - **Still a kernel-mode dependency with a large blast radius.** usbip-win2 is a
-  UDE USB host controller + upper filter driver; installing/removing it
-  restarts all USB 3.0 hubs and touches all USB devices, and driver bugs can
-  bugcheck the machine. It is signed and open source, but it is our
-  dependency to track and validate (not our own driver to certify).
+  UDE USB host controller + companion filter driver (`usbip2_ude` +
+  `usbip2_filter`). Its default filter package is a device-specific Extension
+  INF matching the shared hardware ID `USB\ROOT_HUB30`, **not** a class-wide
+  upper filter; because every USB 3.0 root hub exposes that HWID, the package
+  still binds to all physical and virtual root hubs, which is why the default
+  installer restarts all USB 3.0 hubs. At runtime the filter checks
+  `is_above_vhci` and passes physical hubs through, but install/removal and
+  PnP restarts still touch them. HIDMaestro demonstrates a narrower approach:
+  reuse the official signed `usbip2_filter.sys` as a pinned-hash service listed
+  in `UpperFilters` of **only** its own virtual root hub, restarting only that
+  hub once when no device is attached (HIDMaestro issue #76 fix). That avoids
+  knocking physical peripherals offline, but it is an unofficial installation
+  path (do not modify/re-sign the driver binary; preserve/verify its Microsoft
+  signature and hash, and test uninstall/upgrade). If we use the official
+  installer, expect the all-USB-3-hub restart; if we scope it ourselves, budget
+  for installer validation. Either way driver bugs can bugcheck the machine —
+  it is a dependency we track, not our own driver to certify.
 - **"Tiny TCP server" understates the work.** We would implement the USB/IP
   1.1.1 protocol (DEVLIST/IMPORT/SUBMIT/UNLINK, ISO packet descriptors) plus a
   UAC1 USB device stack, class requests, endpoint scheduling, and a jitter
   buffer/drift clock at 1 ms USB frames. It is all user mode and Rust, but it
   is a real subsystem, not a weekend adapter.
+- **ISO IN URB pacing and the `QueryBusTime` 20 ms drain trap.** Windows
+  `usbaudio.sys` pipelines isochronous IN URBs (roughly 20 ms of 1 ms frames).
+  First, the usbip2 root-hub filter must be present on the virtual host
+  controller so `QueryBusTime` is answered; without it, issue #207 / HIDMaestro
+  #76 measured `usbaudio.sys` draining/refilling endpoints in 20 ms bursts
+  (the ultimate cause there was the missing filter, not TCP timing). Second,
+  our USB/IP server must still **pace ISO URB completions to real wall-clock
+  1 ms USB frame intervals** (honoring `start_frame` / packet windows) rather
+  than returning each URB as soon as it arrives over loopback TCP; fill empty
+  jitter-buffer slots with zero-filled silence frames. Process control/bulk
+  submissions asynchronously while ISO completions are waiting, and implement
+  UNLINK cancellation so a pending ISO URB cannot stall the connection. Use
+  usbip-win2's `--receive-mode=low-latency` option if needed and validate with
+  a sustained capture test.
 - **Audio timing/quality must be measured locally.** Loopback avoids network
   latency, but Windows URB scheduling, 1 ms ISO packets, TCP scheduling and
-  host decode jitter need a sustained capture test (dropouts, latency, CPU);
-  use `--receive-mode=low-latency` if needed. Do not assume a UAC1 microphone
-  built from a naive datagram loop will be glitch-free.
-- **Naming/lifecycle must be verified on Windows.** Confirm the exact display
-  name Windows derives from `iProduct`/interface strings (it may become
-  `Microphone (P.A.W: Pixel 8)`), keep serials unique and stable (usbip-win2
-  limits the attach serial override to 15 alphanumeric ASCII characters), and
-  test detach/reattach cleanup, endpoint re-enumeration, and two simultaneous
-  virtual microphones. Current vhci device ACL comments indicate attach may
-  not require UAC elevation, but verify on the target release. Bundling the
-  official usbip-win2 installer would also require BSD-2 attribution/notice
-  and its own admin/reboot UX.
+  host decode jitter need a sustained capture test (dropouts, latency, CPU).
+  Do not assume a UAC1 microphone built from a naive datagram loop will be
+  glitch-free.
+- **Naming/lifecycle must be verified on Windows.** `wdma_usb.inf` /
+  `usbaudio.sys` typically derives the recording endpoint name as
+  `<Input Terminal or interface name> (<USB iProduct>)`, e.g.
+  `Microphone (P.A.W: Pixel 8)`; setting the UAC1 Input Terminal `iTerminal`
+  string equal to `iProduct` may duplicate it (`P.A.W: Pixel 8 (P.A.W: Pixel
+  8)`), so test `iTerminal = 0` vs a distinct terminal string. Confirm exact
+  formatting across Windows 11 Sound Settings, Device Manager, WASAPI, and
+  Chromium/Electron/Zoom pickers during the spike. Keep serials unique and
+  stable (usbip-win2 limits the attach serial override to 15 alphanumeric
+  ASCII characters), and test detach/reattach cleanup, endpoint
+  re-enumeration, and two simultaneous virtual microphones. Current vhci
+  device ACL comments indicate attach may not require UAC elevation, but
+  verify on the target release. Bundling or reusing usbip-win2 requires BSD-2
+  attribution/notice and its own admin/reboot UX.
 - **Decision:** keep it as a serious **Option F prototype** gated on the next
   signed usbip-win2 release (expected after January 2027), alongside the SAR
   0.14.0+ spike. It could satisfy FR-005 branding and per-device isolation
@@ -685,6 +717,7 @@ During the research (before this document was added):
 - [usbip-win2 issue #181 — loopback UAC1 composite audio device and usbaudio.sys](https://github.com/vadimgrn/usbip-win2/issues/181)
 - [usbip-win2 issue #207 — UAC1 isochronous audio over usbip2_ude](https://github.com/vadimgrn/usbip-win2/issues/207)
 - [usbip-win2 issue #209 — 0.9.8.1 PFN_LIST_CORRUPT fix on develop](https://github.com/vadimgrn/usbip-win2/issues/209)
+- [HIDMaestro issue #76 — 20 ms `usbaudio.sys` drain cadence and the missing root-hub filter](https://github.com/hifihedgehog/HIDMaestro/issues/76)
 - [USB/IP protocol documentation](https://www.kernel.org/doc/html/latest/usb/usbip_protocol.html)
 - Repository: [`sinks/win-vmic/README.md`](../sinks/win-vmic/README.md) and [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md)
 - Repository: [`docs/FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) (FR-002, FR-005)
