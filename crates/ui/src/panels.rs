@@ -930,6 +930,7 @@ pub(crate) fn build_pairing_modal(ui: &Ui) -> AnyElement {
     let u_dialog_cancel = ui.clone();
     dialog()
         .label("Pair a phone")
+        .animation(ModalAnimation::Fade)
         .auto_focus(true)
         .close_on_escape(true)
         .on_cancel(move || u_dialog_cancel.cancel_pairing())
@@ -1021,6 +1022,7 @@ pub(crate) fn build_passcode_modal(ui: &Ui) -> AnyElement {
     // the dialog, returns focus on close, and reports Escape/back via `on_cancel`.
     dialog()
         .label("Passcode required")
+        .animation(ModalAnimation::Fade)
         .auto_focus(true)
         .close_on_escape(true)
         .on_cancel(move || u_dialog_cancel.cancel_passcode_modal())
