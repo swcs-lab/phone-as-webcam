@@ -5,7 +5,7 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
 `docs/ANDROID_PROTOCOL_SPEC.md` and the desktop host.
 
 - **App label:** `phone-as-webcam`
-- **Package / applicationId:** `dev.phoneaswebcam.sender`
+- **Application ID (APK package):** `id.web.studyworkchillsleep.phoneaswebcam` (Kotlin namespace: `dev.phoneaswebcam.sender`)
 - **Language:** Kotlin + small C++20 JNI module (libopus, BSD; see
   `app/src/main/cpp/third_party/opus/COPYING`). Third-party wire identifier
   `_iriunwebcam._tcp.` is kept only for DNS-SD discovery compatibility; no
@@ -117,9 +117,9 @@ adb -s d99ec650 push android\app\build\outputs\apk\debug\app-debug.apk /data/loc
 adb -s d99ec650 shell "su -c 'pm install -r /data/local/tmp/pw.apk'"
 adb -s d99ec650 shell "rm -f /data/local/tmp/pw.apk"
 # Optional permission grants for automated tests (UI also requests them):
-adb -s d99ec650 shell pm grant dev.phoneaswebcam.sender android.permission.CAMERA
-adb -s d99ec650 shell pm grant dev.phoneaswebcam.sender android.permission.RECORD_AUDIO
-adb -s d99ec650 shell pm grant dev.phoneaswebcam.sender android.permission.POST_NOTIFICATIONS
+adb -s d99ec650 shell pm grant id.web.studyworkchillsleep.phoneaswebcam android.permission.CAMERA
+adb -s d99ec650 shell pm grant id.web.studyworkchillsleep.phoneaswebcam android.permission.RECORD_AUDIO
+adb -s d99ec650 shell pm grant id.web.studyworkchillsleep.phoneaswebcam android.permission.POST_NOTIFICATIONS
 ```
 
 The reference app (if installed) listens on 4697/4699 too; force-stop it before

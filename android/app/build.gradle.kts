@@ -12,7 +12,7 @@ android {
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "dev.phoneaswebcam.sender"
+        applicationId = "id.web.studyworkchillsleep.phoneaswebcam"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
