@@ -156,6 +156,67 @@ issue tracker on 2026-12-20):
   not satisfy Windows kernel signing. It is not a usable drop-in virtual
   microphone for P.A.W. and does not change the Option A/B/C/D decision.
 
+### Evaluated third-party open-source option: Synchronous Audio Router
+
+[`eiz/SynchronousAudioRouter`](https://github.com/eiz/SynchronousAudioRouter)
+(SAR) was reviewed next. It is the closest prior art to FR-005: a Windows
+audio driver that lets a user-mode **host** create an unlimited number of
+playback and recording endpoints at runtime with custom names, alongside an
+ASIO driver that lets a DAW be that host.
+
+Key findings (checked against the `vnext` source tree, tags, releases and
+issue tracker on 2026-12-20):
+
+- **Best architectural match so far for dynamic per-device endpoints.** The
+  `driver/docs/behavior.md` specification (MIT-licensed, 2026) describes a
+  generic host/endpoint model: the driver creates endpoints on request from a
+  user-mode host; applications and the host exchange PCM through a shared
+  memory section plus a register table and notification events; the driver
+  never touches samples and the host is the clock. Endpoint names are supplied
+  by the host (up to 63 UTF-16 chars), channel counts 1-32, integer PCM at a
+  host-chosen sample rate/bit depth. That could support `P.A.W: <device>`
+  capture endpoints for FR-005, with our host acting as the host instead of a
+  DAW.
+- **It does not currently give us a usable signed release.** The repository's
+  README says "Releases from 0.14.0 on carry a driver signed by Microsoft" and
+  the vnext tree is version `0.14.0`, with a Rust driver rewrite merged
+  2026-12-10 and an EV/KeyLocker + Partner Center attestation release workflow
+  merged 2026-12-10. However, GitHub tags/releases stop at `v0.13.2` (unsigned,
+  test-signing required); there is no `v0.14.0` release artifact yet as of
+  2026-12-20. The older `v0.13.1` (2018) release is reported broken on Windows
+  11 (issue #120), and issue #86 has years of "still unsigned" reports. So the
+  signed future is real but not yet downloadable.
+- **The signed target requires the same Microsoft attestation we already
+  identified.** `BUILDING.md` explicitly describes the EV certificate +
+  Partner Center attestation flow and says the build itself only produces an
+  unsigned submission-ready package. SAR proves the path is practical for a
+  small project, but does not remove the signing cost; adopting their signed
+  release would instead make us depend on their release cadence.
+- **The host contract is real work.** To use SAR without a DAW, P.A.W. would
+  have to implement the SAR host side: open the control interface, negotiate
+  the buffer layout, allocate/map the shared section, maintain the register
+  table, handle notification events, create/remove endpoints and keep the
+  audio clock running. That is simpler than writing a kernel driver and does
+  not require our own EV certificate, but it is a substantial user-mode
+  project with its own compatibility and failure-mode risks. The reference
+  host implementation (`SarAsio`) is GPLv3; the kernel driver and behavior
+  spec are MIT, so we would implement our own host from the MIT spec rather
+  than copy GPLv3 code. The `SarConfigure`/installer path and the README's
+  ASIO/DAW workflow are aimed at DAW users, not an embeddable webcam host.
+- **Platform limits.** The vnext driver is x64, Windows 10 2004+ and Windows
+  11 only (no ARM64 yet). The signed MSI installer requires administrator
+  approval; endpoint lifetime and audio routing are tied to the host process.
+  The physical-ASIO-clock requirement in the SAR README is a property of the
+  SAR ASIO plugin use case, not a hard requirement of the driver itself, but
+  our host would still need to provide a correct clock/buffer schedule.
+- **Bottom line:** SAR is worth a **targeted feasibility spike once a
+  Microsoft-signed 0.14.0 or later release is actually published**: test on a
+  clean Windows 11 Secure Boot machine, then attempt a minimal host client
+  that creates a named recording endpoint and feeds 48 kHz mono PCM into it.
+  Until then it is reference architecture, not a shipping option, and it does
+  not replace Option A. If it works, it could be the shortest path to FR-005
+  without owning a kernel driver.
+
 ## 3. Current reality in the repository
 
 - **Option A (shipped):** the host routes decoded PCM through `cpal` into an
@@ -417,6 +478,7 @@ For an independent, open-source project like P.A.W.:
 | Programmable OEM SDK / vendor driver | **Evaluate for FR-005** |
 | Native driver development (Option B) | **Retain as experimental** |
 | Third-party OSS driver (Virtual-Audio-Driver) | **Reference only; not a signing shortcut** |
+| Third-party OSS driver (Synchronous Audio Router) | **Spike once signed 0.14.0 ships; candidate for FR-005** |
 | Purchasing an EV certificate | **Defer until the driver is validated** |
 | Disabling Secure Boot for users | **Reject** |
 
@@ -464,5 +526,11 @@ During the research (before this document was added):
 - [Virtual-Audio-Driver issue #15 — driver signature problem](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/15)
 - [Virtual-Audio-Driver issue #18 — blank audio from virtual mic](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/18)
 - [Virtual-Audio-Driver issue #23 — signed driver build restriction](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/23)
+- [eiz/SynchronousAudioRouter (GitHub)](https://github.com/eiz/SynchronousAudioRouter)
+- [SynchronousAudioRouter releases](https://github.com/eiz/SynchronousAudioRouter/releases)
+- [SynchronousAudioRouter BUILDING.md — signing and release flow](https://github.com/eiz/SynchronousAudioRouter/blob/vnext/BUILDING.md)
+- [SynchronousAudioRouter driver behavioral specification](https://github.com/eiz/SynchronousAudioRouter/blob/vnext/driver/docs/behavior.md)
+- [SynchronousAudioRouter issue #86 — SAR still unsigned](https://github.com/eiz/SynchronousAudioRouter/issues/86)
+- [SynchronousAudioRouter issue #120 — signed driver update request](https://github.com/eiz/SynchronousAudioRouter/issues/120)
 - Repository: [`sinks/win-vmic/README.md`](../sinks/win-vmic/README.md) and [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md)
 - Repository: [`docs/FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) (FR-002, FR-005)
