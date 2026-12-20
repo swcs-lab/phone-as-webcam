@@ -1400,13 +1400,22 @@ pub fn run_audio_devices() -> Result<(), HostError> {
             println!("      meeting-app microphone: {capture}");
         }
     }
+    if let Some(device) = devices
+        .iter()
+        .find(|device| device.is_default && device.microphone_capable)
+    {
+        println!(
+            "[audio] warning: \"{}\" is both a microphone route and your Windows default playback device. Set speakers/headphones as the default so other apps do not play into the microphone route.",
+            device.name
+        );
+    }
     if has_microphone_target {
         println!(
-            "[audio] [microphone] marks a virtual-cable render endpoint. Use one with --audio-output \"<name or substring>\" (for example --audio-output \"CABLE Input\"), then choose its paired capture endpoint as the microphone in your meeting app. Secure Boot stays on."
+            "[audio] [microphone] marks a virtual-audio-cable render endpoint. Use one with --audio-output \"<name or substring>\" (for example --audio-output \"phone as webcam playback\" or \"CABLE Input\"), then choose its paired capture endpoint (for example phone as webcam microphone) as the microphone in your meeting app. Secure Boot stays on."
         );
     } else {
         println!(
-            "[audio] no virtual audio cable output found; install a Windows-signed virtual audio cable (for example VB-Cable, VoiceMeeter or Virtual Audio Cable), then rerun audio-devices. Secure Boot stays on."
+            "[audio] no virtual audio cable output found; install a Windows-signed virtual audio cable (for example VB-Cable via the P.A.W. Windows setup, VoiceMeeter or Virtual Audio Cable), then rerun audio-devices. Secure Boot stays on."
         );
     }
     Ok(())

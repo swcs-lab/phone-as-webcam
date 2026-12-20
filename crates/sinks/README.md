@@ -8,7 +8,13 @@ this crate owns device/mapping I/O.
 ## Audio output (`audio`)
 
 - `list_output_devices()` enumerates `cpal` output devices (WASAPI on Windows)
-  with index, name, default marker, default sample format/channels/rate.
+  with index, stable backend ID, name, default marker, default sample
+  format/channels/rate, and virtual-cable pairing metadata (`microphone_capable`,
+  `microphone_capture`, `microphone_capture_id`). Pairing matches normalised
+  names, `Input`/`Output` swaps, the P.A.W. renamed endpoints
+  (`phone as webcam playback` ↔ `phone as webcam microphone`), newer
+  Voicemeeter `Out B1`/`Out B2` names, and the `VB-Audio`/virtual-cable markers.
+  `list_capture_devices()` lists capture endpoint names for manual pairing.
 - `AudioOutput::start(&AudioSelection, capacity_samples, DriftConfig)` selects
   the system default device or the first device whose name contains a
   case-insensitive substring (ASCII), opens its default output config, creates a

@@ -98,13 +98,15 @@ pub fn App() -> impl IntoElement {
     // send Stop and wait briefly for the session thread to finish.
     let ui_quit = ui.clone();
     desktop::on_app_quit(move || {
+        // The quit callback is FnMut, so each invocation needs its own handle.
+        #[allow(clippy::redundant_clone)]
         let ui_quit = ui_quit.clone();
         async move {
             ui_quit.shutdown();
         }
     });
 
-    let ui_build = ui.clone();
+    let ui_build = ui;
     let slot_build = preview_slot;
     let content = move || build_root(ui_build.clone(), slot_build.clone());
     app_window().id("main").title(APP_TITLE).content(content)

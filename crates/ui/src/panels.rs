@@ -20,6 +20,7 @@ use crate::{
         has_microphone_target,
         is_microphone_route,
         microphone_capture_hint,
+        microphone_route_default_playback_warning,
         microphone_status,
         suggested_microphone_choice,
         truncate_label,
@@ -279,7 +280,6 @@ fn build_audio_rows(ui: &Ui) -> Vec<AnyElement> {
             let label = audio_choice_label(&choice, &devices);
             let on_press = {
                 let ui = ui.clone();
-                let choice = choice.clone();
                 move || ui.set_audio_choice(choice.clone())
             };
             action_button(label, selected)
@@ -624,6 +624,7 @@ fn build_microphone_panel(ui: &Ui) -> View {
     let u_guide = ui.clone();
     let u_rescan = ui.clone();
     let u_use = ui.clone();
+    let u_manual = ui.clone();
     panel("Audio & microphone")
         .child(
             view()
@@ -728,6 +729,16 @@ fn build_microphone_panel(ui: &Ui) -> View {
                     )
                 };
                 rows.push(hint_text(tip).into_element());
+                if let Some(warning) =
+                    microphone_route_default_playback_warning(&choice, &devices)
+                {
+                    rows.push(
+                        text(warning)
+                            .text_size(px(11.0))
+                            .text_color(move || theme().destructive)
+                            .into_element(),
+                    );
+                }
                 rows
             } else {
                 vec![
@@ -737,15 +748,15 @@ fn build_microphone_panel(ui: &Ui) -> View {
                         .text_color(move || theme().foreground)
                         .into_element(),
                     hint_text(
-                        "1. Install a Windows-signed virtual audio cable such as VB-Cable, VoiceMeeter or Virtual Audio Cable. Secure Boot can stay on — the cable's signed driver is already trusted by Windows. The host never downloads or installs drivers.",
+                        "1. Install the Windows-signed VB-CABLE driver. The P.A.W. Windows setup can bundle the official VB-CABLE package with your consent; you can also install VB-Cable, VoiceMeeter or Virtual Audio Cable yourself. Secure Boot can stay on.",
                     )
                     .into_element(),
                     hint_text(
-                        "2. Press Rescan, then select the cable's render endpoint (for example CABLE Input) under Audio output.",
+                        "2. Press Rescan, then select the cable's render endpoint (for example phone as webcam playback or CABLE Input) under Audio output.",
                     )
                     .into_element(),
                     hint_text(
-                        "3. In Zoom, Teams, Discord, Google Meet or OBS, choose the cable's capture endpoint (for example CABLE Output) as the microphone. Speakers/headphones still work without a cable.",
+                        "3. In Zoom, Teams, Discord, Google Meet or OBS, choose the cable's capture endpoint (for example phone as webcam microphone or CABLE Output) as the microphone. Speakers/headphones still work without a cable.",
                     )
                     .into_element(),
                     {
@@ -757,6 +768,61 @@ fn build_microphone_panel(ui: &Ui) -> View {
                 ]
             }
         }))
+        .child(dynamic(move || build_manual_pairing(&u_manual)))
+}
+
+fn build_manual_pairing(ui: &Ui) -> View {
+    let captures = ui.audio_captures.get();
+    if captures.is_empty() {
+        return view();
+    }
+    let choice = ui.audio_choice.get();
+    let devices = ui.audio_devices.get();
+    let open = ui.audio_manual_open.get();
+    let render = match &choice {
+        AudioChoice::Device(name) => Some(name.clone()),
+        _ => None,
+    };
+    let selected_capture = render
+        .as_ref()
+        .and_then(|name| devices.iter().find(|device| device.name == *name))
+        .and_then(|device| device.microphone_capture.clone());
+    let toggle_ui = ui.clone();
+    let mut root = view().flex_col().gap(px(4.0)).child(
+        action_button(
+            if open {
+                "Hide capture list"
+            } else {
+                "Pair capture manually"
+            },
+            false,
+        )
+        .h(px(28.0))
+        .px(px(10.0))
+        .on_press(move || toggle_ui.toggle_manual_capture_list()),
+    );
+    if open {
+        if render.is_some() {
+            for capture in captures {
+                let selected = selected_capture.as_deref() == Some(capture.as_str());
+                let pair_ui = ui.clone();
+                let capture_for_press = capture.clone();
+                root = root.child(
+                    action_button(capture, selected)
+                        .w_full()
+                        .h(px(28.0))
+                        .justify_start()
+                        .selected(selected)
+                        .on_press(move || pair_ui.pair_capture_manually(capture_for_press.clone())),
+                );
+            }
+        } else {
+            root = root.child(hint_text(
+                "Select the cable's playback device under Audio output first, then choose its capture endpoint here.",
+            ));
+        }
+    }
+    root
 }
 
 fn build_controls_panel(ui: &Ui) -> View {

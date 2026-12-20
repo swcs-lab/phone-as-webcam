@@ -332,25 +332,30 @@ output on the next connection. In
 - `restore_audio_choice` does the same when a saved device is not found.
 
 If the saved device was a virtual cable microphone route, falling back to
-`System default` can route phone audio to speakers (or to another endpoint
-without a paired capture side) instead of degrading to "not routed". The
-current behavior is intentional as a general output fallback but should be
-revisited for microphone routes.
+`System default` could route phone audio to speakers (or to another endpoint
+without a paired capture side) instead of degrading to "not routed". **Fixed:**
+the host now shows **Not routed**, keeps the saved file for automatic restoration
+when the endpoint returns, and persists stable endpoint IDs.
 
-### 4.4 Option A polish gaps identified
+### 4.4 Option A polish gaps identified (implemented in the current Windows phase)
 
 - Persist render and capture endpoint **IDs** independently, with names used
-  for display. `cpal` 0.18.2 already exposes device IDs; Windows 11 24H2 also
-  provides an optional
-  [stable audio endpoint identifier](https://learn.microsoft.com/en-us/windows/win32/coreaudio/pkey-audioendpoint-stableid)
-  designed to survive many driver updates.
-- Support manual pairing when automatic detection fails.
-- Warn when a microphone cable is also the default playback device.
+  for display; `cpal` 0.18.2 exposes device IDs and Windows endpoint IDs survive
+  friendly-name renames.
+- Support manual pairing when automatic detection fails (`Pair capture
+  manually`, stored in `audio-pairings.txt`).
+- Warn when a microphone cable is also the default playback device (GUI and
+  `audio-devices` CLI).
 - Prevent a missing saved microphone route from automatically falling back to
   speakers.
-- Add an explicit microphone test that verifies the capture side.
-- Investigate optional VB-CABLE installation under the vendor's distribution
-  terms.
+- Recognise renamed `phone as webcam playback` ↔ `phone as webcam microphone`
+  endpoints (including bare names without the VB-Audio adapter suffix) while
+  keeping full support for the baseline `CABLE Input`/`CABLE Output` pair.
+- Ship the optional official VB-CABLE package in `packaging/windows/` behind
+  explicit consent + attribution, with an elevated, backed-up and reversible
+  registry rename helper; written VB-Audio confirmation remains a release gate.
+- Still open: an explicit capture-side microphone test in the GUI and real-app
+  verification on a clean Windows 11 VM.
 
 ### 4.5 Native driver readiness findings (Option B)
 

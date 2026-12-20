@@ -27,6 +27,7 @@ use phone_as_webcam_ui::model::*;
 fn device(name: &str, is_default: bool) -> AudioDeviceInfo {
     AudioDeviceInfo {
         index: 0,
+        id: Some(format!("render:{name}")),
         name: name.to_owned(),
         is_default,
         sample_format: "F32".to_owned(),
@@ -34,6 +35,7 @@ fn device(name: &str, is_default: bool) -> AudioDeviceInfo {
         sample_rate: 48_000,
         microphone_capable: false,
         microphone_capture: None,
+        microphone_capture_id: None,
     }
 }
 
@@ -41,6 +43,7 @@ fn mic_device(name: &str, capture: &str) -> AudioDeviceInfo {
     AudioDeviceInfo {
         microphone_capable: true,
         microphone_capture: Some(capture.to_owned()),
+        microphone_capture_id: Some(format!("capture:{capture}")),
         ..device(name, false)
     }
 }
@@ -513,6 +516,131 @@ fn microphone_status_is_honest_about_route_and_availability() {
     });
     assert_eq!(idle.state, MicState::NotRouted);
     assert!(!idle.toggle_enabled);
+}
+
+#[test]
+fn renamed_cable_endpoints_are_detected_and_migrate_legacy_saved_routes() {
+    let renamed = mic_device(
+        "phone as webcam playback (VB-Audio Virtual Cable)",
+        "phone as webcam microphone (VB-Audio Virtual Cable)",
+    );
+    let renamed_bare = mic_device("phone as webcam playback", "phone as webcam microphone");
+    let speakers = device("Speakers", true);
+
+    assert!(has_microphone_target(&[speakers.clone(), renamed.clone()]));
+    assert_eq!(
+        suggested_microphone_choice(&[speakers.clone(), renamed.clone()]),
+        Some(AudioChoice::Device(renamed.name.clone()))
+    );
+    assert_eq!(
+        audio_choice_label(
+            &AudioChoice::Device(renamed.name.clone()),
+            &[speakers.clone(), renamed.clone()]
+        ),
+        "Microphone: phone as webcam playback (VB-Audio Virtual Cable) → phone as webcam microphone (VB-Audio Virtual Cable)"
+    );
+    assert_eq!(
+        microphone_capture_hint(
+            &AudioChoice::Device(renamed_bare.name.clone()),
+            &[speakers.clone(), renamed_bare.clone()],
+            None
+        ),
+        "phone as webcam microphone"
+    );
+
+    // A legacy saved route that only has the old VB-Cable name migrates to
+    // the renamed playback endpoint instead of falling back to speakers.
+    let legacy = SavedAudioChoice {
+        choice: AudioChoice::Device("CABLE Input (VB-Audio Virtual Cable)".to_owned()),
+        device_id: None,
+        capture_name: None,
+        capture_id: None,
+    };
+    assert_eq!(
+        resolve_audio_choice(&legacy, &[speakers, renamed.clone()]),
+        Some(AudioChoice::Device(renamed.name.clone()))
+    );
+
+    // Endpoint ID wins over the old name even when both changed.
+    let stable = SavedAudioChoice {
+        choice: AudioChoice::Device("old friendly name".to_owned()),
+        device_id: renamed.id.clone(),
+        capture_name: None,
+        capture_id: None,
+    };
+    assert_eq!(
+        resolve_audio_choice(&stable, &[renamed.clone()]),
+        Some(AudioChoice::Device(renamed.name.clone()))
+    );
+
+    // Saved settings round-trip IDs and capture metadata; the legacy single
+    // line remains parseable.
+    let saved = saved_audio_choice_for(
+        &AudioChoice::Device(renamed.name.clone()),
+        &[renamed.clone()],
+    );
+    let text = serialize_audio_settings(&saved);
+    assert_eq!(parse_audio_settings(&text), Some(saved));
+    assert_eq!(
+        parse_audio_settings("device:CABLE Input (VB-Audio Virtual Cable)\r\n"),
+        Some(SavedAudioChoice {
+            choice: AudioChoice::Device("CABLE Input (VB-Audio Virtual Cable)".to_owned()),
+            device_id: None,
+            capture_name: None,
+            capture_id: None,
+        })
+    );
+}
+
+#[test]
+fn missing_saved_route_is_not_routed_and_default_playback_warns() {
+    let speakers = device("Speakers", true);
+    let missing = SavedAudioChoice {
+        choice: AudioChoice::Device("Saved cable that disappeared".to_owned()),
+        device_id: Some("gone-id".to_owned()),
+        capture_name: None,
+        capture_id: None,
+    };
+    assert_eq!(resolve_audio_choice(&missing, &[speakers.clone()]), None);
+    assert_eq!(AudioChoice::NotRouted.to_mode(), AudioOutputMode::None);
+    assert_eq!(
+        serialize_audio_choice(&AudioChoice::NotRouted),
+        "not-routed"
+    );
+    assert_eq!(
+        parse_audio_choice("not-routed"),
+        Some(AudioChoice::NotRouted)
+    );
+    assert_eq!(
+        audio_choice_label(&AudioChoice::NotRouted, &[speakers.clone()]),
+        "Not routed (saved output unavailable)"
+    );
+
+    let default_cable = AudioDeviceInfo {
+        is_default: true,
+        ..mic_device(
+            "phone as webcam playback (VB-Audio Virtual Cable)",
+            "phone as webcam microphone (VB-Audio Virtual Cable)",
+        )
+    };
+    assert!(microphone_route_default_playback_warning(
+        &AudioChoice::Device(default_cable.name.clone()),
+        &[speakers.clone(), default_cable.clone()]
+    )
+    .is_some_and(|warning| warning.contains("default playback device")));
+    assert!(microphone_route_default_playback_warning(
+        &AudioChoice::Default,
+        &[speakers.clone(), default_cable.clone()]
+    )
+    .is_some());
+    let non_default_cable = mic_device("phone as webcam playback", "phone as webcam microphone");
+    assert_eq!(
+        microphone_route_default_playback_warning(
+            &AudioChoice::Device(non_default_cable.name.clone()),
+            &[speakers, non_default_cable]
+        ),
+        None
+    );
 }
 
 #[test]

@@ -7,6 +7,7 @@
 
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     path::PathBuf,
     rc::Rc,
     sync::Arc,
@@ -49,8 +50,10 @@ use crate::{
         format_label,
         is_microphone_route,
         normalize_preview_point,
-        parse_audio_choice,
-        serialize_audio_choice,
+        parse_audio_settings,
+        resolve_audio_choice,
+        saved_audio_choice_for,
+        serialize_audio_settings,
         suggested_microphone_choice,
         zoom_from_track_x,
         AudioChoice,
@@ -58,6 +61,7 @@ use crate::{
         ClientState,
         ConnectForm,
         RateMeter,
+        SavedAudioChoice,
         SelectedInfo,
         BUTTON_AE_AWB_LOCK,
         BUTTON_FLASH,
@@ -109,6 +113,10 @@ fn audio_settings_path() -> Option<PathBuf> {
     })
 }
 
+fn audio_pairings_path() -> Option<PathBuf> {
+    audio_settings_path().map(|path| path.with_file_name("audio-pairings.txt"))
+}
+
 /// All reactive state and actions of the application.
 #[derive(Clone)]
 pub struct Ui {
@@ -119,7 +127,9 @@ pub struct Ui {
     pub codec_raw: Signal<u32>,
     pub audio_choice: Signal<AudioChoice>,
     pub audio_devices: Signal<Vec<phone_as_webcam_sinks::AudioDeviceInfo>>,
+    pub audio_captures: Signal<Vec<String>>,
     pub audio_open: Signal<bool>,
+    pub audio_manual_open: Signal<bool>,
     pub audio_error: Signal<Option<String>>,
     // Session state (from host snapshots).
     pub active: Signal<bool>,
@@ -164,6 +174,7 @@ pub struct Ui {
     fps_meter: Rc<RefCell<RateMeter>>,
     mic_tracker: Rc<RefCell<MicTracker>>,
     audio_flow: Rc<RefCell<AudioFlowTracker>>,
+    manual_pairs: Rc<RefCell<BTreeMap<String, String>>>,
 }
 
 impl Ui {
@@ -176,7 +187,9 @@ impl Ui {
             codec_raw: signal(1),
             audio_choice: signal(AudioChoice::Default),
             audio_devices: signal(Vec::new()),
+            audio_captures: signal(Vec::new()),
             audio_open: signal(false),
+            audio_manual_open: signal(false),
             audio_error: signal(None),
             active: signal(false),
             stopping: signal(false),
@@ -217,6 +230,7 @@ impl Ui {
             fps_meter: Rc::new(RefCell::new(RateMeter::default())),
             mic_tracker: Rc::new(RefCell::new(MicTracker::default())),
             audio_flow: Rc::new(RefCell::new(AudioFlowTracker::default())),
+            manual_pairs: Rc::new(RefCell::new(Self::load_manual_pairs())),
         };
         ui.refresh_audio(false);
         ui.restore_audio_choice();
@@ -277,30 +291,82 @@ impl Ui {
 
     // ----- audio device enumeration --------------------------------------
 
-    /// Re-enumerates audio output devices (synchronous, fast on WASAPI) and
-    /// falls back to System default if the selected device disappeared.
+    /// Re-enumerates audio output devices (synchronous, fast on WASAPI),
+    /// resolves saved routes by endpoint ID/alias, and keeps a missing saved
+    /// route unrouted instead of silently falling back to speakers.
     pub fn refresh_audio(&self, announce: bool) {
         match phone_as_webcam_sinks::list_output_devices() {
-            Ok(devices) => {
+            Ok(mut devices) => {
+                let captures = phone_as_webcam_sinks::list_capture_devices().unwrap_or_default();
+                {
+                    let pairs = self.manual_pairs.borrow();
+                    for device in &mut devices {
+                        if let Some(capture) = pairs.get(&device.name) {
+                            if captures.iter().any(|name| name == capture) {
+                                device.microphone_capable = true;
+                                device.microphone_capture = Some(capture.clone());
+                                device.microphone_capture_id = None;
+                            }
+                        }
+                    }
+                }
+                let previous_devices = self.audio_devices.get_untracked();
                 let count = devices.len();
                 let microphone_targets = devices
                     .iter()
                     .filter(|device| device.microphone_capable)
                     .count();
                 self.audio_devices.set(devices.clone());
+                self.audio_captures.set(captures);
                 self.audio_error.set(None);
                 let current = self.audio_choice.get_untracked();
                 if !self.active.get_untracked() {
-                    if let AudioChoice::Device(name) = &current {
-                        if !devices.iter().any(|device| device.name == *name) {
-                            let message = format!(
-                                "Audio output \"{name}\" was not found; falling back to System default. Reconnect the virtual cable or pick another output."
-                            );
-                            self.audio_choice.set(AudioChoice::Default);
-                            self.audio_summary.set(None);
-                            self.audio_error.set(Some(message.clone()));
-                            self.log(message);
+                    match &current {
+                        AudioChoice::Device(name) => {
+                            let saved = previous_devices
+                                .iter()
+                                .find(|device| device.name == *name)
+                                .map_or_else(
+                                    || saved_audio_choice_for(&current, &devices),
+                                    |device| SavedAudioChoice {
+                                        choice: current.clone(),
+                                        device_id: device.id.clone(),
+                                        capture_name: device.microphone_capture.clone(),
+                                        capture_id: device.microphone_capture_id.clone(),
+                                    },
+                                );
+                            if let Some(resolved) = resolve_audio_choice(&saved, &devices) {
+                                if resolved != current {
+                                    let label = audio_choice_label(&resolved, &devices);
+                                    self.audio_choice.set(resolved.clone());
+                                    self.audio_error.set(None);
+                                    Self::persist_audio_choice(&resolved, &devices);
+                                    self.log(format!("Audio output route updated: {label}"));
+                                }
+                            } else {
+                                let message = format!(
+                                    "Audio output \"{name}\" was not found. Not routing audio to speakers; reconnect the virtual cable or choose another output."
+                                );
+                                self.audio_choice.set(AudioChoice::NotRouted);
+                                self.audio_summary.set(None);
+                                self.audio_error.set(Some(message.clone()));
+                                self.log(message);
+                            }
                         }
+                        AudioChoice::NotRouted => {
+                            if let Some(saved) = Self::read_saved_audio_settings() {
+                                if let Some(resolved) = resolve_audio_choice(&saved, &devices) {
+                                    if matches!(resolved, AudioChoice::Device(_)) {
+                                        let label = audio_choice_label(&resolved, &devices);
+                                        self.audio_choice.set(resolved.clone());
+                                        self.audio_error.set(None);
+                                        Self::persist_audio_choice(&resolved, &devices);
+                                        self.log(format!("Audio output route restored: {label}"));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 if announce {
@@ -315,6 +381,7 @@ impl Ui {
             }
             Err(error) => {
                 self.audio_devices.set(Vec::new());
+                self.audio_captures.set(Vec::new());
                 let message = format!("Audio device enumeration failed: {error}");
                 self.audio_error.set(Some(message.clone()));
                 self.log(message);
@@ -322,36 +389,42 @@ impl Ui {
         }
     }
 
+    fn read_saved_audio_settings() -> Option<SavedAudioChoice> {
+        let path = audio_settings_path()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        parse_audio_settings(&text)
+    }
+
     fn restore_audio_choice(&self) {
-        let Some(path) = audio_settings_path() else {
-            return;
-        };
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return;
-        };
-        let Some(choice) = parse_audio_choice(&text) else {
-            self.log("Ignoring malformed saved audio output setting");
+        let Some(saved) = Self::read_saved_audio_settings() else {
             return;
         };
         let devices = self.audio_devices.get_untracked();
-        match &choice {
-            AudioChoice::Device(name) if !devices.iter().any(|device| device.name == *name) => {
-                let message = format!(
-                    "Saved audio output \"{name}\" was not found; falling back to System default. Reconnect the virtual cable or choose another output."
-                );
-                self.audio_choice.set(AudioChoice::Default);
-                self.audio_error.set(Some(message.clone()));
-                self.log(message);
+        if let Some(choice) = resolve_audio_choice(&saved, &devices) {
+            let label = audio_choice_label(&choice, &devices);
+            if saved_audio_choice_for(&choice, &devices) != saved {
+                Self::persist_audio_choice(&choice, &devices);
             }
-            _ => {
-                let label = audio_choice_label(&choice, &devices);
-                self.audio_choice.set(choice);
-                log::info!("restored audio output: {label}");
-            }
+            self.audio_choice.set(choice);
+            log::info!("restored audio output: {label}");
+        } else {
+            let name = match &saved.choice {
+                AudioChoice::Device(name) => name.clone(),
+                _ => "saved output".to_owned(),
+            };
+            let message = format!(
+                "Saved audio output \"{name}\" was not found. Not routing audio to speakers; reconnect the virtual cable or choose another output."
+            );
+            self.audio_choice.set(AudioChoice::NotRouted);
+            self.audio_error.set(Some(message.clone()));
+            self.log(message);
         }
     }
 
-    fn persist_audio_choice(choice: &AudioChoice) {
+    fn persist_audio_choice(
+        choice: &AudioChoice,
+        devices: &[phone_as_webcam_sinks::AudioDeviceInfo],
+    ) {
         let Some(path) = audio_settings_path() else {
             return;
         };
@@ -362,7 +435,8 @@ impl Ui {
             }
         }
         let temp = path.with_extension("tmp");
-        if let Err(error) = std::fs::write(&temp, serialize_audio_choice(choice)) {
+        let text = serialize_audio_settings(&saved_audio_choice_for(choice, devices));
+        if let Err(error) = std::fs::write(&temp, text) {
             let _ = std::fs::remove_file(&temp);
             log::warn!("failed to save audio output setting: {error}");
             return;
@@ -371,6 +445,80 @@ impl Ui {
             let _ = std::fs::remove_file(&temp);
             log::warn!("failed to replace audio output setting: {error}");
         }
+    }
+
+    fn load_manual_pairs() -> BTreeMap<String, String> {
+        let Some(path) = audio_pairings_path() else {
+            return BTreeMap::new();
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return BTreeMap::new();
+        };
+        text.lines()
+            .filter_map(|line| {
+                let (render, capture) = line.split_once('\t')?;
+                (!render.trim().is_empty() && !capture.trim().is_empty())
+                    .then(|| (render.to_owned(), capture.to_owned()))
+            })
+            .collect()
+    }
+
+    fn persist_manual_pairs(pairs: &BTreeMap<String, String>) {
+        let Some(path) = audio_pairings_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                log::warn!("failed to create audio settings directory: {error}");
+                return;
+            }
+        }
+        let text = pairs
+            .iter()
+            .map(|(render, capture)| format!("{render}\t{capture}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Err(error) = std::fs::write(&path, text) {
+            log::warn!("failed to save manual audio pairing: {error}");
+        }
+    }
+
+    /// Toggles the manual capture-pairing list below the audio guidance.
+    pub fn toggle_manual_capture_list(&self) {
+        if self.active.get_untracked() {
+            self.log("Audio output can only be changed while disconnected");
+            return;
+        }
+        let opening = !self.audio_manual_open.get_untracked();
+        if opening {
+            self.refresh_audio(false);
+        }
+        self.audio_manual_open.set(opening);
+    }
+
+    /// Pairs the currently selected render device with a capture endpoint
+    /// chosen by the user, for cables whose names automatic detection misses.
+    pub fn pair_capture_manually(&self, capture: String) {
+        if self.active.get_untracked() {
+            self.log("Audio output can only be changed while disconnected");
+            return;
+        }
+        let AudioChoice::Device(render) = self.audio_choice.get_untracked() else {
+            self.log(
+                "Select the cable's playback device under Audio output, then pair its capture endpoint",
+            );
+            return;
+        };
+        {
+            let mut pairs = self.manual_pairs.borrow_mut();
+            pairs.insert(render.clone(), capture.clone());
+            Self::persist_manual_pairs(&pairs);
+        }
+        self.audio_manual_open.set(false);
+        self.refresh_audio(false);
+        self.log(format!(
+            "Manually paired \"{render}\" with capture endpoint \"{capture}\""
+        ));
     }
 
     /// Toggles the audio output dropdown (only while disconnected). Opening it
@@ -411,14 +559,15 @@ impl Ui {
             self.log("Audio output can only be changed while disconnected");
             return;
         }
-        let label = audio_choice_label(&choice, &self.audio_devices.get_untracked());
+        let devices = self.audio_devices.get_untracked();
+        let label = audio_choice_label(&choice, &devices);
         self.audio_choice.set(choice);
         // Drop any previous session's sink summary so the status line reflects
         // the new selection immediately.
         self.audio_summary.set(None);
         self.audio_error.set(None);
         self.audio_open.set(false);
-        Self::persist_audio_choice(&self.audio_choice.get_untracked());
+        Self::persist_audio_choice(&self.audio_choice.get_untracked(), &devices);
         self.log(format!("Audio output selected: {label}"));
     }
 

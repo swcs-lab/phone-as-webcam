@@ -146,6 +146,8 @@ pub enum AudioChoice {
     None,
     /// Play to the system default output device.
     Default,
+    /// A saved device disappeared; do not silently route to speakers.
+    NotRouted,
     /// Play to the enumerated device with this name.
     Device(String),
 }
@@ -156,6 +158,7 @@ impl AudioChoice {
         match self {
             Self::None => "None (no playback)".to_owned(),
             Self::Default => "System default".to_owned(),
+            Self::NotRouted => "Not routed (saved output unavailable)".to_owned(),
             Self::Device(name) => name.clone(),
         }
     }
@@ -163,7 +166,7 @@ impl AudioChoice {
     /// Host configuration mode for this choice.
     pub fn to_mode(&self) -> AudioOutputMode {
         match self {
-            Self::None => AudioOutputMode::None,
+            Self::None | Self::NotRouted => AudioOutputMode::None,
             Self::Default => AudioOutputMode::Default,
             Self::Device(name) => AudioOutputMode::Device(name.clone()),
         }
@@ -176,6 +179,7 @@ pub fn serialize_audio_choice(choice: &AudioChoice) -> String {
     match choice {
         AudioChoice::None => "none".to_owned(),
         AudioChoice::Default => "default".to_owned(),
+        AudioChoice::NotRouted => "not-routed".to_owned(),
         AudioChoice::Device(name) => format!("device:{name}"),
     }
 }
@@ -187,11 +191,179 @@ pub fn parse_audio_choice(text: &str) -> Option<AudioChoice> {
     match trimmed {
         "none" => Some(AudioChoice::None),
         "default" => Some(AudioChoice::Default),
+        "not-routed" => Some(AudioChoice::NotRouted),
         _ => {
             let name = trimmed.strip_prefix("device:")?;
             (!name.trim().is_empty()).then(|| AudioChoice::Device(name.to_owned()))
         }
     }
+}
+
+/// Persisted audio route with stable endpoint identifiers alongside the
+/// human-readable selection. IDs survive endpoint friendly-name renames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedAudioChoice {
+    pub choice: AudioChoice,
+    pub device_id: Option<String>,
+    pub capture_name: Option<String>,
+    pub capture_id: Option<String>,
+}
+
+impl Default for SavedAudioChoice {
+    fn default() -> Self {
+        Self {
+            choice: AudioChoice::Default,
+            device_id: None,
+            capture_name: None,
+            capture_id: None,
+        }
+    }
+}
+
+/// Serializes a saved audio route. The first line stays compatible with the
+/// old `device:<name>` format; optional metadata follows on separate lines.
+#[must_use]
+pub fn serialize_audio_settings(saved: &SavedAudioChoice) -> String {
+    let mut text = serialize_audio_choice(&saved.choice);
+    if let Some(id) = &saved.device_id {
+        text.push_str("\nid:");
+        text.push_str(id);
+    }
+    if let Some(name) = &saved.capture_name {
+        text.push_str("\ncapture:");
+        text.push_str(name);
+    }
+    if let Some(id) = &saved.capture_id {
+        text.push_str("\ncapture-id:");
+        text.push_str(id);
+    }
+    text
+}
+
+/// Parses a persisted audio route, accepting the legacy single-line format.
+#[must_use]
+pub fn parse_audio_settings(text: &str) -> Option<SavedAudioChoice> {
+    let normalized = text.replace("\r\n", "\n");
+    let trimmed = normalized.trim_end_matches(['\r', '\n']);
+    let mut lines = trimmed.split('\n');
+    let first = lines.next()?.trim_end_matches('\r');
+    let choice = parse_audio_choice(first)?;
+    let mut saved = SavedAudioChoice {
+        choice,
+        ..SavedAudioChoice::default()
+    };
+    for line in lines {
+        let line = line.trim_end_matches('\r');
+        if let Some(value) = line.strip_prefix("id:") {
+            if !value.is_empty() {
+                saved.device_id = Some(value.to_owned());
+            }
+        } else if let Some(value) = line.strip_prefix("capture:") {
+            if !value.trim().is_empty() {
+                saved.capture_name = Some(value.to_owned());
+            }
+        } else if let Some(value) = line.strip_prefix("capture-id:") {
+            if !value.is_empty() {
+                saved.capture_id = Some(value.to_owned());
+            }
+        }
+    }
+    Some(saved)
+}
+
+/// Builds the persisted form of an enumerated device choice, including render
+/// and capture endpoint IDs.
+#[must_use]
+pub fn saved_audio_choice_for(
+    choice: &AudioChoice,
+    devices: &[AudioDeviceInfo],
+) -> SavedAudioChoice {
+    let mut saved = SavedAudioChoice {
+        choice: choice.clone(),
+        ..SavedAudioChoice::default()
+    };
+    if let AudioChoice::Device(name) = choice {
+        if let Some(device) = devices.iter().find(|device| device.name == *name) {
+            saved.device_id.clone_from(&device.id);
+            saved.capture_name.clone_from(&device.microphone_capture);
+            saved.capture_id.clone_from(&device.microphone_capture_id);
+        }
+    }
+    saved
+}
+
+fn normalized_name(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+}
+
+/// Resolves a saved route against current devices: endpoint ID first, then
+/// exact friendly name, then the known VB-Cable baseline/renamed alias pair.
+#[must_use]
+pub fn resolve_audio_choice(
+    saved: &SavedAudioChoice,
+    devices: &[AudioDeviceInfo],
+) -> Option<AudioChoice> {
+    let AudioChoice::Device(saved_name) = &saved.choice else {
+        return Some(saved.choice.clone());
+    };
+    if let Some(id) = saved.device_id.as_deref() {
+        if let Some(device) = devices
+            .iter()
+            .find(|device| device.id.as_deref() == Some(id))
+        {
+            return Some(AudioChoice::Device(device.name.clone()));
+        }
+    }
+    if let Some(device) = devices.iter().find(|device| device.name == *saved_name) {
+        return Some(AudioChoice::Device(device.name.clone()));
+    }
+    let saved_norm = normalized_name(saved_name);
+    let saved_is_cable =
+        saved_norm.contains("cable input") || saved_norm.contains("phone as webcam playback");
+    if saved_is_cable {
+        if let Some(device) = devices
+            .iter()
+            .find(|device| normalized_name(&device.name).contains("phone as webcam playback"))
+        {
+            return Some(AudioChoice::Device(device.name.clone()));
+        }
+        if saved_norm.contains("phone as webcam playback") {
+            if let Some(device) = devices
+                .iter()
+                .find(|device| normalized_name(&device.name).contains("cable input"))
+            {
+                return Some(AudioChoice::Device(device.name.clone()));
+            }
+        }
+    }
+    None
+}
+
+/// Warning shown when the selected microphone route is also the Windows
+/// default playback endpoint, which can leak desktop audio into meetings.
+#[must_use]
+pub fn microphone_route_default_playback_warning(
+    choice: &AudioChoice,
+    devices: &[AudioDeviceInfo],
+) -> Option<String> {
+    let device = match choice {
+        AudioChoice::Device(name) => devices
+            .iter()
+            .find(|device| device.name == *name && device.microphone_capable),
+        AudioChoice::Default => devices
+            .iter()
+            .find(|device| device.is_default && device.microphone_capable),
+        AudioChoice::None | AudioChoice::NotRouted => None,
+    }?;
+    device.is_default.then(|| {
+        format!(
+            "Warning: \"{}\" is currently your Windows default playback device. Set speakers/headphones as the default so other apps do not send sound into the phone microphone route.",
+            device.name
+        )
+    })
 }
 
 /// Whether any enumerated output is a virtual cable whose capture side can be
@@ -224,7 +396,7 @@ pub fn suggested_microphone_choice(devices: &[AudioDeviceInfo]) -> Option<AudioC
 #[must_use]
 pub fn is_microphone_route(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> bool {
     match choice {
-        AudioChoice::None => false,
+        AudioChoice::None | AudioChoice::NotRouted => false,
         AudioChoice::Default => devices
             .iter()
             .any(|device| device.is_default && device.microphone_capable),
@@ -257,7 +429,7 @@ pub fn audio_choices(devices: &[AudioDeviceInfo]) -> Vec<AudioChoice> {
 /// route, or a missing device.
 pub fn audio_choice_label(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> String {
     match choice {
-        AudioChoice::None | AudioChoice::Default => choice.label(),
+        AudioChoice::None | AudioChoice::Default | AudioChoice::NotRouted => choice.label(),
         AudioChoice::Device(name) => match devices.iter().find(|device| device.name == *name) {
             Some(device) if device.microphone_capable => format!(
                 "Microphone: {name} → {}{}",
@@ -302,7 +474,7 @@ pub fn microphone_capture_hint(
     // preferred cable the one-click action would select.
     preferred_microphone_device(devices)
         .and_then(|device| device.microphone_capture.as_deref())
-        .unwrap_or("the cable's capture endpoint (for example CABLE Output)")
+        .unwrap_or("the cable's capture endpoint (for example phone as webcam microphone)")
         .to_owned()
 }
 

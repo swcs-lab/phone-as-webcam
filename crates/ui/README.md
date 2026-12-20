@@ -53,8 +53,9 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   codec, audio output and Connect are locked while a session is active (the inputs use `readonly` in addition to
   `disabled`, because nsh 0.10's Windows text input ignores `disabled` for focus/editing, and Enter-submit is
   guarded). The chosen audio output is persisted to
-  `%APPDATA%\phone-as-webcam\audio-output.txt` (or `$XDG_CONFIG_HOME`/`$HOME/.config` outside Windows); if the saved
-  device is missing, the app falls back to System default and shows an actionable error. Disconnect requests a clean
+  `%APPDATA%\phone-as-webcam\audio-output.txt` (or `$XDG_CONFIG_HOME`/`$HOME/.config` outside Windows), including
+  stable render/capture endpoint IDs. If a saved device is missing the app shows **Not routed** rather than routing
+  audio to speakers, and automatically restores the route when the endpoint returns. Disconnect requests a clean
   `ControlCommand::Stop`.
 - **Audio & microphone panel**: honest microphone status derived from the phone's `audio_available` flag
   (`snapshot.format_audio_available`), the selected format's `audio_enable`, any audio output open error
@@ -67,8 +68,14 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   output exists it shows a checklist (Windows-signed VB-Cable/VoiceMeeter/Virtual Audio Cable options, Secure Boot
   can stay on, the render and capture endpoints to pick) and a **Rescan** button; when a cable is detected but the
   current choice is not a microphone route it shows a **Use as microphone** button that selects the cable's render
-  endpoint, plus the capture endpoint to choose in the meeting app; no driver is downloaded or installed. Audio
-  route changes apply on the next Connect.
+  endpoint, plus the capture endpoint to choose in the meeting app. It recognises both the baseline
+  `CABLE Input`/`CABLE Output` names and the P.A.W. renamed `phone as webcam playback`/`phone as webcam microphone`
+  endpoints, warns when the selected microphone route is the Windows default playback device, and offers
+  **Pair capture manually** (persisted in `audio-pairings.txt`) when auto-detection misses a custom/renamed cable.
+  Saved routes persist endpoint IDs; if a saved device disappears the app shows **Not routed** instead of
+  falling back to speakers, and restores the route automatically when the cable returns. The host itself never
+  downloads or installs a driver; the optional Windows setup can bundle the official VB-CABLE package with explicit
+  consent. Audio route changes apply on the next Connect.
 - **Phone battery**: while connected, the status card shows a persistent `Phone battery <n>%` row with a small battery
   glyph and segment fill. `≤ 20%` shows `· Low battery` (adaptive amber) and `≤ 10%` shows `· Critical battery`
   (destructive role); both carry non-colour text labels. After more than 5 s without a valid button-13 update the row

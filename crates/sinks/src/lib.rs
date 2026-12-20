@@ -21,6 +21,7 @@ pub mod shm;
 
 pub use audio::{
     is_virtual_cable_name,
+    list_capture_devices,
     list_output_devices,
     pair_capture_for_output,
     AudioDeviceInfo,
@@ -28,6 +29,8 @@ pub use audio::{
     AudioSelection,
     AudioStreamErrorMonitor,
     AudioStreamErrors,
+    PAW_CAPTURE_ENDPOINT_NAME,
+    PAW_PLAYBACK_ENDPOINT_NAME,
 };
 pub use audio_shm::{
     audio_shm_dir,

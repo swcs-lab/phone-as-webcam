@@ -60,6 +60,9 @@ impl fmt::Display for AudioSelection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioDeviceInfo {
     pub index: usize,
+    /// Stable backend device identifier (WASAPI endpoint ID on Windows), when
+    /// available. Endpoint IDs survive friendly-name renames.
+    pub id: Option<String>,
     pub name: String,
     pub is_default: bool,
     pub sample_format: String,
@@ -70,8 +73,10 @@ pub struct AudioDeviceInfo {
     /// microphone.
     pub microphone_capable: bool,
     /// Matching capture endpoint name (for example `CABLE Output (VB-Audio
-    /// Virtual Cable)`) when it is available.
+    /// Virtual Cable)` or `phone as webcam microphone`) when available.
     pub microphone_capture: Option<String>,
+    /// Stable backend device identifier for the paired capture endpoint.
+    pub microphone_capture_id: Option<String>,
 }
 
 fn device_name(device: &cpal::Device) -> String {
@@ -80,6 +85,13 @@ fn device_name(device: &cpal::Device) -> String {
         Err(_) => device.to_string(),
     }
 }
+
+/// Friendly name applied to the VB-Cable render endpoint by the bundled
+/// Windows setup.
+pub const PAW_PLAYBACK_ENDPOINT_NAME: &str = "phone as webcam playback";
+/// Friendly name applied to the VB-Cable capture endpoint by the bundled
+/// Windows setup.
+pub const PAW_CAPTURE_ENDPOINT_NAME: &str = "phone as webcam microphone";
 
 const VIRTUAL_CABLE_MARKERS: &[&str] = &[
     "vb-audio",
@@ -90,6 +102,8 @@ const VIRTUAL_CABLE_MARKERS: &[&str] = &[
     "voice meeter",
     "cable input",
     "cable output",
+    "phone as webcam microphone",
+    "phone as webcam playback",
 ];
 
 /// Whether a device name looks like a virtual audio cable / loopback endpoint
@@ -135,8 +149,26 @@ fn swap_direction_token(name: &str) -> Option<String> {
     changed.then(|| tokens.join(" "))
 }
 
+/// Known alias pairs that cannot be derived by swapping `Input`/`Output`.
+///
+/// The bundled setup renames the VB-Cable endpoints to P.A.W. names; newer
+/// Voicemeeter versions use `Out B1`/`Out B2` instead of `Output`. Matching by
+/// `contains` tolerates the vendor suffix cpal appends to some friendly names.
+fn alias_capture_match(output_norm: &str, capture_norm: &str) -> bool {
+    let renamed_pair = output_norm.contains(PAW_PLAYBACK_ENDPOINT_NAME)
+        && capture_norm.contains(PAW_CAPTURE_ENDPOINT_NAME);
+    let voicemeeter_b1 =
+        output_norm.contains("voicemeeter input") && capture_norm.contains("voicemeeter out b1");
+    let voicemeeter_b2 = output_norm.contains("voicemeeter aux input")
+        && capture_norm.contains("voicemeeter out b2");
+    let voicemeeter_vaio_out = output_norm.contains("voicemeeter input")
+        && capture_norm.contains("voicemeeter output")
+        && capture_norm.contains("vaio");
+    renamed_pair || voicemeeter_b1 || voicemeeter_b2 || voicemeeter_vaio_out
+}
+
 /// Finds the capture endpoint paired with a render endpoint, matching by
-/// normalized name or swapped `Input`/`Output` wording.
+/// normalized name, swapped `Input`/`Output` wording, or a known renamed alias.
 #[must_use]
 pub fn pair_capture_for_output(output_name: &str, capture_names: &[String]) -> Option<String> {
     let normalized: Vec<(String, &String)> = capture_names
@@ -152,49 +184,100 @@ pub fn pair_capture_for_output(output_name: &str, capture_names: &[String]) -> O
             return Some((*original).clone());
         }
     }
+    if let Some((_, original)) = normalized
+        .iter()
+        .find(|(name, _)| alias_capture_match(&output, name))
+    {
+        return Some((*original).clone());
+    }
     None
 }
 
-fn list_input_names(host: &cpal::Host) -> Vec<String> {
+fn list_input_devices(host: &cpal::Host) -> Vec<(String, Option<String>)> {
     host.input_devices().map_or_else(
         |_| Vec::new(),
-        |devices| devices.map(|device| device_name(&device)).collect(),
+        |devices| {
+            devices
+                .map(|device| {
+                    let id = device.id().ok().map(|id| id.to_string());
+                    (device_name(&device), id)
+                })
+                .collect()
+        },
     )
+}
+
+fn pair_capture_info_for_output(
+    output_name: &str,
+    capture_devices: &[(String, Option<String>)],
+) -> Option<(String, Option<String>)> {
+    let names: Vec<String> = capture_devices
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+    let capture = pair_capture_for_output(output_name, &names)?;
+    let capture_id = capture_devices
+        .iter()
+        .find(|(name, _)| *name == capture)
+        .and_then(|(_, id)| id.clone());
+    Some((capture, capture_id))
 }
 
 fn classify_microphone_target(
     output_name: &str,
-    capture_names: &[String],
-) -> (bool, Option<String>) {
-    let capture = pair_capture_for_output(output_name, capture_names);
-    let capable = capture.as_deref().is_some_and(is_virtual_cable_name);
-    if capable {
-        (true, capture)
+    capture_devices: &[(String, Option<String>)],
+) -> (bool, Option<String>, Option<String>) {
+    let Some((capture, capture_id)) = pair_capture_info_for_output(output_name, capture_devices)
+    else {
+        return (false, None, None);
+    };
+    if is_virtual_cable_name(&capture) {
+        (true, Some(capture), capture_id)
     } else {
-        (false, None)
+        (false, None, None)
     }
+}
+
+/// List available capture endpoint names on the default host, for manual
+/// pairing when automatic virtual-cable detection cannot identify the pair.
+pub fn list_capture_devices() -> Result<Vec<String>, SinkError> {
+    let host = cpal::default_host();
+    let devices = host
+        .input_devices()
+        .map_err(|e| SinkError::AudioDevice(e.to_string()))?;
+    let mut names = Vec::new();
+    for device in devices {
+        let name = device_name(&device);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 /// List available output devices on the default host (WASAPI on Windows).
 pub fn list_output_devices() -> Result<Vec<AudioDeviceInfo>, SinkError> {
     let host = cpal::default_host();
     let default_id = host.default_output_device().and_then(|d| d.id().ok());
-    let capture_names = list_input_names(&host);
+    let capture_devices = list_input_devices(&host);
     let devices = host
         .output_devices()
         .map_err(|e| SinkError::AudioDevice(e.to_string()))?;
     let mut out = Vec::new();
     for (index, device) in devices.enumerate() {
         let name = device_name(&device);
+        let device_id = device.id().ok();
+        let id = device_id.as_ref().map(ToString::to_string);
         let default_cfg = device.default_output_config().ok();
-        let is_default = match (&default_id, device.id().ok()) {
-            (Some(default), Some(id)) => *default == id,
+        let is_default = match (&default_id, &device_id) {
+            (Some(default), Some(id)) => *default == *id,
             _ => false,
         };
-        let (microphone_capable, microphone_capture) =
-            classify_microphone_target(&name, &capture_names);
+        let (microphone_capable, microphone_capture, microphone_capture_id) =
+            classify_microphone_target(&name, &capture_devices);
         out.push(AudioDeviceInfo {
             index,
+            id,
             name,
             is_default,
             sample_format: default_cfg
@@ -208,6 +291,7 @@ pub fn list_output_devices() -> Result<Vec<AudioDeviceInfo>, SinkError> {
                 .map_or(0, SupportedStreamConfig::sample_rate),
             microphone_capable,
             microphone_capture,
+            microphone_capture_id,
         });
     }
     Ok(out)
@@ -376,9 +460,9 @@ impl AudioOutput {
         let host = cpal::default_host();
         let device = select_device(&host, selection)?;
         let name = device_name(&device);
-        let capture_names = list_input_names(&host);
-        let (microphone_capable, microphone_capture) =
-            classify_microphone_target(&name, &capture_names);
+        let capture_devices = list_input_devices(&host);
+        let (microphone_capable, microphone_capture, _) =
+            classify_microphone_target(&name, &capture_devices);
         let supported = device
             .default_output_config()
             .map_err(|e| SinkError::AudioConfig(e.to_string()))?;
@@ -607,30 +691,88 @@ mod tests {
         )
         .is_none());
 
-        let (capable, pair) =
-            classify_microphone_target("CABLE Input (VB-Audio Virtual Cable)", &captures);
+        let capture_devices = vec![
+            (
+                "Microphone (Realtek(R) Audio)".to_owned(),
+                Some("capture-realtek".to_owned()),
+            ),
+            (
+                "CABLE Output (VB-Audio Virtual Cable)".to_owned(),
+                Some("capture-cable".to_owned()),
+            ),
+        ];
+        let (capable, pair, pair_id) =
+            classify_microphone_target("CABLE Input (VB-Audio Virtual Cable)", &capture_devices);
         assert!(capable);
         assert_eq!(
             pair.as_deref(),
             Some("CABLE Output (VB-Audio Virtual Cable)")
         );
-        let (capable, pair) = classify_microphone_target("Speakers (Realtek(R) Audio)", &captures);
+        assert_eq!(pair_id.as_deref(), Some("capture-cable"));
+        let (capable, pair, pair_id) =
+            classify_microphone_target("Speakers (Realtek(R) Audio)", &capture_devices);
         assert!(!capable);
         assert_eq!(pair, None);
+        assert_eq!(pair_id, None);
         // A same-name non-virtual render/capture pair (e.g. a USB headset) is
         // not a virtual microphone target and exposes no capture tip.
-        let headset = vec!["Headset (USB Audio)".to_owned()];
-        let (capable, pair) = classify_microphone_target("Headset (USB Audio)", &headset);
+        let headset = vec![("Headset (USB Audio)".to_owned(), None)];
+        let (capable, pair, _) = classify_microphone_target("Headset (USB Audio)", &headset);
         assert!(!capable);
         assert_eq!(pair, None);
         // A virtual-cable render endpoint with its capture side missing is not
         // microphone-capable.
-        let usb = vec!["Microphone (USB)".to_owned()];
-        let (capable, pair) =
+        let usb_names = vec!["Microphone (USB)".to_owned()];
+        let usb = vec![("Microphone (USB)".to_owned(), None)];
+        let (capable, pair, _) =
             classify_microphone_target("CABLE Input (VB-Audio Virtual Cable)", &usb);
         assert!(!capable);
         assert_eq!(pair, None);
-        assert!(pair_capture_for_output("CABLE Input (VB-Audio Virtual Cable)", &usb).is_none());
+        assert!(
+            pair_capture_for_output("CABLE Input (VB-Audio Virtual Cable)", &usb_names).is_none()
+        );
+
+        // P.A.W. renamed endpoints pair through the explicit alias, with or
+        // without the VB-Audio adapter suffix cpal adds on some systems.
+        let renamed_with_vendor =
+            vec!["phone as webcam microphone (VB-Audio Virtual Cable)".to_owned()];
+        let renamed_bare = vec!["phone as webcam microphone".to_owned()];
+        assert_eq!(
+            pair_capture_for_output(
+                "phone as webcam playback (VB-Audio Virtual Cable)",
+                &renamed_with_vendor
+            )
+            .as_deref(),
+            Some("phone as webcam microphone (VB-Audio Virtual Cable)")
+        );
+        assert_eq!(
+            pair_capture_for_output("phone as webcam playback", &renamed_bare).as_deref(),
+            Some("phone as webcam microphone")
+        );
+        assert!(is_virtual_cable_name("phone as webcam microphone"));
+        assert!(is_virtual_cable_name(
+            "phone as webcam microphone (VB-Audio Virtual Cable)"
+        ));
+        let renamed_devices = vec![(
+            "phone as webcam microphone".to_owned(),
+            Some("capture-renamed".to_owned()),
+        )];
+        let (capable, pair, pair_id) =
+            classify_microphone_target("phone as webcam playback", &renamed_devices);
+        assert!(capable);
+        assert_eq!(pair.as_deref(), Some("phone as webcam microphone"));
+        assert_eq!(pair_id.as_deref(), Some("capture-renamed"));
+
+        // Newer Voicemeeter capture naming.
+        let voicemeeter_new = vec!["VoiceMeeter Out B1".to_owned()];
+        assert_eq!(
+            pair_capture_for_output(
+                "VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)",
+                &voicemeeter_new
+            )
+            .as_deref(),
+            Some("VoiceMeeter Out B1")
+        );
     }
 
     #[test]

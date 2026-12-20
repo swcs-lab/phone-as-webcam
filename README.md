@@ -158,36 +158,46 @@ remain open.
 This is the primary microphone path and works with **Secure Boot left on** — no new kernel driver
 or Microsoft driver signing is needed. The host routes decoded phone audio to an existing
 Windows-signed virtual audio cable's **render** endpoint, and your meeting/recording app selects
-that cable's **capture** endpoint as its microphone. The host never downloads or installs a
-driver; you install the cable's signed driver once. (The experimental clean-room native driver in
-[`sinks/win-vmic`](sinks/win-vmic/README.md) is not needed for this path: it compiles and
-test-signs locally, but is not installed or hardware-verified and would need Microsoft
-attestation/WHQL signing to load on retail Windows with Secure Boot on.)
+that cable's **capture** endpoint as its microphone. The host itself never downloads or installs a
+driver. The optional Windows setup (`packaging/windows/`) can bundle the official, unmodified
+**VB-CABLE** package with explicit user consent, attribution and donation notice, then rename its
+standard endpoints to `phone as webcam playback` (playback) and `phone as webcam microphone`
+(recording, selected in meeting apps). Existing `CABLE Input` / `CABLE Output` names remain fully
+supported. (The experimental clean-room native driver in [`sinks/win-vmic`](sinks/win-vmic/README.md)
+is not needed for this path: it compiles and test-signs locally, but is not installed or
+hardware-verified and would need Microsoft attestation/WHQL signing to load on retail Windows with
+Secure Boot on.)
 
-1. Install a Windows-signed virtual audio cable (for example **VB-Cable**, **VoiceMeeter**, or
-   **Virtual Audio Cable**). Their signed drivers work with Secure Boot enabled; the host never
-   downloads or installs drivers silently.
+1. Install a Windows-signed virtual audio cable: use the P.A.W. Windows setup's optional VB-CABLE
+   component, or install **VB-Cable**, **VoiceMeeter**, or **Virtual Audio Cable** yourself. Their
+   signed drivers work with Secure Boot enabled; nothing is installed silently.
 2. Run `cargo run -p phone-as-webcam-host -- audio-devices` and look for a line tagged
-   `[microphone]`, such as `CABLE Input (VB-Audio Virtual Cable) [microphone]`, with the
-   suggested `meeting-app microphone: CABLE Output (VB-Audio Virtual Cable)` underneath.
+   `[microphone]`, such as `phone as webcam playback (...) [microphone]` or
+   `CABLE Input (VB-Audio Virtual Cable) [microphone]`, with the suggested
+   `meeting-app microphone: phone as webcam microphone` (or `CABLE Output (...)`) underneath.
 3. Select that device. In the GUI, the **Audio & microphone** panel detects a cable and offers a
    one-click **Use as microphone** button; the **Audio output** dropdown lists microphone routes
-   first as `Microphone: CABLE Input (...) → CABLE Output (...)`, refreshes when opened, and
-   remembers the choice between sessions. For the CLI pass a unique substring, for example
-   `--audio-output "CABLE Input"`. At session start the host logs the route and the capture
-   endpoint to pick in the meeting app, or a tip naming an available microphone route. If the
-   saved device disappears the GUI falls back to System default and tells you why.
+   first, refreshes when opened, and remembers the choice between sessions using stable endpoint
+   IDs (so a rename keeps the saved route). For the CLI pass a unique substring, for example
+   `--audio-output "phone as webcam playback"` or `--audio-output "CABLE Input"`. At session start
+   the host logs the route and the capture endpoint to pick in the meeting app. If the saved device
+   disappears the GUI shows **Not routed** instead of falling back to speakers. If automatic
+   detection misses a renamed/custom cable, select its playback device and use **Pair capture
+   manually** in the Audio & microphone panel.
 4. In Zoom, Teams, Discord, Google Meet, OBS or Audacity, choose the cable's **capture**
-   endpoint (for example `CABLE Output (VB-Audio Virtual Cable)`) as the microphone.
-5. Connect the phone, turn **Phone microphone** on, and check the status line (`Mic live ·
+   endpoint (for example `phone as webcam microphone` or `CABLE Output (VB-Audio Virtual Cable)`)
+   as the microphone. If the playback route is also your Windows default playback device, the GUI
+   warns you; set speakers/headphones as the default so other apps do not play into your mic.
+5. Connect the phone, turn **Phone microphone** on, and check the status line (`Mic live →
    <route>`) and the **Test level** bar while speaking. `Mic muted`, `Microphone unavailable`
    (with the reason) and `Not routed` are shown instead of a misleading ON state.
 
 No cable installed? Speakers/headphones still work unchanged; the GUI shows a setup checklist
 (supported signed cable options, Secure Boot can stay on, the render/capture endpoints to pick)
 and a **Rescan** button without pretending the phone is a system microphone. Audio route changes
-require reconnecting (the selector is locked while streaming).
-
+require reconnecting (the selector is locked while streaming). See
+[`packaging/windows/README.md`](packaging/windows/README.md) for the installer, VB-Audio licensing
+gate, rename helper backup/restore behavior and limitations.
 Phase 0 capture probe:
 
 ```powershell
