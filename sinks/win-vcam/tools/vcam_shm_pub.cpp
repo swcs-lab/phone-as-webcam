@@ -1,7 +1,7 @@
 // Synthetic phone-as-webcam SHM publisher used by the win-vcam test scripts.
 //
 // It implements the publisher half of the documented triple-buffered NV12
-// shared-memory contract (crates/phone-as-webcam-sinks/src/shm.rs) using
+// shared-memory contract (crates/sinks/src/shm.rs) using
 // shared_memory 0.12.x's Windows backing layout:
 //   %TEMP%\shared_memory-rs\<name>   file-backed named mapping
 //   %TEMP%\phone-as-webcam-sinks-locks\<name>.lock   optional held reader lock

@@ -1,110 +1,53 @@
-name: Release pipeline
-
-# Pipeline events:
-#   * push to `main`                            -> RC counter only (prerelease vX.Y.Z-rc1, no binaries)
-#   * merged pull request `main` -> `release`   -> release build/tag (vX.Y.Z, minor + 1)
-#   * merged pull request `release` -> `stable` -> stable release build/tag (major + 1,
-#                                                 keeping the release's minor.patch)
-# Pull requests do not run the pipeline until they are merged (`closed` with
-# `merged == true`). The build uses the PR merge commit on the base branch.
-# Pushing to `main` only advances the RC counter; it does not build binaries.
-# There are no feature-branch triggers.
+name: Release
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    types: [closed]
-    branches: [release, stable]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.2.0)"
+        required: true
+        type: string
 
 permissions:
   contents: write
-  actions: read
 
 concurrency:
-  group: release-${{ github.event.pull_request.base.ref || github.ref_name }}
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
-  version:
-    name: Compute release version and notes
+  changelog:
+    name: Generate changelog
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'push' ||
-      (
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.merged == true &&
-        (
-          (github.event.pull_request.base.ref == 'release' && github.event.pull_request.head.ref == 'main') ||
-          (github.event.pull_request.base.ref == 'stable' && github.event.pull_request.head.ref == 'release')
-        )
-      )
-    outputs:
-      mode: ${{ steps.meta.outputs.mode }}
-      version: ${{ steps.meta.outputs.version }}
-      version_name: ${{ steps.meta.outputs.version_name }}
-      tag: ${{ steps.meta.outputs.tag }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
-      release_title: ${{ steps.meta.outputs.release_title }}
-      version_code: ${{ steps.meta.outputs.version_code }}
-      target_sha: ${{ steps.meta.outputs.target_sha }}
-      base_tag: ${{ steps.meta.outputs.base_tag }}
-      notes_base: ${{ steps.meta.outputs.notes_base }}
-      baseline_marker: ${{ steps.meta.outputs.baseline_marker }}
     steps:
-      - name: Checkout target commit with full history
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.merge_commit_sha || github.event.pull_request.base.ref }}
+          ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
-          persist-credentials: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Generate release notes with git-cliff
+        uses: orhun/git-cliff-action@v4
         with:
-          python-version: '3.12'
-
-      - name: Fetch all branches and tags
-        shell: bash
-        run: git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
-
-      - name: Ensure release tooling is available
-        shell: bash
-        run: |
-          if [ ! -f .github/scripts/release_version.py ] && git rev-parse --verify --quiet origin/release >/dev/null; then
-            git checkout origin/release -- .github/scripts
-          fi
-
-      - name: Compute version, tag, and commit-based release notes
-        id: meta
-        shell: bash
+          config: cliff.toml
+          args: --latest --strip header --tag "${{ env.RELEASE_TAG }}"
         env:
-          PYTHONUTF8: '1'
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            if [ "${{ github.event.pull_request.base.ref }}" = "stable" ]; then
-              mode=stable
-            else
-              mode=release
-            fi
-          else
-            mode=main
-          fi
-          python .github/scripts/release_version.py compute \
-            --mode "$mode" \
-            --notes-file release-notes.md >> "$GITHUB_OUTPUT"
+          OUTPUT: release-notes.md
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload release notes
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: release-notes
           path: release-notes.md
           if-no-files-found: error
 
   build-desktop:
-    name: Desktop build
-    needs: version
-    if: needs.version.outputs.mode != 'main'
+    name: Desktop build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -123,34 +66,15 @@ jobs:
             platform: macos
             artifact: desktop-macos
     steps:
-      - name: Checkout release target
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.version.outputs.target_sha }}
-          fetch-depth: 0
-          persist-credentials: false
+          ref: ${{ env.RELEASE_TAG }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - run: rustup toolchain install
 
-      - name: Apply release version to Cargo workspace
-        shell: bash
-        run: |
-          python .github/scripts/release_version.py apply \
-            --version "${{ needs.version.outputs.version_name }}"
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ runner.os }}-${{ matrix.name }}-release
-          cache-on-failure: true
 
       - name: Install Linux build dependencies
         if: matrix.platform == 'linux'
@@ -159,27 +83,30 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config cmake nasm
 
-      - name: Build desktop binaries
+      - name: Build and package desktop artifact
         shell: bash
         run: |
+          set -euo pipefail
+          mkdir -p dist
+          version="${RELEASE_TAG#v}"
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64|amd64|AMD64) arch="x64" ;;
+            aarch64|arm64|ARM64) arch="arm64" ;;
+          esac
+
           if [ "${{ matrix.platform }}" = "windows" ]; then
-            cargo build --release -p phone-as-webcam-ui
+            cargo build --release --locked -p phone-as-webcam-ui
+            cp target/release/phone-as-webcam-ui.exe "dist/phone-as-webcam-${version}-windows-${arch}.exe"
           else
-            cargo build --release -p phone-as-webcam-host --bin phone-as-webcam
+            cargo build --release --locked -p phone-as-webcam-host --bin phone-as-webcam
+            mkdir -p stage
+            cp target/release/phone-as-webcam LICENSE README.md stage/
+            tar -C stage -czf "dist/phone-as-webcam-${version}-${{ matrix.platform }}-${arch}.tar.gz" .
           fi
+          ls -lh dist
 
-      - name: Package desktop archive
-        shell: bash
-        env:
-          PYTHONUTF8: '1'
-        run: |
-          python .github/scripts/package_desktop.py \
-            --os "${{ matrix.platform }}" \
-            --version-name "${{ needs.version.outputs.version_name }}" \
-            --out-dir dist
-
-      - name: Upload desktop artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
@@ -187,27 +114,20 @@ jobs:
 
   build-android:
     name: Android build (APK and AAB)
-    needs: version
-    if: needs.version.outputs.mode != 'main'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout release target
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.version.outputs.target_sha }}
-          fetch-depth: 0
-          persist-credentials: false
+          ref: ${{ env.RELEASE_TAG }}
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools'
+          packages: "platform-tools"
 
       - name: Install Android SDK packages
         shell: bash
@@ -220,130 +140,65 @@ jobs:
             "ndk;27.0.12077973" \
             "cmake;3.22.1"
 
-      - name: Set up Gradle (with Gradle cache)
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.14.9'
+          gradle-version: "8.14.9"
 
       - name: Build release APK and AAB
         shell: bash
         run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
           gradle -p android \
-            -PappVersionName="${{ needs.version.outputs.version_name }}" \
-            -PappVersionCode="${{ needs.version.outputs.version_code }}" \
+            -PappVersionName="$version" \
             :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
 
-      - name: Collect Android release files
+      - name: Collect Android artifacts
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
+          version="${RELEASE_TAG#v}"
           apk=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           aab=$(find android/app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' -print -quit)
           test -n "$apk"
           test -n "$aab"
-          cp "$apk" "dist/phone-as-webcam-${{ needs.version.outputs.version_name }}-android.apk"
-          cp "$aab" "dist/phone-as-webcam-${{ needs.version.outputs.version_name }}-android.aab"
+          cp "$apk" "dist/phone-as-webcam-${version}-android.apk"
+          cp "$aab" "dist/phone-as-webcam-${version}-android.aab"
           ls -lh dist
 
-      - name: Upload Android artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: android
           path: dist/*
           if-no-files-found: error
 
-  publish-release:
-    name: Publish tag and GitHub release
-    needs: [version, build-desktop, build-android]
-    if: >-
-      always() &&
-      needs.version.result == 'success' &&
-      (
-        needs.version.outputs.mode == 'main' ||
-        (needs.build-desktop.result == 'success' && needs.build-android.result == 'success')
-      )
+  publish:
+    name: Publish GitHub Release
+    needs: [changelog, build-desktop, build-android]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout release target
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.version.outputs.target_sha }}
-          fetch-depth: 0
-          persist-credentials: true
-
-      - name: Download release notes
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: release-notes
           path: meta
 
-      - name: Download desktop artifacts
-        if: needs.version.outputs.mode != 'main'
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
           path: dist
           merge-multiple: true
 
-      - name: Download Android artifact
-        if: needs.version.outputs.mode != 'main'
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: android
           path: dist
 
-      - name: Create/update annotated tag and GitHub release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-          TITLE: ${{ needs.version.outputs.release_title }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
-          TARGET_SHA: ${{ needs.version.outputs.target_sha }}
-          MODE: ${{ needs.version.outputs.mode }}
-        run: |
-          set -euo pipefail
-          cp meta/release-notes.md release-notes.md
-          if [ "$MODE" = "main" ]; then
-            echo "RC counter run: no binary artifacts"
-          else
-            test -n "$(ls -A dist)"
-            ls -lh dist
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --force --tags origin
-
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            existing_sha=$(git rev-parse "${TAG}^{commit}")
-            if [ "$existing_sha" != "$TARGET_SHA" ]; then
-              echo "Tag $TAG already exists at $existing_sha, expected $TARGET_SHA" >&2
-              exit 1
-            fi
-          else
-            git tag -a "$TAG" -F release-notes.md "$TARGET_SHA"
-            git push origin "refs/tags/$TAG"
-          fi
-
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            if [ "$PRERELEASE" = "true" ]; then
-              gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --prerelease
-            else
-              gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
-            fi
-            if [ "$MODE" != "main" ]; then
-              gh release upload "$TAG" dist/* --clobber
-            fi
-          else
-            args=(--verify-tag --title "$TITLE" --notes-file release-notes.md)
-            if [ "$PRERELEASE" = "true" ]; then
-              args+=(--prerelease)
-            fi
-            if [ "$MODE" = "main" ]; then
-              gh release create "$TAG" "${args[@]}"
-            else
-              gh release create "$TAG" "${args[@]}" dist/*
-            fi
-          fi
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          body_path: meta/release-notes.md
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
+          files: dist/*

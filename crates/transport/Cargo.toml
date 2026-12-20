@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 # 0.15 matches mdns-sd's own if-addrs requirement (single version in Cargo.lock).
 if-addrs = "0.15"
-phone-as-webcam-proto = { path = "../phone-as-webcam-proto" }
+phone-as-webcam-proto = { path = "../proto" }
 # Latest stable mdns-sd at implementation time is 0.23.1; default features
 # ("async" and "logging") are disabled because only the synchronous receiver API
 # is used.

@@ -1,13 +1,13 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
-    "crates/phone-as-webcam-proto",
-    "crates/phone-as-webcam-media",
-    "crates/phone-as-webcam-transport",
-    "crates/phone-as-webcam-sinks",
-    "crates/phone-as-webcam-winmedia",
-    "crates/phone-as-webcam-host",
-    "crates/phone-as-webcam-ui",
+    "crates/proto",
+    "crates/media",
+    "crates/transport",
+    "crates/sinks",
+    "crates/winmedia",
+    "crates/host",
+    "crates/ui",
     "tools/wire-probe",
 ]
 
@@ -15,7 +15,28 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-rust-version = "1.90"
+rust-version = "1.95"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "warn"
+unimplemented = "allow"
+panic = "deny"
+dbg_macro = "deny"
+clone_on_copy = "warn"
+redundant_clone = "deny"
+needless_borrow = "warn"
+needless_pass_by_value = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+split-debuginfo = "off"
+debug = "line-tables-only"
 
 [workspace.lints.rust]
 # Individual core crates also set `#![forbid(unsafe_code)]`; the workspace-level
@@ -23,7 +44,3 @@ rust-version = "1.90"
 # contain tightly scoped, audited unsafe blocks (shared-memory mapping/atomics;
 # COM/Direct3D 11) behind safe APIs.
 unsafe_code = "deny"
-
-[workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = -1 }

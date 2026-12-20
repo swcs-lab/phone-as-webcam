@@ -11,7 +11,7 @@
 **phone-as-webcam** is a clean-room, local-first alternative to the reference Android webcam sender and its PC receiver. It turns an Android phone into a camera and microphone for a Windows desktop, with no account, cloud or vendor in the middle.
 
 - **Android sender** (`android/`): Kotlin app + small C++20 libopus JNI module. Camera2 → EGL → `MediaCodec` H.264/HEVC; `AudioRecord` → Opus 48 kHz mono; advertises over DNS-SD and UDP multicast; listens for the host on TCP.
-- **Desktop host** (`crates/phone-as-webcam-host`): Rust CLI + session engine. Connects to the phone, negotiates format/codec/audio, decodes video/audio, publishes NV12 frames to shared memory and plays audio through `cpal`. The GUI (`crates/phone-as-webcam-ui`, nsh) embeds the same host.
+- **Desktop host** (`crates/host`): Rust CLI + session engine. Connects to the phone, negotiates format/codec/audio, decodes video/audio, publishes NV12 frames to shared memory and plays audio through `cpal`. The GUI (`crates/ui`, nsh) embeds the same host.
 - **Virtual cameras** (`sinks/win-vcam-mf`, `sinks/win-vcam`): C++ components that read the host's shared-memory frames and expose them to Windows apps as a camera. Media Foundation is the Windows 11 22H2+ path; DirectShow is the no-admin fallback.
 - **Protocol**: wire-compatible with Android v2.9.7 (see the two specs in `docs/`). The phone is the TCP **server** on 4699; the PC connects to it. There is a separate device-info server on 4697 and UDP discovery on 4698.
 - **Brand**: **Outpaw** — a viewfinder with three corners in place and the fourth set free as a cat paw (P.A.W. = Phone As Webcam). Tagline: *Nothing in between.* Assets in `brand/`.
@@ -27,7 +27,7 @@
 
 ## 2. Hard rules (do not break these)
 
-> Each rule has a focused detail file in [`rules/`](rules/) (clean-room, wire compatibility, memory safety, privacy/local-first, brand, auto-commit); [`SECURITY.md`](../SECURITY.md) covers the security policy and private reporting. This section is the quick list.
+> Each rule has a focused detail file in [`rules/`](rules/) (clean-room, wire compatibility, memory safety, privacy/local-first, brand, commit messages); [`SECURITY.md`](../SECURITY.md) covers the security policy and private reporting. This section is the quick list.
 
 1. **Clean-room only.** Code and assets come from the behavioral specs in `docs/` and public OS/API documentation. Never copy from decompiled binaries, leaked sources or the reference app's assets. Do not paste vendor captures, disassembly or extracted resources into code, tests, issues or fixtures.
 2. **Keep the wire compatible.** Framing, message IDs, offsets, button semantics, ports and discovery records are a contract with Android v2.9.7 / desktop peers. Any wire change needs both specs updated, tests in `phone-as-webcam-proto`, and a compatibility story. Prefer tolerant decoding (ignore unknown/trailing bytes where the reference does) over tightening the wire.
@@ -39,7 +39,6 @@
 8. **Brand discipline.** Use `brand/` assets and `brand/guidelines.md`; never recolour the paw separately, stretch lockups, replace the owner-supplied paw with stock art, or use vendor names/marks as branding. Third-party wire identifiers (e.g. `_iriunwebcam._tcp.`) exist only for compatibility and are not marketing.
 9. **Focused changes, honest reporting.** One concern per PR, Conventional Commits with scopes, docs updated with behavior. Say exactly what you ran and on which device/OS; never claim a hardware test you did not perform.
 10. **Release changes start on `main`.** Anything intended to ship in a release — including workflow, packaging, versioning and release docs — must be committed and pushed on `main` first. If the working tree is on another branch (`feature`, `release` or `stable`), check out `main` before committing or pushing. Promote only through pull requests: `main → release` (release) and `release → stable` (stable); never push release changes directly to `release` or `stable`.
-11. **Auto-commit at the end of every agent chat.** When an agent session finishes, stage and commit the session's work locally with Conventional Commits before ending the chat — do not leave dirty files or wait for a manual commit request. Never commit secrets, personal captures or build artefacts, and do not push unless the user asks. Detail: [`rules/auto-commit.md`](rules/auto-commit.md); procedure and diagram: [`workflows/finish-session.md`](workflows/finish-session.md).
 
 ---
 
@@ -49,13 +48,13 @@
 phone-as-webcam/
 ├─ Cargo.toml                  Rust workspace, edition 2021, rust-version 1.90, lints (unsafe deny, pedantic)
 ├─ crates/
-│  ├─ phone-as-webcam-proto/   Pure wire codecs, framing, FNV-1a, session state machine, button scaling (no I/O)
-│  ├─ phone-as-webcam-transport/ UDP multicast, DNS-SD, ADB watcher, peer table, framed TCP
-│  ├─ phone-as-webcam-media/   OpenH264 software H.264 fallback, Opus decode, PCM ring, resampler, drift control
-│  ├─ phone-as-webcam-winmedia/ Windows Media Foundation hardware H.264/HEVC decode (D3D11 NV12), stub elsewhere
-│  ├─ phone-as-webcam-sinks/   cpal audio output, triple-buffered NV12 named SHM, cross-session file-backed mirror
-│  ├─ phone-as-webcam-host/    Session/CLI engine, queues, decode wiring, discovery CLI, UI snapshot + commands
-│  └─ phone-as-webcam-ui/      nsh desktop GUI: controller, model, panels, preview renderer, widgets
+│  ├─ proto/                   Pure wire codecs, framing, FNV-1a, session state machine, button scaling (no I/O)
+│  ├─ transport/               UDP multicast, DNS-SD, ADB watcher, peer table, framed TCP
+│  ├─ media/                   OpenH264 software H.264 fallback, Opus decode, PCM ring, resampler, drift control
+│  ├─ winmedia/                Windows Media Foundation hardware H.264/HEVC decode (D3D11 NV12), stub elsewhere
+│  ├─ sinks/                   cpal audio output, triple-buffered NV12 named SHM, cross-session file-backed mirror
+│  ├─ host/                    Session/CLI engine, queues, decode wiring, discovery CLI, UI snapshot + commands
+│  └─ ui/                      nsh desktop GUI: controller, model, panels, preview renderer, widgets
 ├─ sinks/
 │  ├─ win-vcam-mf/             C++20 Media Foundation virtual camera (MFCreateVirtualCamera, Windows 11 22000+)
 │  └─ win-vcam/                C++20 DirectShow capture filter (per-user HKCU, no admin)
@@ -68,11 +67,9 @@ phone-as-webcam/
 ├─ brand/                      Outpaw identity kit: logo masters, icons, web, social, guidelines, generators (work/)
 ├─ .agents/
 │  ├─ AGENTS.md                This onboarding guide (master map)
-│  ├─ README.md                Index of the agent kit
-│  ├─ rules/                   Hard rules in detail (clean-room, wire, memory safety, privacy, brand, auto-commit)
-│  ├─ workflows/               Step-by-step change, verification and finish-session workflows
-│  ├─ skills/                  Task-oriented SKILL.md files per area
-│  └─ scripts/                 Verification scripts (verify.ps1, verify.sh)
+│  ├─ rules/                   Hard rules in detail (clean-room, wire, memory safety, privacy, brand, commit messages)
+│  ├─ workflows/               Step-by-step change workflows (protocol, Android, desktop, virtual camera)
+│  └─ skills/                  Task-oriented SKILL.md files per area
 ├─ SECURITY.md                 Security policy, threat model and private vulnerability reporting
 ├─ CONTRIBUTING.md             Rules, setup, verification and PR process in full
 └─ README.md                   User-facing overview, build commands, quick usage
@@ -82,12 +79,12 @@ phone-as-webcam/
 
 | Area | Start here |
 |---|---|
-| Wire format / message types | `crates/phone-as-webcam-proto/src/{frame,message,device,formats,cameras,session,host,media,button,focus,challenge,telemetry}.rs` |
+| Wire format / message types | `crates/proto/src/{frame,message,device,formats,cameras,session,host,media,button,focus,challenge,telemetry}.rs` |
 | Security policy / threat model | [`SECURITY.md`](../SECURITY.md), `.agents/rules/{memory-safety,privacy-local-first}.md` |
-| Host session loop / state / sinks wiring | `crates/phone-as-webcam-host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs` |
-| Desktop GUI | `crates/phone-as-webcam-ui/src/{controller,model,app,panels,renderer}.rs`; tests in `tests/model_tests.rs` |
-| Audio sink / SHM | `crates/phone-as-webcam-sinks/src/{audio,shm}.rs` and its README |
-| Hardware decode | `crates/phone-as-webcam-winmedia/src/` (`mf/` COM/D3D11, `annexb.rs`, `stub.rs` for non-Windows) |
+| Host session loop / state / sinks wiring | `crates/host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs` |
+| Desktop GUI | `crates/ui/src/{controller,model,app,panels,renderer}.rs`; tests in `tests/model_tests.rs` |
+| Audio sink / SHM | `crates/sinks/src/{audio,shm}.rs` and its README |
+| Hardware decode | `crates/winmedia/src/` (`mf/` COM/D3D11, `annexb.rs`, `stub.rs` for non-Windows) |
 | Android sender | `android/app/src/main/java/dev/phoneaswebcam/sender/{Protocol,Discovery,Session,SenderService,VideoPipeline,AudioPipeline,OpusEncoder,MainActivity}.kt`; native code in `android/app/src/main/cpp/` |
 | Virtual cameras | `sinks/win-vcam-mf/` and `sinks/win-vcam/` — read their READMEs and `VERIFICATION.md` before touching COM/FrameServer code |
 | Brand | `brand/README.md`, `brand/guidelines.md`; generators in `brand/work/` (internal, safe to ignore for code work) |
@@ -128,7 +125,7 @@ PHONE (android/)                                      WINDOWS HOST (crates/)
 - `phone-as-webcam-host` owns the session threads, bounded queues and sink wiring. `UiSnapshot`/`ControlCommand` in `host/src/ui.rs` are the only GUI bridge contract.
 - The video decoder must tolerate mid-stream `0x0b`: stale frames from the old encoder can arrive after the host sends `0x0b`, timestamps restart near 0, and parameter sets can change. `session.rs`/`decode.rs`/`media.rs` already implement resync heuristics — preserve and test them.
 - Audio must be resampled from 48 kHz mono to the output device rate with watermark-based drift control. Mono→stereo mapping belongs in the sink, not the decoder.
-- The SHM contract (header magic `0x49524E46`, version 1, three NV12 slots, `state = (middle << 2) | reader_slot`, single-reader lock) is shared by the Rust publisher/reader and both C++ virtual cameras. Read `crates/phone-as-webcam-sinks/README.md` and the sink READMEs before changing it.
+- The SHM contract (header magic `0x49524E46`, version 1, three NV12 slots, `state = (middle << 2) | reader_slot`, single-reader lock) is shared by the Rust publisher/reader and both C++ virtual cameras. Read `crates/sinks/README.md` and the sink READMEs before changing it.
 
 ---
 
@@ -197,7 +194,7 @@ cargo run -p phone-as-webcam-host -- --help
 cargo run -p phone-as-webcam-ui
 ```
 
-`.agents/scripts/verify.ps1` (PowerShell) and `.agents/scripts/verify.sh` (bash) run the three Rust checks from the repo root and stop on the first failure; see [`scripts/README.md`](scripts/README.md).
+Run these three Rust checks from the repo root before finishing any Rust change: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
 
 Prerequisites: Rust ≥ 1.90, CMake (the vendored libopus build sets `CMAKE_POLICY_VERSION_MINIMUM=3.5` in `.cargo/config.toml`), NASM on `PATH` for OpenH264 SIMD (optional). Windows GUI/HEVC/virtual cameras target Windows 10/11; `winmedia` compiles to a stub on other platforms.
 
@@ -277,7 +274,7 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 | Change the desktop GUI | `ui/src/{controller,model,app,panels}.rs`, `ui/README.md` | `controller.rs` signals from `UiSnapshot`, `model.rs` formatting, `widgets.rs` styling | `ui` model tests + `cargo run -p phone-as-webcam-ui` on a real session |
 | Decoder / resync / audio pipeline | `host/src/{session,decode,media}.rs`, `media/src/`, `winmedia/src/`, plan §5.4 | host/media/winmedia | unit tests, real H.264/HEVC + Opus run, HEVC decode only if MFT installed |
 | Android camera / controls / telemetry | `android/README.md`, `ANDROID_PROTOCOL_SPEC.md`, `VideoPipeline.kt`, `SenderService.kt`, `Protocol.kt` | Android Kotlin (cross-check `proto` behavior for parity) | `:app:assembleDebug`, install on device, H.264 + HEVC, controls echo, passcode, reconnect |
-| Audio sink / SHM / virtual camera data path | `crates/phone-as-webcam-sinks/README.md`, sink READMEs | `sinks/src/{audio,shm}.rs` or respective `sinks/win-vcam*` | sinks tests, `shm_reader`/`cross_shm_writer`, `mf-vcam-selftest.exe`, target app |
+| Audio sink / SHM / virtual camera data path | `crates/sinks/README.md`, sink READMEs | `sinks/src/{audio,shm}.rs` or respective `sinks/win-vcam*` | sinks tests, `shm_reader`/`cross_shm_writer`, `mf-vcam-selftest.exe`, target app |
 | Implement a proposed feature | `docs/FEATURE_REQUESTS.md` (FR-001/002/003) | depends on FR; FR-001 is host/UI only, FR-003 Android, FR-002 audio routing + GUI | acceptance criteria in that FR |
 | Brand asset or doc change | `brand/README.md`, `brand/guidelines.md`, `CONTRIBUTING.md` | `brand/`, `docs/`, READMEs | link check; `svg_audit.py` / generator scripts under `brand/work/` |
 | Docs-only fix | `.agents/AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `SECURITY.md` | Markdown only | links resolve, commands match reality |
@@ -320,11 +317,11 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 2. **This file** — mental model, invariants, traps, task routing.
 3. [`CONTRIBUTING.md`](../CONTRIBUTING.md) — rules, setup, verification, commits/PRs, reporting, licensing.
 4. [`SECURITY.md`](../SECURITY.md) — supported versions, threat model, private vulnerability reporting, safe harbor.
-5. [`.agents/`](README.md) — the agent kit index; [`rules/`](rules/), [`workflows/`](workflows/), [`skills/`](skills/), [`scripts/`](scripts/).
+5. `.agents/` — [`rules/`](rules/), [`workflows/`](workflows/), [`skills/`](skills/).
 6. [`docs/FEATURE_REQUESTS.md`](../docs/FEATURE_REQUESTS.md) — what's proposed next and the FR template.
 7. [`docs/ANDROID_PROTOCOL_SPEC.md`](../docs/ANDROID_PROTOCOL_SPEC.md) and [`docs/DESKTOP_PROTOCOL_SPEC.md`](../docs/DESKTOP_PROTOCOL_SPEC.md) — wire/behavior truth (large; jump to the message/phase you need).
 8. [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) and [`docs/ANDROID_IMPLEMENTATION_PLAN.md`](../docs/ANDROID_IMPLEMENTATION_PLAN.md) — design rationale, phase history, thread/queue rules, safety list, open items.
-9. Component READMEs: [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
+9. Component READMEs: [`android/README.md`](../android/README.md), [`crates/sinks/README.md`](../crates/sinks/README.md), [`crates/ui/README.md`](../crates/ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
 10. Brand: [`brand/README.md`](../brand/README.md), [`brand/guidelines.md`](../brand/guidelines.md), [`brand/board/phone-as-webcam-guidelines.pdf`](../brand/board/phone-as-webcam-guidelines.pdf).
 
 ---
@@ -333,14 +330,13 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 
 - [ ] The change matches the relevant spec/FR; docs (README/spec/plan/component README) are updated for any behavior, CLI, UI or limitation change.
 - [ ] New behavior has tests where the logic is pure; hardware-dependent changes include a manual verification recipe and what you observed.
-- [ ] `cargo fmt` on touched code; `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings` pass (or the PR explains precisely what could not run and why).
+- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` pass (or the PR explains precisely what could not run and why).
 - [ ] Android changes: `:app:assembleDebug` succeeds and a real-device run is described (device, Android version, codec/resolution, result).
 - [ ] Virtual camera changes: build + registration/selftest or target-app check described; first-time UAC/admin steps called out.
 - [ ] Diff is focused; no unrelated formatting, no committed build artefacts/dumps/secrets, no widened `unsafe` or protocol drift.
 - [ ] PR description says what changed, why, how it was tested, known gaps/risks, and references the issue/FR ID.
 - [ ] Release changes (workflow, packaging, versioning, release docs) were committed and pushed on `main` first, not directly on `release`/`stable`.
 - [ ] Commit messages use Conventional Commits with scopes (`feat(android):`, `fix(host):`, `docs(agent):`, etc.).
-- [ ] Agent chat sessions: session work is committed automatically before the chat ends (see [`workflows/finish-session.md`](workflows/finish-session.md)); the working tree is clean and the commit hash(es) are reported.
 - [ ] For brand work: assets match `brand/guidelines.md`, masters remain outlined/filter-free, and the kit's generator scripts/docs stay in sync.
 
 If you are unsure where something lives or whether a change is wire-safe, stop and ask in an issue/draft PR before making a large edit. The project would rather review a small, well-tested patch than untangle a surprise.

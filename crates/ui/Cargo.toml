@@ -14,9 +14,9 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-phone-as-webcam-host = { path = "../phone-as-webcam-host" }
-phone-as-webcam-proto = { path = "../phone-as-webcam-proto" }
-phone-as-webcam-sinks = { path = "../phone-as-webcam-sinks" }
+phone-as-webcam-host = { path = "../host" }
+phone-as-webcam-proto = { path = "../proto" }
+phone-as-webcam-sinks = { path = "../sinks" }
 
 nsh-core = "0.10"
 nsh-base = { version = "0.10", default-features = false }

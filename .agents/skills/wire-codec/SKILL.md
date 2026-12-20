@@ -1,6 +1,6 @@
 ---
 name: wire-codec
-description: Implement, fix or test phone-as-webcam wire codecs and framing in crates/phone-as-webcam-proto. Use for changes to message IDs, offsets, parsing, buttons, discovery records, or any 0x01–0x19 wire behavior.
+description: Implement, fix or test phone-as-webcam wire codecs and framing in crates/proto. Use for changes to message IDs, offsets, parsing, buttons, discovery records, or any 0x01–0x19 wire behavior.
 ---
 
 # Skill: wire codecs (`phone-as-webcam-proto`)
@@ -14,13 +14,13 @@ description: Implement, fix or test phone-as-webcam wire codecs and framing in c
 
 - Matching section of [`docs/ANDROID_PROTOCOL_SPEC.md`](../../../docs/ANDROID_PROTOCOL_SPEC.md) and/or [`docs/DESKTOP_PROTOCOL_SPEC.md`](../../../docs/DESKTOP_PROTOCOL_SPEC.md); the crib sheet in [`AGENTS.md`](../../AGENTS.md) §5 is a memory aid only.
 - [`rules/wire-compatibility.md`](../../rules/wire-compatibility.md), [`rules/memory-safety.md`](../../rules/memory-safety.md).
-- `crates/phone-as-webcam-proto/src/{frame,message,device,formats,cameras,session,host,media,button,focus,challenge,telemetry}.rs`.
+- `crates/proto/src/{frame,message,device,formats,cameras,session,host,media,button,focus,challenge,telemetry}.rs`.
 
 ## Touch
 
-- `crates/phone-as-webcam-proto` only for codecs/state machines. Keep it pure, zero-I/O, zero-dependency, `#![forbid(unsafe_code)]`, deterministic and allocation-light.
+- `crates/proto` only for codecs/state machines. Keep it pure, zero-I/O, zero-dependency, `#![forbid(unsafe_code)]`, deterministic and allocation-light.
 - Update the spec(s) if semantics were unclear or changed, and add a compatibility note for older/desktop peers.
-- Host-side handling belongs in `crates/phone-as-webcam-host/src/session.rs`; see [`../host-session/SKILL.md`](../host-session/SKILL.md).
+- Host-side handling belongs in `crates/host/src/session.rs`; see [`../host-session/SKILL.md`](../host-session/SKILL.md).
 
 ## Key rules
 

@@ -216,7 +216,7 @@ discovery timeout with the session duration; use `--discover-seconds` and
   drops counted in `video_sink: dropped=...`) to the SHM sink thread. Flushed
   decoder frames are delivered too. The sink publishes canonical NV12
   (`width*height*3/2`) into the triple-buffered mapping using the classic
-  `middle`-swap protocol (see `crates/phone-as-webcam-sinks/README.md`).
+  `middle`-swap protocol (see `crates/sinks/README.md`).
 - Session summary adds:
   - `video: processed= decoded= skipped= dropped_acks= epochs= decode_errors=`
   - `video_sink: shm name=... published= dropped= publish_errors= resizes=`
@@ -252,7 +252,7 @@ discovery timeout with the session duration; use `--discover-seconds` and
   `--read-timeout-ms`). Summary phase is `Ended` for non-error stops (including
   `user_stop`) and `Error` for failures; passcode-required failures set
   `passcode_required`.
-- Related components: `crates/phone-as-webcam-ui` is the nsh 0.10 desktop GUI
+- Related components: `crates/ui` is the nsh 0.10 desktop GUI
   (live preview, format/camera pickers, zoom/focus/mic/mirror/AE/flash controls,
   passcode modal, stats/activity log, tray); `sinks/win-vcam-mf` is the Windows 11
   Media Foundation virtual camera `phone-as-webcam (Windows Virtual Camera)` that

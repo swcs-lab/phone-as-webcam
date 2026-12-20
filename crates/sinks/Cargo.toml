@@ -11,5 +11,5 @@ workspace = true
 [dependencies]
 cpal = "0.18"
 fs2 = "0.4"
-phone-as-webcam-media = { path = "../phone-as-webcam-media" }
+phone-as-webcam-media = { path = "../media" }
 shared_memory = "0.12"

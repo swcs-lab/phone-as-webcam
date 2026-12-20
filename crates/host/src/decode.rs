@@ -1299,7 +1299,7 @@ mod tests {
     }
 
     const SYNTHETIC_HEVC: &[u8] =
-        include_bytes!("../../phone-as-webcam-winmedia/tests/fixtures/synthetic_hevc_128x128.hevc");
+        include_bytes!("../../winmedia/tests/fixtures/synthetic_hevc_128x128.hevc");
 
     fn test_nal_type(codec: Codec, bytes: &[u8]) -> u8 {
         match codec {

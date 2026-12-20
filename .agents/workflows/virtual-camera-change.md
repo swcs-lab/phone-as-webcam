@@ -19,7 +19,7 @@ flowchart TD
 
 ## Read first
 
-- [`crates/phone-as-webcam-sinks/README.md`](../../crates/phone-as-webcam-sinks/README.md) — audio sink, triple-buffered NV12 SHM and cross-session mirror contract.
+- [`crates/sinks/README.md`](../../crates/sinks/README.md) — audio sink, triple-buffered NV12 SHM and cross-session mirror contract.
 - [`sinks/win-vcam-mf/README.md`](../../sinks/win-vcam-mf/README.md) and its `VERIFICATION.md` — Media Foundation virtual camera (Windows 11 22000+, one-time admin registration, security model).
 - [`sinks/win-vcam/README.md`](../../sinks/win-vcam/README.md) — legacy DirectShow filter (Windows 10/11, per-user HKCU, no admin).
 - [`sinks/`](../../sinks/) READMEs and `VERIFICATION.md` before touching COM/FrameServer code.

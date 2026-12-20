@@ -294,7 +294,7 @@ queue to a triple-buffered NV12 shared-memory publisher (video-sink=shm) that
 consumer shims can read; decoded Opus audio is resampled with watermark/clock-
 drift control and played through cpal (audio-output). Raw media can still be
 dumped for offline verification. Decode/sink implementations plug in via
-crates/phone-as-webcam-host/src/decode.rs and crates/phone-as-webcam-sinks.
+crates/host/src/decode.rs and crates/sinks.
 ";
 
 /// Parse arguments (excluding argv[0]) for direct or discover mode.

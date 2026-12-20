@@ -1,0 +1,25 @@
+[package]
+name = "phone-as-webcam-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "phone-as-webcam"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+ctrlc = "3.5"
+phone-as-webcam-media = { path = "../media" }
+phone-as-webcam-proto = { path = "../proto" }
+phone-as-webcam-sinks = { path = "../sinks" }
+phone-as-webcam-transport = { path = "../transport" }
+phone-as-webcam-winmedia = { path = "../winmedia" }
+
+[dev-dependencies]
+audiopus = "0.3.0-rc.0"
+openh264 = "0.9"

@@ -7,12 +7,12 @@ description: Work on phone-as-webcam audio output, NV12 shared memory and the Wi
 
 ## Use when
 
-- You are changing `crates/phone-as-webcam-sinks` (audio playback, triple-buffered NV12 SHM, cross-session mirror) or `crates/phone-as-webcam-winmedia` (Windows Media Foundation decode).
+- You are changing `crates/sinks` (audio playback, triple-buffered NV12 SHM, cross-session mirror) or `crates/winmedia` (Windows Media Foundation decode).
 - You are changing `sinks/win-vcam-mf` (Media Foundation virtual camera) or `sinks/win-vcam` (DirectShow capture filter).
 
 ## Read first
 
-- [`crates/phone-as-webcam-sinks/README.md`](../../../crates/phone-as-webcam-sinks/README.md) — audio sink and SHM contract.
+- [`crates/sinks/README.md`](../../../crates/sinks/README.md) — audio sink and SHM contract.
 - [`sinks/win-vcam-mf/README.md`](../../../sinks/win-vcam-mf/README.md), its `VERIFICATION.md`, and its Security model section.
 - [`sinks/win-vcam/README.md`](../../../sinks/win-vcam/README.md).
 - [`rules/memory-safety.md`](../../rules/memory-safety.md), [`rules/privacy-local-first.md`](../../rules/privacy-local-first.md).
