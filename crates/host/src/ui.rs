@@ -5,18 +5,43 @@
 //! and [`UiHandle::preview`] on its own tick, and send [`ControlCommand`]s
 //! through [`UiHandle::send`].
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
-
-use phone_as_webcam_proto::{
-    Button, Codec, FocusAction, FocusDistance, FocusPoint, FormatEntry, FormatSelect,
+use std::{
+    sync::{
+        atomic::{
+            AtomicU64,
+            Ordering,
+        },
+        mpsc::{
+            channel,
+            Receiver,
+            Sender,
+        },
+        Arc,
+        Mutex,
+        PoisonError,
+    },
+    time::Instant,
 };
 
-use crate::battery::PhoneBattery;
-use crate::decode::DecodedVideoFrame;
-use crate::session::{HostStats, RunSummary, SelectedFormat};
+use phone_as_webcam_proto::{
+    Button,
+    Codec,
+    FocusAction,
+    FocusDistance,
+    FocusPoint,
+    FormatEntry,
+    FormatSelect,
+};
+
+use crate::{
+    battery::PhoneBattery,
+    decode::DecodedVideoFrame,
+    session::{
+        HostStats,
+        RunSummary,
+        SelectedFormat,
+    },
+};
 
 /// Most recent decoded NV12 frame, copied for lock-free-ish UI consumption.
 #[derive(Debug, Clone)]

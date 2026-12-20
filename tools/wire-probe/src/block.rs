@@ -1,13 +1,31 @@
 //! `wire-probe block`: read one raw 0x118-byte device block from TCP 4697.
 
-use std::fmt;
-use std::fs;
-use std::io::{self, Read};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::{
+    fmt,
+    fs,
+    io::{
+        self,
+        Read,
+    },
+    net::{
+        SocketAddr,
+        TcpStream,
+        ToSocketAddrs,
+    },
+    path::Path,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
-use phone_as_webcam_proto::{DeviceBlock, FrameHeader, ProtoError, DEVICE_BLOCK_LEN, HEADER_LEN};
+use phone_as_webcam_proto::{
+    DeviceBlock,
+    FrameHeader,
+    ProtoError,
+    DEVICE_BLOCK_LEN,
+    HEADER_LEN,
+};
 
 use crate::args::BlockArgs;
 
@@ -239,11 +257,17 @@ pub fn run_block(args: &BlockArgs) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        io::Write,
+        net::{
+            TcpListener,
+            TcpStream,
+        },
+        sync::mpsc,
+        thread,
+    };
+
     use super::*;
-    use std::io::Write;
-    use std::net::{TcpListener, TcpStream};
-    use std::sync::mpsc;
-    use std::thread;
 
     fn connected_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");

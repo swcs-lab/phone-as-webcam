@@ -1,10 +1,22 @@
 //! Byte-bounded compressed-video queue with overflow drop-to-next-IDR behavior.
 
-use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::{
+    collections::VecDeque,
+    sync::{
+        Condvar,
+        Mutex,
+        PoisonError,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
-use crate::media::{AccessUnitInfo, AccessUnitKind};
+use crate::media::{
+    AccessUnitInfo,
+    AccessUnitKind,
+};
 
 /// A compressed `0x08` access unit waiting for the video worker.
 #[derive(Debug, Clone, PartialEq)]

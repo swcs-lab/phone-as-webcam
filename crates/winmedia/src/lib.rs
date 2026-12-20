@@ -38,12 +38,20 @@ mod mf;
 #[cfg(not(windows))]
 mod stub;
 
-pub use error::{ErrorKind, WinMediaError};
-
+pub use error::{
+    ErrorKind,
+    WinMediaError,
+};
 #[cfg(windows)]
-pub use mf::{probe, MfVideoDecoder};
+pub use mf::{
+    probe,
+    MfVideoDecoder,
+};
 #[cfg(not(windows))]
-pub use stub::{probe, MfVideoDecoder};
+pub use stub::{
+    probe,
+    MfVideoDecoder,
+};
 
 /// Video codec supported by the Media Foundation backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

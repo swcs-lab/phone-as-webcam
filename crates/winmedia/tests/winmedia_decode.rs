@@ -4,7 +4,11 @@
 #![allow(clippy::assert_is_empty)]
 
 use phone_as_webcam_winmedia::{
-    probe, DecodePreference, DecoderBackend, MfVideoDecoder, VideoCodec,
+    probe,
+    DecodePreference,
+    DecoderBackend,
+    MfVideoDecoder,
+    VideoCodec,
 };
 
 const H264_FIXTURE: &[u8] = include_bytes!("fixtures/synthetic_h264_128x128.h264");

@@ -1,7 +1,12 @@
 //! Crate-internal helpers for bounds-checked reads and fixed-width strings.
 
-use crate::error::ProtoError;
-use crate::frame::{HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
+use crate::{
+    error::ProtoError,
+    frame::{
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+};
 
 /// Length of the fixed `char[0x100]` name/text slots used by `0x01`, `0x0c`,
 /// and `0x18`.

@@ -20,9 +20,17 @@
 //! or `flags & 1 == 0` means auto. Decoding rejects only non-finite distances
 //! and preserves all extra flag bits.
 
-use crate::error::ProtoError;
-use crate::util::{ensure_payload_within_limit, read_f32, read_u32};
-use crate::{impl_frame_codec, MSG_FOCUS_DISTANCE, MSG_FOCUS_POINT};
+use crate::{
+    error::ProtoError,
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_f32,
+        read_u32,
+    },
+    MSG_FOCUS_DISTANCE,
+    MSG_FOCUS_POINT,
+};
 
 /// Fixed payload length of a full `0x12` focus point (total frame 16 bytes).
 pub const FOCUS_POINT_PAYLOAD_LEN: usize = 12;

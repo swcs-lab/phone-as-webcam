@@ -14,9 +14,19 @@
 //! Android sends `-1` (`0xffffffff`) for auto white balance; the wire bits are
 //! identical to `u32`.
 
-use crate::error::ProtoError;
-use crate::util::{ensure_payload_within_limit, read_f32, read_u32};
-use crate::{impl_frame_codec, MSG_EXP_BIAS_INFO, MSG_EXP_TIME_INFO, MSG_ISO_INFO, MSG_WB_INFO};
+use crate::{
+    error::ProtoError,
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_f32,
+        read_u32,
+    },
+    MSG_EXP_BIAS_INFO,
+    MSG_EXP_TIME_INFO,
+    MSG_ISO_INFO,
+    MSG_WB_INFO,
+};
 
 /// Fixed payload length of `0x13`-`0x16` (total frame 20 bytes).
 pub const TELEMETRY_PAYLOAD_LEN: usize = 16;

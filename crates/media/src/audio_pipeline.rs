@@ -18,8 +18,14 @@
 //! - a hard high-watermark trim (drops the oldest backlog beyond the limit to
 //!   recover from long stalls without seconds of latency).
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{
+        AtomicU32,
+        AtomicU64,
+        Ordering,
+    },
+    Arc,
+};
 
 use crossbeam_queue::ArrayQueue;
 

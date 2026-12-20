@@ -20,8 +20,10 @@
 //! clean-room phone server may additionally cap *incoming* PC -> phone frames
 //! at 4,000,000 bytes.
 
-use crate::error::ProtoError;
-use crate::util::array_at;
+use crate::{
+    error::ProtoError,
+    util::array_at,
+};
 
 /// Size of the little-endian frame header in bytes.
 pub const HEADER_LEN: usize = 4;

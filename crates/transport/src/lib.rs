@@ -56,25 +56,70 @@ pub const DISCOVERY_PORT: u16 = 4698;
 pub const SESSION_PORT: u16 = 4699;
 
 pub use adb::{
-    locate_adb, parse_adb_devices, ready_adb_serials, run_adb_command, AdbCommand, AdbConfig,
-    AdbDevice, AdbDeviceState, AdbPollReport, AdbRunner, AdbWatcher, DeviceInfoFetcher,
-    PortAllocator, SystemAdbRunner, TcpDeviceInfoFetcher, TrackedAdbDevice,
-    DEFAULT_ADB_COMMAND_TIMEOUT, DEFAULT_ADB_FETCH_TIMEOUT, DEFAULT_ADB_POLL_INTERVAL,
+    locate_adb,
+    parse_adb_devices,
+    ready_adb_serials,
+    run_adb_command,
+    AdbCommand,
+    AdbConfig,
+    AdbDevice,
+    AdbDeviceState,
+    AdbPollReport,
+    AdbRunner,
+    AdbWatcher,
+    DeviceInfoFetcher,
+    PortAllocator,
+    SystemAdbRunner,
+    TcpDeviceInfoFetcher,
+    TrackedAdbDevice,
+    DEFAULT_ADB_COMMAND_TIMEOUT,
+    DEFAULT_ADB_FETCH_TIMEOUT,
+    DEFAULT_ADB_POLL_INTERVAL,
     DEFAULT_FIRST_FORWARD_PORT,
 };
 pub use dns_sd::{
-    apply_dns_sd_event, convert_service_event, uid_from_service_fullname, DnsSdBrowser, DnsSdEvent,
+    apply_dns_sd_event,
+    convert_service_event,
+    uid_from_service_fullname,
+    DnsSdBrowser,
+    DnsSdEvent,
     SERVICE_TYPE,
 };
-pub use error::{TransportError, TransportResult};
-pub use peer::{Peer, PeerSource, PeerTable, SessionTarget, Uid};
+pub use error::{
+    TransportError,
+    TransportResult,
+};
+pub use peer::{
+    Peer,
+    PeerSource,
+    PeerTable,
+    SessionTarget,
+    Uid,
+};
 pub use tcp::{
-    connect_addr, connect_addr_with_timeouts, fetch_device_block, FramedStream, TcpTimeouts,
-    DEFAULT_CONNECT_TIMEOUT, DEFAULT_IO_TIMEOUT, MAX_READ_CHUNK,
+    connect_addr,
+    connect_addr_with_timeouts,
+    fetch_device_block,
+    FramedStream,
+    TcpTimeouts,
+    DEFAULT_CONNECT_TIMEOUT,
+    DEFAULT_IO_TIMEOUT,
+    MAX_READ_CHUNK,
 };
 pub use udp::{
-    decode_discovery_datagram, run_udp_discovery, DiscoveryWarning, IpFamily, JoinedInterface,
-    UdpDiscovery, UdpDiscoveryConfig, UdpDiscoveryReport, UdpDiscoveryStats, UdpPeerEvent,
-    DEFAULT_MAX_DATAGRAMS_PER_POLL, DEFAULT_SOCKET_TIMEOUT, IPV4_MULTICAST_GROUP,
-    IPV6_MULTICAST_GROUP, RECV_BUFFER_LEN,
+    decode_discovery_datagram,
+    run_udp_discovery,
+    DiscoveryWarning,
+    IpFamily,
+    JoinedInterface,
+    UdpDiscovery,
+    UdpDiscoveryConfig,
+    UdpDiscoveryReport,
+    UdpDiscoveryStats,
+    UdpPeerEvent,
+    DEFAULT_MAX_DATAGRAMS_PER_POLL,
+    DEFAULT_SOCKET_TIMEOUT,
+    IPV4_MULTICAST_GROUP,
+    IPV6_MULTICAST_GROUP,
+    RECV_BUFFER_LEN,
 };

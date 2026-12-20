@@ -19,10 +19,23 @@
 //! | +12            | 4    | `height` u32 |
 //! | +16            | 4    | `fps` f32 |
 
-use crate::error::ProtoError;
-use crate::frame::{HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
-use crate::util::{ensure_payload_within_limit, read_f32, read_u32, u64_to_usize, usize_to_u64};
-use crate::{impl_frame_codec, MSG_FORMAT_LIST, MSG_FORMAT_SELECT};
+use crate::{
+    error::ProtoError,
+    frame::{
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_f32,
+        read_u32,
+        u64_to_usize,
+        usize_to_u64,
+    },
+    MSG_FORMAT_LIST,
+    MSG_FORMAT_SELECT,
+};
 
 /// `0x0a` flags bit 0: phone has an audio/microphone capture object.
 pub const FLAG_AUDIO_AVAILABLE: u32 = 1 << 0;

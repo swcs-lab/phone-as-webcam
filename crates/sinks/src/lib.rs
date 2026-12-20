@@ -19,13 +19,30 @@ pub mod error;
 pub mod shm;
 
 pub use audio::{
-    is_virtual_cable_name, list_output_devices, pair_capture_for_output, AudioDeviceInfo,
-    AudioOutput, AudioSelection, AudioStreamErrorMonitor, AudioStreamErrors,
+    is_virtual_cable_name,
+    list_output_devices,
+    pair_capture_for_output,
+    AudioDeviceInfo,
+    AudioOutput,
+    AudioSelection,
+    AudioStreamErrorMonitor,
+    AudioStreamErrors,
 };
 pub use error::SinkError;
 pub use shm::{
-    cross_session_shm_dir, reader_lock_dir, validate_shm_name, CrossSessionShmPublisher,
-    CrossSessionShmReader, ShmFrameInfo, ShmFramePublisher, ShmFrameReader, ShmLayout,
-    CROSS_SHM_DIR_ENV, DEFAULT_CROSS_SHM_DIR, SHM_HEADER_SIZE, SHM_MAGIC, SHM_SLOT_COUNT,
+    cross_session_shm_dir,
+    reader_lock_dir,
+    validate_shm_name,
+    CrossSessionShmPublisher,
+    CrossSessionShmReader,
+    ShmFrameInfo,
+    ShmFramePublisher,
+    ShmFrameReader,
+    ShmLayout,
+    CROSS_SHM_DIR_ENV,
+    DEFAULT_CROSS_SHM_DIR,
+    SHM_HEADER_SIZE,
+    SHM_MAGIC,
+    SHM_SLOT_COUNT,
     SHM_VERSION,
 };

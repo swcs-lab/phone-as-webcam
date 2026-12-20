@@ -2,7 +2,10 @@
 //!
 //! Usage: `shm_reader [name] [seconds]` (defaults: `phone_as_webcam_nv12_v1`, 5 s).
 
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use phone_as_webcam_sinks::ShmFrameReader;
 

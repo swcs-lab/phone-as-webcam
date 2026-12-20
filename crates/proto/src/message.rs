@@ -5,17 +5,42 @@
 //! [`Message::Unknown`] so callers can ignore or log them without panicking.
 //! [`Message::to_frame`] encodes any message back into a [`Frame`].
 
-use crate::button::Button;
-use crate::cameras::CameraList;
-use crate::challenge::Challenge;
-use crate::device::DeviceBlock;
-use crate::error::ProtoError;
-use crate::focus::{FocusDistance, FocusPoint};
-use crate::formats::{FormatList, FormatSelect};
-use crate::frame::{Frame, HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
-use crate::host::{Diagnostic, HostConstants, StatusIndicator};
-use crate::media::{AudioFrame, TimingAck, VideoFrame};
-use crate::telemetry::{ExpBiasInfo, ExpTimeInfo, IsoInfo, WbInfo};
+use crate::{
+    button::Button,
+    cameras::CameraList,
+    challenge::Challenge,
+    device::DeviceBlock,
+    error::ProtoError,
+    focus::{
+        FocusDistance,
+        FocusPoint,
+    },
+    formats::{
+        FormatList,
+        FormatSelect,
+    },
+    frame::{
+        Frame,
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+    host::{
+        Diagnostic,
+        HostConstants,
+        StatusIndicator,
+    },
+    media::{
+        AudioFrame,
+        TimingAck,
+        VideoFrame,
+    },
+    telemetry::{
+        ExpBiasInfo,
+        ExpTimeInfo,
+        IsoInfo,
+        WbInfo,
+    },
+};
 
 /// Message type `0x01`: device info block.
 pub const MSG_DEVICE_BLOCK: u8 = 0x01;

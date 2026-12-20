@@ -7,14 +7,23 @@ mod probe;
 
 pub use probe::probe;
 
-use crate::annexb::{scan_unit, ParamSets};
+use self::{
+    com::ComGuard,
+    mft::MftInstance,
+};
 use crate::{
-    DecodePreference, DecodedFrame, DecoderBackend, DecoderInfo, ErrorKind, VideoCodec,
+    annexb::{
+        scan_unit,
+        ParamSets,
+    },
+    DecodePreference,
+    DecodedFrame,
+    DecoderBackend,
+    DecoderInfo,
+    ErrorKind,
+    VideoCodec,
     WinMediaError,
 };
-
-use self::com::ComGuard;
-use self::mft::MftInstance;
 
 /// Maximum number of initial access units buffered from an unconfirmed
 /// hardware decoder in `Auto` mode before switching to the software MFT path.

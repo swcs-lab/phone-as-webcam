@@ -5,27 +5,70 @@
 //! `Copy` handles and the backend/meter are shared via `Arc`/`Rc`), so every
 //! widget closure can capture its own copy.
 
-use std::cell::RefCell;
-use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
-use nsh_base::{alert_dialog, AlertDialogInput};
+use nsh_base::{
+    alert_dialog,
+    AlertDialogInput,
+};
 use nsh_core::prelude::*;
 use phone_as_webcam_host::{
-    ControlCommand, HostStats, PhoneBattery, UiAudioStatus, UiPhase, UiSnapshot,
+    ControlCommand,
+    HostStats,
+    PhoneBattery,
+    UiAudioStatus,
+    UiPhase,
+    UiSnapshot,
 };
 use phone_as_webcam_proto::FormatEntry;
 
-use crate::backend::{Backend, Completion};
-use crate::model::{
-    app_started, audio_choice_label, audio_output_summary_label, battery_display, codec_name,
-    focus_auto_command, focus_tap_command, format_elapsed, format_label, normalize_preview_point,
-    parse_audio_choice, serialize_audio_choice, zoom_from_track_x, AudioChoice, BatteryDisplay,
-    ClientState, ConnectForm, RateMeter, SelectedInfo, BUTTON_AE_AWB_LOCK, BUTTON_FLASH,
-    BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA, BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
-    DEFAULT_ENDPOINT, PREVIEW_H, PREVIEW_W, ZOOM_MAX, ZOOM_TRACK_W,
+use crate::{
+    backend::{
+        Backend,
+        Completion,
+    },
+    model::{
+        app_started,
+        audio_choice_label,
+        audio_output_summary_label,
+        battery_display,
+        codec_name,
+        focus_auto_command,
+        focus_tap_command,
+        format_elapsed,
+        format_label,
+        normalize_preview_point,
+        parse_audio_choice,
+        serialize_audio_choice,
+        zoom_from_track_x,
+        AudioChoice,
+        BatteryDisplay,
+        ClientState,
+        ConnectForm,
+        RateMeter,
+        SelectedInfo,
+        BUTTON_AE_AWB_LOCK,
+        BUTTON_FLASH,
+        BUTTON_MIC,
+        BUTTON_MIRROR,
+        BUTTON_NEXT_CAMERA,
+        BUTTON_SELECT_CAMERA,
+        BUTTON_ZOOM,
+        DEFAULT_ENDPOINT,
+        PREVIEW_H,
+        PREVIEW_W,
+        ZOOM_MAX,
+        ZOOM_TRACK_W,
+    },
 };
 
 #[derive(Debug, Default)]

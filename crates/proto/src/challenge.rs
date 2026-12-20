@@ -20,9 +20,16 @@
 //!   hashes to `0` (meaning "no passcode"), while non-empty passcodes hash
 //!   with [`fnv1a64`] over their UTF-8 bytes.
 
-use crate::error::ProtoError;
-use crate::util::{ensure_payload_within_limit, read_u32, read_u64};
-use crate::{impl_frame_codec, MSG_CHALLENGE};
+use crate::{
+    error::ProtoError,
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_u32,
+        read_u64,
+    },
+    MSG_CHALLENGE,
+};
 
 /// FNV-1a 64-bit offset basis.
 pub const FNV1A64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;

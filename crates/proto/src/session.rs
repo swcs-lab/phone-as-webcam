@@ -48,9 +48,11 @@
 //! the first video frame (or legacy `0x05`) marks `Streaming`, matching the
 //! reference host, which stays at stage 4 until `0x08`/`0x05` sets stage 3.
 
-use crate::error::ProtoError;
-use crate::frame::Frame;
-use crate::message::Message;
+use crate::{
+    error::ProtoError,
+    frame::Frame,
+    message::Message,
+};
 
 /// High-level session state for one host connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

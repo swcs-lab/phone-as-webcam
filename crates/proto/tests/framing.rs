@@ -1,8 +1,18 @@
 //! Framing, header, and streaming `FrameBuffer` tests.
 
 use phone_as_webcam_proto::{
-    Frame, FrameBuffer, FrameHeader, Message, ProtoError, HEADER_LEN, MAX_FRAME_LEN,
-    MAX_FRAME_PAYLOAD_LEN, MAX_VIDEO_PAYLOAD, MIN_FRAME_LEN, MSG_AUDIO, MSG_VIDEO,
+    Frame,
+    FrameBuffer,
+    FrameHeader,
+    Message,
+    ProtoError,
+    HEADER_LEN,
+    MAX_FRAME_LEN,
+    MAX_FRAME_PAYLOAD_LEN,
+    MAX_VIDEO_PAYLOAD,
+    MIN_FRAME_LEN,
+    MSG_AUDIO,
+    MSG_VIDEO,
 };
 
 #[test]

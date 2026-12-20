@@ -1,10 +1,20 @@
 //! Dedicated TCP frame writer thread so workers never block on socket writes.
 
-use std::collections::VecDeque;
-use std::io::Write;
-use std::net::TcpStream;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::{
+    collections::VecDeque,
+    io::Write,
+    net::TcpStream,
+    sync::{
+        Arc,
+        Condvar,
+        Mutex,
+        PoisonError,
+    },
+    thread::{
+        self,
+        JoinHandle,
+    },
+};
 
 use phone_as_webcam_proto::Frame;
 
@@ -164,11 +174,15 @@ pub fn spawn_writer(mut stream: TcpStream) -> (TxHandle, JoinHandle<()>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::{
+        io::Read,
+        net::TcpListener,
+        time::Duration,
+    };
+
     use phone_as_webcam_proto::HostConstants;
-    use std::io::Read;
-    use std::net::TcpListener;
-    use std::time::Duration;
+
+    use super::*;
 
     #[test]
     fn writer_sends_frames_and_closes_cleanly() {

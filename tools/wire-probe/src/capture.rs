@@ -2,9 +2,21 @@
 //!
 //! All output is written incrementally so capture memory stays bounded.
 
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::{
+    fs::{
+        self,
+        File,
+    },
+    io::{
+        self,
+        BufWriter,
+        Write,
+    },
+    path::{
+        Path,
+        PathBuf,
+    },
+};
 
 use phone_as_webcam_proto::Frame;
 
@@ -146,9 +158,14 @@ impl Recorder {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::atomic::{
+        AtomicU64,
+        Ordering,
+    };
+
     use phone_as_webcam_proto::DeviceBlock;
-    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 

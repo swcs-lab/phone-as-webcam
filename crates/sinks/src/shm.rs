@@ -61,14 +61,34 @@
 //! Slots contain tightly packed NV12 frames (`width * height` Y bytes then
 //! `width * height / 2` interleaved U/V bytes).
 
-use std::fs::{File, OpenOptions};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    fs::{
+        File,
+        OpenOptions,
+    },
+    path::{
+        Path,
+        PathBuf,
+    },
+    sync::atomic::{
+        AtomicU32,
+        AtomicU64,
+        Ordering,
+    },
+    time::{
+        Duration,
+        Instant,
+        SystemTime,
+        UNIX_EPOCH,
+    },
+};
 
 use fs2::FileExt;
 use phone_as_webcam_media::PixelFormat;
-use shared_memory::{Shmem, ShmemConf};
+use shared_memory::{
+    Shmem,
+    ShmemConf,
+};
 
 use crate::error::SinkError;
 
@@ -786,10 +806,12 @@ pub fn cross_session_shm_dir() -> Option<PathBuf> {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod os_file_mapping {
-    use std::ffi::c_void;
-    use std::fs::File;
-    use std::io;
-    use std::os::windows::io::AsRawHandle;
+    use std::{
+        ffi::c_void,
+        fs::File,
+        io,
+        os::windows::io::AsRawHandle,
+    };
 
     const PAGE_READWRITE: u32 = 0x04;
     const FILE_MAP_READ: u32 = 0x0004;
@@ -898,8 +920,10 @@ mod os_file_mapping {
 
 #[cfg(not(windows))]
 mod os_file_mapping {
-    use std::fs::File;
-    use std::io;
+    use std::{
+        fs::File,
+        io,
+    };
 
     pub(super) struct RawFileMapping {
         view: *mut u8,
@@ -1138,6 +1162,7 @@ impl CrossSessionShmPublisher {
         };
         initialize_mapping_header(&mapping, &layout, width, height);
         if let Err(e) = write_cross_pointer(dir, name, &file_name) {
+            #[cfg(windows)]
             drop(mapping);
             drop(file);
             let _ = std::fs::remove_file(&backing_path);
@@ -1545,9 +1570,15 @@ fn initialize_mapping_header(mapping: &FileMapping, layout: &ShmLayout, width: u
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        sync::Arc,
+        time::{
+            SystemTime,
+            UNIX_EPOCH,
+        },
+    };
+
     use super::*;
-    use std::sync::Arc;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn unique_name(label: &str) -> String {
         let nanos = SystemTime::now()

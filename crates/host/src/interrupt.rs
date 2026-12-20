@@ -1,6 +1,9 @@
 //! Process-wide cooperative interrupt flag for Ctrl-C cleanup.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{
+    AtomicBool,
+    Ordering,
+};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 

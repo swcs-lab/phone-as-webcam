@@ -8,13 +8,24 @@
 //! | +4             | 4       | `currentIdx` u32 |
 //! | +8             | 0x100*n | `count` fixed 0x100-byte camera-name slots |
 
-use crate::error::ProtoError;
-use crate::frame::{HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
-use crate::util::{
-    ensure_payload_within_limit, read_string_slot, read_u32, u64_to_usize, usize_to_u64,
-    write_string_slot, STRING_SLOT_LEN,
+use crate::{
+    error::ProtoError,
+    frame::{
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_string_slot,
+        read_u32,
+        u64_to_usize,
+        usize_to_u64,
+        write_string_slot,
+        STRING_SLOT_LEN,
+    },
+    MSG_CAMERA_LIST,
 };
-use crate::{impl_frame_codec, MSG_CAMERA_LIST};
 
 /// Size of one camera-name slot in bytes (`0x100`).
 pub const CAMERA_NAME_LEN: usize = STRING_SLOT_LEN;

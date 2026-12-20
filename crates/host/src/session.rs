@@ -1,38 +1,127 @@
 //! Phase 2A direct-TCP session runner: handshake, RX/TX threads, bounded
 //! compressed video queue, audio queue, 0x09 timing feedback, raw dumps.
 
-use std::collections::VecDeque;
-use std::fmt;
-use std::fs::File;
-use std::io::{BufWriter, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::{
+    collections::VecDeque,
+    fmt,
+    fs::File,
+    io::{
+        BufWriter,
+        ErrorKind,
+        Read,
+        Write,
+    },
+    net::{
+        SocketAddr,
+        TcpStream,
+        ToSocketAddrs,
+    },
+    path::{
+        Path,
+        PathBuf,
+    },
+    sync::{
+        atomic::{
+            AtomicBool,
+            AtomicU64,
+            Ordering,
+        },
+        mpsc::{
+            sync_channel,
+            RecvTimeoutError,
+            SyncSender,
+            TrySendError,
+        },
+        Arc,
+        Condvar,
+        Mutex,
+        PoisonError,
+    },
+    thread::{
+        self,
+        JoinHandle,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
-use phone_as_webcam_media::{DriftConfig, PcmQueue, DEFAULT_AUDIO_BUFFER_SAMPLES};
+use phone_as_webcam_media::{
+    DriftConfig,
+    PcmQueue,
+    DEFAULT_AUDIO_BUFFER_SAMPLES,
+};
 use phone_as_webcam_proto::{
-    passcode_hash, Codec, FormatEntry, FormatList, FormatSelect, FrameBuffer, HostConstants,
-    Message, ProtoError, Session, SessionEvent, BUTTON_BATTERY,
+    passcode_hash,
+    Codec,
+    FormatEntry,
+    FormatList,
+    FormatSelect,
+    FrameBuffer,
+    HostConstants,
+    Message,
+    ProtoError,
+    Session,
+    SessionEvent,
+    BUTTON_BATTERY,
 };
 use phone_as_webcam_sinks::{
-    cross_session_shm_dir, AudioOutput, AudioSelection, CrossSessionShmPublisher, ShmFramePublisher,
+    cross_session_shm_dir,
+    AudioOutput,
+    AudioSelection,
+    CrossSessionShmPublisher,
+    ShmFramePublisher,
 };
 
-use crate::ack::AckTracker;
-use crate::args::{AckMode, AudioOutputMode, DecoderKind, HostConfig, VideoSinkMode};
-use crate::battery::{BatteryChangeTracker, PhoneBattery};
-use crate::decode::{
-    native_factory_with_mode, null_factory, AudioDecoder, DecodedVideoFrame, DecoderFactory,
-    EncodedVideoUnit, PixelFormat, VideoDecoder,
+use crate::{
+    ack::AckTracker,
+    args::{
+        AckMode,
+        AudioOutputMode,
+        DecoderKind,
+        HostConfig,
+        VideoSinkMode,
+    },
+    battery::{
+        BatteryChangeTracker,
+        PhoneBattery,
+    },
+    decode::{
+        native_factory_with_mode,
+        null_factory,
+        AudioDecoder,
+        DecodedVideoFrame,
+        DecoderFactory,
+        EncodedVideoUnit,
+        PixelFormat,
+        VideoDecoder,
+    },
+    media::{
+        classify_access_unit,
+        extract_param_sets,
+        AccessUnitKind,
+        ParamSets,
+    },
+    queue::{
+        QueueStats,
+        VideoChunk,
+        VideoQueue,
+        VideoQueueItem,
+    },
+    tx::{
+        spawn_writer,
+        TxHandle,
+        TxStats,
+    },
+    ui::{
+        self,
+        PreviewHub,
+        UiAudioStatus,
+        UiPhase,
+        UiRuntime,
+    },
 };
-use crate::media::{classify_access_unit, extract_param_sets, AccessUnitKind, ParamSets};
-use crate::queue::{QueueStats, VideoChunk, VideoQueue, VideoQueueItem};
-use crate::tx::{spawn_writer, TxHandle, TxStats};
-use crate::ui::{self, PreviewHub, UiAudioStatus, UiPhase, UiRuntime};
 
 const READ_CHUNK: usize = 64 * 1024;
 
@@ -2221,14 +2310,30 @@ fn print_summary(s: &RunSummary) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use phone_as_webcam_proto::{
-        AudioFrame, DeviceBlock, TimingAck, VideoFrame, FLAG_AUDIO_AVAILABLE,
+    use std::{
+        io::{
+            ErrorKind,
+            Read,
+            Write,
+        },
+        net::TcpListener,
+        sync::Mutex,
     };
-    use phone_as_webcam_sinks::{CrossSessionShmReader, ShmFramePublisher, ShmFrameReader};
-    use std::io::{ErrorKind, Read, Write};
-    use std::net::TcpListener;
-    use std::sync::Mutex;
+
+    use phone_as_webcam_proto::{
+        AudioFrame,
+        DeviceBlock,
+        TimingAck,
+        VideoFrame,
+        FLAG_AUDIO_AVAILABLE,
+    };
+    use phone_as_webcam_sinks::{
+        CrossSessionShmReader,
+        ShmFramePublisher,
+        ShmFrameReader,
+    };
+
+    use super::*;
 
     fn base_cfg() -> HostConfig {
         HostConfig {
@@ -2296,12 +2401,24 @@ mod tests {
 
     #[test]
     fn loopback_handshake_config_coalescing_and_single_ack() {
+        use std::{
+            io::{
+                ErrorKind,
+                Read,
+                Write,
+            },
+            net::TcpListener,
+        };
+
         use phone_as_webcam_proto::{
-            DeviceBlock, FormatSelect, FrameBuffer, HostConstants, TimingAck, VideoFrame,
+            DeviceBlock,
+            FormatSelect,
+            FrameBuffer,
+            HostConstants,
+            TimingAck,
+            VideoFrame,
             FLAG_AUDIO_AVAILABLE,
         };
-        use std::io::{ErrorKind, Read, Write};
-        use std::net::TcpListener;
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -2414,11 +2531,22 @@ mod tests {
 
     #[test]
     fn loopback_passcode_required_withholds_handshake() {
-        use phone_as_webcam_proto::{
-            Challenge, DeviceBlock, FormatSelect, FrameBuffer, HostConstants,
+        use std::{
+            io::{
+                ErrorKind,
+                Read,
+                Write,
+            },
+            net::TcpListener,
         };
-        use std::io::{ErrorKind, Read, Write};
-        use std::net::TcpListener;
+
+        use phone_as_webcam_proto::{
+            Challenge,
+            DeviceBlock,
+            FormatSelect,
+            FrameBuffer,
+            HostConstants,
+        };
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -3096,10 +3224,16 @@ mod tests {
 
     #[test]
     fn native_factory_loopback_decodes_synthetic_h264_and_opus() {
-        use audiopus::coder::Encoder as OpusEncoder;
-        use audiopus::{Application, Channels, SampleRate};
-        use openh264::encoder::Encoder as H264Encoder;
-        use openh264::formats::YUVBuffer;
+        use audiopus::{
+            coder::Encoder as OpusEncoder,
+            Application,
+            Channels,
+            SampleRate,
+        };
+        use openh264::{
+            encoder::Encoder as H264Encoder,
+            formats::YUVBuffer,
+        };
 
         let mut h264_encoder = H264Encoder::new().unwrap();
         let mut h264_frames = Vec::new();
@@ -3697,7 +3831,12 @@ mod tests {
     #[test]
     fn loopback_ui_bridge_preview_snapshot_and_controls() {
         use phone_as_webcam_proto::{
-            Button, CameraList, FocusAction, FocusPoint, BUTTON_BATTERY, BUTTON_ZOOM,
+            Button,
+            CameraList,
+            FocusAction,
+            FocusPoint,
+            BUTTON_BATTERY,
+            BUTTON_ZOOM,
         };
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

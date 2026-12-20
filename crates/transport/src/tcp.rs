@@ -11,16 +11,44 @@
 //!   after every push, and reports timeouts/EOF explicitly instead of blocking
 //!   forever.
 
-use std::io::{self, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::time::{Duration, Instant};
+use std::{
+    io::{
+        self,
+        ErrorKind,
+        Read,
+        Write,
+    },
+    net::{
+        SocketAddr,
+        TcpStream,
+        ToSocketAddrs,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_proto::{
-    DeviceBlock, Frame, FrameBuffer, FrameHeader, ProtoError, DEVICE_BLOCK_LEN,
+    DeviceBlock,
+    Frame,
+    FrameBuffer,
+    FrameHeader,
+    ProtoError,
+    DEVICE_BLOCK_LEN,
 };
-use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+use socket2::{
+    Domain,
+    Protocol,
+    SockAddr,
+    Socket,
+    Type,
+};
 
-use crate::error::{TransportError, TransportResult};
+use crate::error::{
+    TransportError,
+    TransportResult,
+};
 
 /// Default timeout for establishing a TCP connection (10 seconds).
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -595,16 +623,38 @@ fn write_frame_to<W: Write>(
 mod tests {
     #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
 
+    use std::{
+        io::{
+            self,
+            ErrorKind,
+            Read,
+            Write,
+        },
+        net::{
+            SocketAddr,
+            TcpListener,
+            TcpStream,
+        },
+        thread,
+        time::Duration,
+    };
+
+    use phone_as_webcam_proto::{
+        DeviceBlock,
+        Frame,
+        ProtoError,
+    };
+
     use super::{
-        connect_addr, connect_addr_with_timeouts, fetch_device_block, write_frame_to, FramedStream,
-        TcpTimeouts, MAX_READ_CHUNK,
+        connect_addr,
+        connect_addr_with_timeouts,
+        fetch_device_block,
+        write_frame_to,
+        FramedStream,
+        TcpTimeouts,
+        MAX_READ_CHUNK,
     };
     use crate::error::TransportError;
-    use phone_as_webcam_proto::{DeviceBlock, Frame, ProtoError};
-    use std::io::{self, ErrorKind, Read, Write};
-    use std::net::{SocketAddr, TcpListener, TcpStream};
-    use std::thread;
-    use std::time::Duration;
 
     fn loopback_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");

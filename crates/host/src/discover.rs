@@ -8,20 +8,63 @@
 //! or shut down on exit, and the ADB watcher removes only the forwards it
 //! created itself (it never calls `adb kill-server`).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{
+        BTreeMap,
+        BTreeSet,
+    },
+    sync::{
+        atomic::{
+            AtomicBool,
+            Ordering,
+        },
+        Arc,
+        Mutex,
+        MutexGuard,
+        PoisonError,
+    },
+    thread::JoinHandle,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
-use phone_as_webcam_transport::adb::{AdbConfig, AdbPollReport, AdbWatcher};
-use phone_as_webcam_transport::dns_sd::{apply_dns_sd_event, DnsSdBrowser, DnsSdEvent};
-use phone_as_webcam_transport::peer::{Peer, PeerSource, PeerTable, SessionTarget, Uid};
-use phone_as_webcam_transport::udp::{UdpDiscovery, UdpDiscoveryConfig};
-use phone_as_webcam_transport::SERVICE_TYPE;
+use phone_as_webcam_transport::{
+    adb::{
+        AdbConfig,
+        AdbPollReport,
+        AdbWatcher,
+    },
+    dns_sd::{
+        apply_dns_sd_event,
+        DnsSdBrowser,
+        DnsSdEvent,
+    },
+    peer::{
+        Peer,
+        PeerSource,
+        PeerTable,
+        SessionTarget,
+        Uid,
+    },
+    udp::{
+        UdpDiscovery,
+        UdpDiscoveryConfig,
+    },
+    SERVICE_TYPE,
+};
 
-use crate::args::{DiscoverConfig, HostConfig};
-use crate::session::{run_session, HostError};
+use crate::{
+    args::{
+        DiscoverConfig,
+        HostConfig,
+    },
+    session::{
+        run_session,
+        HostError,
+    },
+};
 
 /// Polling slice used while waiting for discovery events or the deadline.
 const WAIT_SLICE: Duration = Duration::from_millis(25);
@@ -776,18 +819,38 @@ pub fn run_discover(cfg: &DiscoverConfig) -> Result<(), HostError> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use phone_as_webcam_proto::DeviceBlock;
-    use phone_as_webcam_transport::adb::{AdbCommand, AdbRunner, DeviceInfoFetcher};
-    use phone_as_webcam_transport::peer::PeerTable;
-    use phone_as_webcam_transport::{TransportError, TransportResult};
-    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-    use std::path::PathBuf;
-    use std::sync::mpsc;
-    use std::thread;
-    use std::time::Duration;
+    use std::{
+        net::{
+            Ipv4Addr,
+            Ipv6Addr,
+            SocketAddr,
+            SocketAddrV4,
+            SocketAddrV6,
+        },
+        path::PathBuf,
+        sync::mpsc,
+        thread,
+        time::Duration,
+    };
 
-    use crate::args::{parse_cli, CliCommand, DiscoverSources};
+    use phone_as_webcam_proto::DeviceBlock;
+    use phone_as_webcam_transport::{
+        adb::{
+            AdbCommand,
+            AdbRunner,
+            DeviceInfoFetcher,
+        },
+        peer::PeerTable,
+        TransportError,
+        TransportResult,
+    };
+
+    use super::*;
+    use crate::args::{
+        parse_cli,
+        CliCommand,
+        DiscoverSources,
+    };
 
     fn uid(seed: u8) -> Uid {
         Uid::new([seed; 16])

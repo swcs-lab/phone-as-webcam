@@ -13,21 +13,52 @@
 //! interfaces or families. If both bind attempts fail, [`UdpDiscovery::bind`]
 //! returns an error.
 
-use std::collections::BTreeSet;
-use std::io::{self, ErrorKind};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::{
+    collections::BTreeSet,
+    io::{
+        self,
+        ErrorKind,
+    },
+    net::{
+        IpAddr,
+        Ipv4Addr,
+        Ipv6Addr,
+        SocketAddr,
+        SocketAddrV4,
+        SocketAddrV6,
+        UdpSocket,
+    },
+    sync::atomic::{
+        AtomicBool,
+        Ordering,
+    },
+    time::Instant,
+};
 
 use phone_as_webcam_proto::{
-    DeviceBlock, FrameHeader, ProtoError, DEVICE_BLOCK_LEN, DEVICE_BLOCK_PAYLOAD_LEN,
+    DeviceBlock,
+    FrameHeader,
+    ProtoError,
+    DEVICE_BLOCK_LEN,
+    DEVICE_BLOCK_PAYLOAD_LEN,
     MSG_DEVICE_BLOCK,
 };
-use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+use socket2::{
+    Domain,
+    Protocol,
+    SockAddr,
+    Socket,
+    Type,
+};
 
-use crate::error::{TransportError, TransportResult};
-use crate::peer::PeerTable;
-use crate::DISCOVERY_PORT;
+use crate::{
+    error::{
+        TransportError,
+        TransportResult,
+    },
+    peer::PeerTable,
+    DISCOVERY_PORT,
+};
 
 /// IPv4 multicast group used by the compatible discovery protocol (`239.255.188.58`).
 pub const IPV4_MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 188, 58);
@@ -641,15 +672,45 @@ where
 mod tests {
     #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
 
-    use super::{
-        decode_discovery_datagram, plan_joins, AdapterAddr, JoinTarget, UdpDiscovery,
-        UdpDiscoveryConfig, IPV4_MULTICAST_GROUP, IPV6_MULTICAST_GROUP, RECV_BUFFER_LEN,
+    use std::{
+        net::{
+            IpAddr,
+            Ipv4Addr,
+            Ipv6Addr,
+            SocketAddr,
+            SocketAddrV4,
+            SocketAddrV6,
+            UdpSocket,
+        },
+        sync::atomic::AtomicBool,
+        time::{
+            Duration,
+            Instant,
+        },
     };
-    use crate::peer::{PeerSource, PeerTable};
-    use phone_as_webcam_proto::{DeviceBlock, ProtoError, DEVICE_BLOCK_HEADER, DEVICE_BLOCK_LEN};
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
-    use std::sync::atomic::AtomicBool;
-    use std::time::{Duration, Instant};
+
+    use phone_as_webcam_proto::{
+        DeviceBlock,
+        ProtoError,
+        DEVICE_BLOCK_HEADER,
+        DEVICE_BLOCK_LEN,
+    };
+
+    use super::{
+        decode_discovery_datagram,
+        plan_joins,
+        AdapterAddr,
+        JoinTarget,
+        UdpDiscovery,
+        UdpDiscoveryConfig,
+        IPV4_MULTICAST_GROUP,
+        IPV6_MULTICAST_GROUP,
+        RECV_BUFFER_LEN,
+    };
+    use crate::peer::{
+        PeerSource,
+        PeerTable,
+    };
 
     fn sample_block(seed: u8, name: &str) -> DeviceBlock {
         DeviceBlock::android([seed; 16], name)

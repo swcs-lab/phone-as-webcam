@@ -10,12 +10,18 @@
 
 use std::sync::Arc;
 
-use nsh_gpu::wgpu;
-use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer};
+use nsh_gpu::{
+    wgpu,
+    GpuContext,
+    GpuFrame,
+    GpuRenderer,
+};
 use phone_as_webcam_host::PreviewFrame;
 
-use crate::backend::PreviewSlot;
-use crate::model::valid_nv12_layout;
+use crate::{
+    backend::PreviewSlot,
+    model::valid_nv12_layout,
+};
 
 /// Dark placeholder colour shown when no frame is available. nsh's Windows
 /// `gpu_view` target is `Bgra8Unorm` (sRGB-encoded values written verbatim,

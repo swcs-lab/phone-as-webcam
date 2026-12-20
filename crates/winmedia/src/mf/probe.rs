@@ -4,14 +4,28 @@
 //! the calling thread's COM state is never touched. The actual decoder
 //! transform is still created lazily on the first decoding thread.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{
+    Mutex,
+    PoisonError,
+};
 
 use windows::Win32::Media::MediaFoundation::MFT_MESSAGE_SET_D3D_MANAGER;
 
-use crate::{ProbeReport, VideoCodec, WinMediaError};
-
-use super::com::{activate_decoder, is_d3d11_aware, raw_iunknown, ComGuard, MfRuntime};
-use super::d3d::D3dState;
+use super::{
+    com::{
+        activate_decoder,
+        is_d3d11_aware,
+        raw_iunknown,
+        ComGuard,
+        MfRuntime,
+    },
+    d3d::D3dState,
+};
+use crate::{
+    ProbeReport,
+    VideoCodec,
+    WinMediaError,
+};
 
 static H264_PROBE: Mutex<Option<ProbeReport>> = Mutex::new(None);
 static HEVC_PROBE: Mutex<Option<ProbeReport>> = Mutex::new(None);

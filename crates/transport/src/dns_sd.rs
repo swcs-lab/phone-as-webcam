@@ -29,17 +29,42 @@
 //! # }
 //! ```
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-use std::time::{Duration, Instant};
+use std::{
+    net::{
+        IpAddr,
+        Ipv4Addr,
+        Ipv6Addr,
+        SocketAddr,
+        SocketAddrV4,
+        SocketAddrV6,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use mdns_sd::{
-    Receiver, RecvTimeoutError, ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent,
+    Receiver,
+    RecvTimeoutError,
+    ResolvedService,
+    ScopedIp,
+    ServiceDaemon,
+    ServiceEvent,
     TryRecvError,
 };
 use phone_as_webcam_proto::ProtoError;
 
-use crate::error::{TransportError, TransportResult};
-use crate::peer::{PeerTable, Uid};
+use crate::{
+    error::{
+        TransportError,
+        TransportResult,
+    },
+    peer::{
+        PeerTable,
+        Uid,
+    },
+};
 
 /// Fixed DNS-SD service type used for wire compatibility with compatible peers.
 pub const SERVICE_TYPE: &str = "_iriunwebcam._tcp.local.";
@@ -368,15 +393,39 @@ impl Drop for DnsSdBrowser {
 mod tests {
     #![allow(clippy::assert_is_empty)]
 
-    use super::{
-        apply_dns_sd_event, convert_service_event, resolve_event, scoped_ip_to_socket_addr,
-        uid_from_service_fullname, DnsSdEvent,
+    use std::{
+        net::{
+            IpAddr,
+            Ipv4Addr,
+            Ipv6Addr,
+            SocketAddr,
+            SocketAddrV4,
+            SocketAddrV6,
+        },
+        time::Instant,
     };
-    use crate::peer::{PeerSource, PeerTable, Uid};
-    use mdns_sd::{InterfaceId, ScopedIp, ScopedIpV4, ServiceEvent};
+
+    use mdns_sd::{
+        InterfaceId,
+        ScopedIp,
+        ScopedIpV4,
+        ServiceEvent,
+    };
     use phone_as_webcam_proto::ProtoError;
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-    use std::time::Instant;
+
+    use super::{
+        apply_dns_sd_event,
+        convert_service_event,
+        resolve_event,
+        scoped_ip_to_socket_addr,
+        uid_from_service_fullname,
+        DnsSdEvent,
+    };
+    use crate::peer::{
+        PeerSource,
+        PeerTable,
+        Uid,
+    };
 
     fn fullname(uid_hex: &str) -> String {
         format!("{uid_hex}._iriunwebcam._tcp.local.")
@@ -757,7 +806,12 @@ mod tests {
 
     #[test]
     fn scoped_ip_conversion_preserves_nonzero_ipv6_scope_id() {
-        use if_addrs::{IfAddr, IfOperStatus, Ifv6Addr, Interface};
+        use if_addrs::{
+            IfAddr,
+            IfOperStatus,
+            Ifv6Addr,
+            Interface,
+        };
         let iface = Interface {
             name: "synthetic0".to_string(),
             addr: IfAddr::V6(Ifv6Addr {

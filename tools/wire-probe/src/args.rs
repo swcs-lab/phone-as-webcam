@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use phone_as_webcam_proto::{Codec, FormatEntry};
+use phone_as_webcam_proto::{
+    Codec,
+    FormatEntry,
+};
 
 /// Default TCP port of the phone info server (`block`).
 pub const BLOCK_PORT: u16 = 4697;

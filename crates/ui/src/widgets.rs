@@ -1,8 +1,17 @@
 //! Small nsh widget builders shared by the app layout.
 
-use nsh_base::{button, theme, ButtonElement};
-use nsh_core::color::{rgb, Rgba};
-use nsh_core::prelude::*;
+use nsh_base::{
+    button,
+    theme,
+    ButtonElement,
+};
+use nsh_core::{
+    color::{
+        rgb,
+        Rgba,
+    },
+    prelude::*,
+};
 use phone_as_webcam_host::UiPhase;
 
 /// Card container with a muted section title and consistent surface styling.

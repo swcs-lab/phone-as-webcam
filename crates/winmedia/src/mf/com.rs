@@ -1,17 +1,38 @@
 //! COM apartment, Media Foundation runtime lifetime, and decoder MFT
 //! activation helpers.
 
-use std::sync::{Mutex, PoisonError};
-
-use windows::core::{Interface, GUID, PWSTR};
-use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoDecrementMTAUsage, CoIncrementMTAUsage, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CO_MTA_USAGE_COOKIE,
+use std::sync::{
+    Mutex,
+    PoisonError,
 };
 
-use crate::{VideoCodec, WinMediaError};
+use windows::{
+    core::{
+        Interface,
+        GUID,
+        PWSTR,
+    },
+    Win32::{
+        Foundation::RPC_E_CHANGED_MODE,
+        Media::MediaFoundation::*,
+        System::Com::{
+            CoCreateInstance,
+            CoDecrementMTAUsage,
+            CoIncrementMTAUsage,
+            CoInitializeEx,
+            CoTaskMemFree,
+            CoUninitialize,
+            CLSCTX_INPROC_SERVER,
+            COINIT_MULTITHREADED,
+            CO_MTA_USAGE_COOKIE,
+        },
+    },
+};
+
+use crate::{
+    VideoCodec,
+    WinMediaError,
+};
 
 /// `CLSID_CMSH264DecoderMFT` (inbox Microsoft H.264 Video Decoder MFT).
 const CLSID_MS_H264_DECODER_MFT: GUID = GUID::from_u128(0x62ce_7e72_4c71_4d20_b15d_4528_31a8_7d9d);

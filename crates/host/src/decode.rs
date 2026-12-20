@@ -2,13 +2,21 @@
 //! implementations (`OpenH264` + Media Foundation hardware/software H.264/HEVC,
 //! plus libopus audio).
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
-use std::time::Instant;
+use std::{
+    collections::{
+        BTreeMap,
+        VecDeque,
+    },
+    sync::Arc,
+    time::Instant,
+};
 
 use phone_as_webcam_proto::Codec;
 use phone_as_webcam_winmedia::{
-    probe as probe_winmedia, DecodePreference, MfVideoDecoder, VideoCodec as WinVideoCodec,
+    probe as probe_winmedia,
+    DecodePreference,
+    MfVideoDecoder,
+    VideoCodec as WinVideoCodec,
 };
 
 /// Canonical decoded pixel layout: tightly packed NV12: `width * height` Y
@@ -1052,8 +1060,10 @@ mod tests {
 
     #[test]
     fn h264_adapter_preserves_input_metadata_on_decoded_frame() {
-        use openh264::encoder::Encoder;
-        use openh264::formats::YUVBuffer;
+        use openh264::{
+            encoder::Encoder,
+            formats::YUVBuffer,
+        };
 
         let mut encoder = Encoder::new().unwrap();
         let mut bytes = Vec::new();
@@ -1094,8 +1104,10 @@ mod tests {
 
     #[test]
     fn h264_adapter_ignores_non_vcl_units_for_metadata() {
-        use openh264::encoder::Encoder;
-        use openh264::formats::YUVBuffer;
+        use openh264::{
+            encoder::Encoder,
+            formats::YUVBuffer,
+        };
 
         fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
             let mut starts = Vec::new();
@@ -1502,8 +1514,10 @@ mod tests {
     #[test]
     #[allow(clippy::assert_is_empty)]
     fn h264_native_decoders_decode_multi_frame_synthetic_stream() {
-        use openh264::encoder::Encoder;
-        use openh264::formats::YUVBuffer;
+        use openh264::{
+            encoder::Encoder,
+            formats::YUVBuffer,
+        };
 
         let hardware_available =
             probe_winmedia(WinVideoCodec::H264).is_ok_and(|report| report.hardware_available);

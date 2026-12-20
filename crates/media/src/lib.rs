@@ -15,11 +15,26 @@ pub mod audio_pipeline;
 pub mod error;
 pub mod video;
 
-pub use audio::{OpusDecoder, MAX_OPUS_SAMPLES_48K_MONO};
+pub use audio::{
+    OpusDecoder,
+    MAX_OPUS_SAMPLES_48K_MONO,
+};
 pub use audio_pipeline::{
-    drift_adjustment, AudioPipeline, AudioPipelineMonitor, AudioPipelineSnapshot,
-    AudioQueueCounters, DriftConfig, PcmQueue, AUDIO_SAMPLE_RATE_HZ, DEFAULT_AUDIO_BUFFER_SAMPLES,
+    drift_adjustment,
+    AudioPipeline,
+    AudioPipelineMonitor,
+    AudioPipelineSnapshot,
+    AudioQueueCounters,
+    DriftConfig,
+    PcmQueue,
+    AUDIO_SAMPLE_RATE_HZ,
+    DEFAULT_AUDIO_BUFFER_SAMPLES,
     DEFAULT_MAX_RATE_ADJUST,
 };
 pub use error::MediaError;
-pub use video::{convert_yuv_to_nv12, DecodedFrame, H264Decoder, PixelFormat};
+pub use video::{
+    convert_yuv_to_nv12,
+    DecodedFrame,
+    H264Decoder,
+    PixelFormat,
+};

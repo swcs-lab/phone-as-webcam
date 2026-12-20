@@ -3,15 +3,33 @@
 //! Nothing in this module touches nsh or wgpu, so every rule here is covered
 //! by ordinary unit tests.
 
-use std::fmt::Write as _;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::{
+    fmt::Write as _,
+    sync::OnceLock,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_host::{
-    AudioOutputMode, AudioOutputSummary, BatteryLevel, ControlCommand, DecoderKind, HostConfig,
-    PhoneBattery, SelectedFormat, UiAudioStatus, UiPhase, VideoSinkMode, DEFAULT_SHM_NAME,
+    AudioOutputMode,
+    AudioOutputSummary,
+    BatteryLevel,
+    ControlCommand,
+    DecoderKind,
+    HostConfig,
+    PhoneBattery,
+    SelectedFormat,
+    UiAudioStatus,
+    UiPhase,
+    VideoSinkMode,
+    DEFAULT_SHM_NAME,
 };
-use phone_as_webcam_proto::{FocusAction, FormatEntry};
+use phone_as_webcam_proto::{
+    FocusAction,
+    FormatEntry,
+};
 use phone_as_webcam_sinks::AudioDeviceInfo;
 
 /// Window title and product name (clean-room `phone-as-webcam`).
@@ -37,8 +55,13 @@ pub const ZOOM_MAX: i32 = 100;
 pub const ZOOM_STEP: i32 = 5;
 // Phone button ids come straight from the protocol crate (single source of truth).
 pub use phone_as_webcam_proto::{
-    BUTTON_AE_AWB_LOCK, BUTTON_FLASH, BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA,
-    BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
+    BUTTON_AE_AWB_LOCK,
+    BUTTON_FLASH,
+    BUTTON_MIC,
+    BUTTON_MIRROR,
+    BUTTON_NEXT_CAMERA,
+    BUTTON_SELECT_CAMERA,
+    BUTTON_ZOOM,
 };
 
 static APP_START: OnceLock<Instant> = OnceLock::new();

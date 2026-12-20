@@ -1,9 +1,27 @@
 //! Session state machine tests: transition table, normal/passcode/legacy flows.
 
 use phone_as_webcam_proto::{
-    AudioFrame, Button, CameraList, Challenge, DeviceBlock, FocusDistance, FormatEntry, FormatList,
-    Frame, Message, ProtoError, Session, SessionEvent, SessionState, Transition, VideoFrame,
-    MSG_CHALLENGE, MSG_DEVICE_BLOCK, MSG_FOCUS_DISTANCE, MSG_FORMAT_LIST, MSG_VIDEO,
+    AudioFrame,
+    Button,
+    CameraList,
+    Challenge,
+    DeviceBlock,
+    FocusDistance,
+    FormatEntry,
+    FormatList,
+    Frame,
+    Message,
+    ProtoError,
+    Session,
+    SessionEvent,
+    SessionState,
+    Transition,
+    VideoFrame,
+    MSG_CHALLENGE,
+    MSG_DEVICE_BLOCK,
+    MSG_FOCUS_DISTANCE,
+    MSG_FORMAT_LIST,
+    MSG_VIDEO,
 };
 
 fn challenge_frame(challenge: u64) -> Frame {

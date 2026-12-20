@@ -5,25 +5,49 @@
 //! (connection, formats, cameras, controls, virtual-camera output). A
 //! passcode modal overlays the window when a reconnect needs a passcode.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::{
+    sync::Arc,
+    time::Duration,
+};
 
 use nsh_base::theme;
-use nsh_core::color::rgb;
-use nsh_core::element::desktop::{self, window as app_window};
-use nsh_core::prelude::*;
+use nsh_core::{
+    color::rgb,
+    element::desktop::{
+        self,
+        window as app_window,
+    },
+    prelude::*,
+};
 use nsh_gpu::GpuViewExt;
 use phone_as_webcam_host::BatteryLevel;
 
-use crate::backend::{Backend, PreviewSlot};
-use crate::controller::Ui;
-use crate::model::{
-    audio_choice_label, last_button_line, phase_label, placeholder_hint, placeholder_title,
-    selected_line, status_headline, BatteryDisplay, APP_TITLE, PREVIEW_H, PREVIEW_W,
+use crate::{
+    backend::{
+        Backend,
+        PreviewSlot,
+    },
+    controller::Ui,
+    model::{
+        audio_choice_label,
+        last_button_line,
+        phase_label,
+        placeholder_hint,
+        placeholder_title,
+        selected_line,
+        status_headline,
+        BatteryDisplay,
+        APP_TITLE,
+        PREVIEW_H,
+        PREVIEW_W,
+    },
+    panels::{
+        build_passcode_modal,
+        build_sidebar,
+    },
+    renderer::Nv12Renderer,
+    widgets::phase_color,
 };
-use crate::panels::{build_passcode_modal, build_sidebar};
-use crate::renderer::Nv12Renderer;
-use crate::widgets::phase_color;
 
 /// Outpaw horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
 /// as raw RGBA (480x120) by `brand/work/build_app_assets.py`.

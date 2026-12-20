@@ -10,12 +10,24 @@
 //!   `{ u32 total_cameras, u32 instance_idx, u32 status_val }`. The phone
 //!   ignores frames with `total_cameras < 2`.
 
-use crate::error::ProtoError;
-use crate::frame::{HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
-use crate::util::{
-    ensure_payload_within_limit, read_string_slot, read_u32, write_string_slot, STRING_SLOT_LEN,
+use crate::{
+    error::ProtoError,
+    frame::{
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_string_slot,
+        read_u32,
+        write_string_slot,
+        STRING_SLOT_LEN,
+    },
+    MSG_DIAGNOSTIC,
+    MSG_HOST_CONSTANTS,
+    MSG_STATUS_INDICATOR,
 };
-use crate::{impl_frame_codec, MSG_DIAGNOSTIC, MSG_HOST_CONSTANTS, MSG_STATUS_INDICATOR};
 
 /// First host constant advertised in `0x11` and `0x0c` (`type` = 12).
 pub const HOST_CONSTANT_A: u32 = 12;

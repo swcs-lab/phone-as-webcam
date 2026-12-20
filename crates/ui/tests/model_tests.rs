@@ -1,12 +1,26 @@
 //! Integration tests for the pure helpers in `phone_as_webcam_ui::model`.
 
-use std::time::{Duration, Instant};
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use phone_as_webcam_host::{
-    AudioOutputMode, BatteryLevel, ControlCommand, DecoderKind, PhoneBattery, SelectedFormat,
-    UiAudioStatus, UiPhase, VideoSinkMode,
+    AudioOutputMode,
+    BatteryLevel,
+    ControlCommand,
+    DecoderKind,
+    PhoneBattery,
+    SelectedFormat,
+    UiAudioStatus,
+    UiPhase,
+    VideoSinkMode,
 };
-use phone_as_webcam_proto::{Codec, FocusAction, FormatEntry};
+use phone_as_webcam_proto::{
+    Codec,
+    FocusAction,
+    FormatEntry,
+};
 use phone_as_webcam_sinks::AudioDeviceInfo;
 use phone_as_webcam_ui::model::*;
 

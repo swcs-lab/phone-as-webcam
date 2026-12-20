@@ -6,8 +6,13 @@
 //! Publishes NV12 frames at ~30 fps with a moving bright bar and changing
 //! luma so consumers can verify live, changing frames.
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_sinks::CrossSessionShmPublisher;
 

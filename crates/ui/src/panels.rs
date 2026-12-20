@@ -1,18 +1,44 @@
 //! Sidebar panels (connection, formats, cameras, controls, shared memory)
 //! and the passcode modal overlay of the `phone-as-webcam` nsh app.
 
-use nsh_base::{dialog, input, theme};
+use nsh_base::{
+    dialog,
+    input,
+    theme,
+};
 use nsh_core::prelude::*;
 use phone_as_webcam_host::UiPhase;
 
-use crate::controller::Ui;
-use crate::model::{
-    audio_choice_label, audio_choices, format_entry_label, has_microphone_target,
-    microphone_capture_hint, microphone_status, truncate_label, ClientState, MicObservation,
-    MicState, MicStatus, DEFAULT_ENDPOINT, SHM_HINT, SHM_NAME, SIDEBAR_MIN_W, ZOOM_STEP,
-    ZOOM_TRACK_W,
+use crate::{
+    controller::Ui,
+    model::{
+        audio_choice_label,
+        audio_choices,
+        format_entry_label,
+        has_microphone_target,
+        microphone_capture_hint,
+        microphone_status,
+        truncate_label,
+        ClientState,
+        MicObservation,
+        MicState,
+        MicStatus,
+        DEFAULT_ENDPOINT,
+        SHM_HINT,
+        SHM_NAME,
+        SIDEBAR_MIN_W,
+        ZOOM_STEP,
+        ZOOM_TRACK_W,
+    },
+    widgets::{
+        action_button,
+        field_label,
+        hint_text,
+        panel,
+        text_input,
+        toggle_button,
+    },
 };
-use crate::widgets::{action_button, field_label, hint_text, panel, text_input, toggle_button};
 
 // ---------------------------------------------------------------------------
 // Sidebar

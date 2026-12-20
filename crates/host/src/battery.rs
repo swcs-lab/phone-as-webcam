@@ -4,8 +4,13 @@
 //! keeps the last valid value separately from the transient button event so
 //! unrelated controls (zoom, torch, mirror) cannot overwrite it.
 
-use std::fmt;
-use std::time::{Duration, Instant};
+use std::{
+    fmt,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 /// A readout older than this is considered stale (three missed 1 Hz updates).
 pub const BATTERY_STALE_AFTER: Duration = Duration::from_secs(5);

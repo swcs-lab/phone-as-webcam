@@ -6,12 +6,34 @@
 //! frame (adaptively rate-corrected for clock drift) and copies it to every
 //! device channel (mono → stereo/duplicate mapping).
 
-use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        Mutex,
+        PoisonError,
+    },
+};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig};
-use phone_as_webcam_media::{AudioPipeline, AudioPipelineMonitor, DriftConfig, PcmQueue};
+use cpal::{
+    traits::{
+        DeviceTrait,
+        HostTrait,
+        StreamTrait,
+    },
+    FromSample,
+    SampleFormat,
+    SizedSample,
+    Stream,
+    StreamConfig,
+    SupportedStreamConfig,
+};
+use phone_as_webcam_media::{
+    AudioPipeline,
+    AudioPipelineMonitor,
+    DriftConfig,
+    PcmQueue,
+};
 
 use crate::error::SinkError;
 
@@ -463,8 +485,12 @@ impl AudioOutput {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{
+        Duration,
+        Instant,
+    };
+
     use super::*;
-    use std::time::{Duration, Instant};
 
     #[test]
     fn unknown_device_name_is_reported() {

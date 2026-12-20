@@ -1,8 +1,14 @@
 //! H.264 Annex B decoding via OpenH264 with conversion to tightly packed NV12.
 
-use openh264::decoder::{Decoder, DecoderConfig, Flush};
-use openh264::formats::YUVSource;
-use openh264::OpenH264API;
+use openh264::{
+    decoder::{
+        Decoder,
+        DecoderConfig,
+        Flush,
+    },
+    formats::YUVSource,
+    OpenH264API,
+};
 
 use crate::error::MediaError;
 
@@ -204,9 +210,12 @@ pub fn convert_yuv_to_nv12<S: YUVSource + ?Sized>(yuv: &S) -> Result<DecodedFram
 
 #[cfg(test)]
 mod tests {
+    use openh264::{
+        encoder::Encoder,
+        formats::YUVBuffer,
+    };
+
     use super::*;
-    use openh264::encoder::Encoder;
-    use openh264::formats::YUVBuffer;
 
     struct TestYuv {
         y: Vec<u8>,

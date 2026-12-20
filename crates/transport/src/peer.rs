@@ -20,13 +20,30 @@
 //!   endpoint and marks the peer as USB without dropping any direct endpoints
 //!   or names learned from other sources.
 
-use std::collections::BTreeMap;
-use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    net::{
+        IpAddr,
+        Ipv4Addr,
+        Ipv6Addr,
+        SocketAddr,
+        SocketAddrV4,
+        SocketAddrV6,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_proto::{
-    uid_from_hex, uid_to_hex, DeviceBlock, ProtoError, DNSSD_CATEGORY, UID_LEN,
+    uid_from_hex,
+    uid_to_hex,
+    DeviceBlock,
+    ProtoError,
+    DNSSD_CATEGORY,
+    UID_LEN,
 };
 
 use crate::SESSION_PORT;
@@ -684,10 +701,33 @@ impl PeerTable {
 mod tests {
     #![allow(clippy::assert_is_empty)]
 
-    use super::{PeerSource, PeerTable, SessionTarget, Uid};
-    use phone_as_webcam_proto::{DeviceBlock, ProtoError, DNSSD_CATEGORY};
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-    use std::time::{Duration, Instant};
+    use std::{
+        net::{
+            IpAddr,
+            Ipv4Addr,
+            Ipv6Addr,
+            SocketAddr,
+            SocketAddrV4,
+            SocketAddrV6,
+        },
+        time::{
+            Duration,
+            Instant,
+        },
+    };
+
+    use phone_as_webcam_proto::{
+        DeviceBlock,
+        ProtoError,
+        DNSSD_CATEGORY,
+    };
+
+    use super::{
+        PeerSource,
+        PeerTable,
+        SessionTarget,
+        Uid,
+    };
 
     fn uid(seed: u8) -> Uid {
         Uid([seed; 16])

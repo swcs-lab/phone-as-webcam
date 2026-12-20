@@ -23,24 +23,66 @@
 //! Missing `adb` is reported gracefully as [`TransportError::AdbUnavailable`];
 //! nothing in this module panics when `adb` is absent.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
-use std::io::{ErrorKind, Read};
-use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Mutex, PoisonError};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{
+        BTreeMap,
+        BTreeSet,
+    },
+    ffi::{
+        OsStr,
+        OsString,
+    },
+    io::{
+        ErrorKind,
+        Read,
+    },
+    net::{
+        Ipv4Addr,
+        SocketAddr,
+    },
+    path::{
+        Path,
+        PathBuf,
+    },
+    process::{
+        Command,
+        Stdio,
+    },
+    sync::{
+        atomic::{
+            AtomicBool,
+            Ordering,
+        },
+        mpsc::{
+            self,
+            RecvTimeoutError,
+        },
+        Mutex,
+        PoisonError,
+    },
+    thread::JoinHandle,
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_proto::DeviceBlock;
 
-use crate::error::{TransportError, TransportResult};
-use crate::peer::{PeerSource, PeerTable, Uid};
-use crate::tcp;
-use crate::{INFO_PORT, SESSION_PORT};
+use crate::{
+    error::{
+        TransportError,
+        TransportResult,
+    },
+    peer::{
+        PeerSource,
+        PeerTable,
+        Uid,
+    },
+    tcp,
+    INFO_PORT,
+    SESSION_PORT,
+};
 
 /// First local TCP port tried when allocating ADB forward ports.
 pub const DEFAULT_FIRST_FORWARD_PORT: u16 = 4600;
@@ -334,17 +376,14 @@ fn is_executable_file(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
         return false;
     };
-    if !metadata.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        metadata.is_file()
     }
 }
 
@@ -1179,19 +1218,61 @@ impl AdbWatcher {
 mod tests {
     #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
 
-    use super::{
-        find_in_path, locate_adb, parse_adb_devices, read_bounded_pipe, ready_adb_serials,
-        run_adb_command, AdbCommand, AdbConfig, AdbDevice, AdbDeviceState, AdbPollReport,
-        AdbRunner, AdbWatcher, DeviceInfoFetcher, PortAllocator, TrackedAdbDevice,
+    use std::{
+        ffi::OsStr,
+        net::{
+            Ipv4Addr,
+            SocketAddr,
+            SocketAddrV4,
+        },
+        path::{
+            Path,
+            PathBuf,
+        },
+        sync::{
+            Arc,
+            Mutex,
+        },
+        time::{
+            Duration,
+            Instant,
+            SystemTime,
+            UNIX_EPOCH,
+        },
     };
-    use crate::error::{TransportError, TransportResult};
-    use crate::peer::{PeerSource, PeerTable, SessionTarget, Uid};
+
     use phone_as_webcam_proto::DeviceBlock;
-    use std::ffi::OsStr;
-    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-    use std::path::{Path, PathBuf};
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    use super::{
+        find_in_path,
+        locate_adb,
+        parse_adb_devices,
+        read_bounded_pipe,
+        ready_adb_serials,
+        run_adb_command,
+        AdbCommand,
+        AdbConfig,
+        AdbDevice,
+        AdbDeviceState,
+        AdbPollReport,
+        AdbRunner,
+        AdbWatcher,
+        DeviceInfoFetcher,
+        PortAllocator,
+        TrackedAdbDevice,
+    };
+    use crate::{
+        error::{
+            TransportError,
+            TransportResult,
+        },
+        peer::{
+            PeerSource,
+            PeerTable,
+            SessionTarget,
+            Uid,
+        },
+    };
 
     struct TempDirGuard(PathBuf);
 

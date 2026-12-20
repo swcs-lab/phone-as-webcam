@@ -12,9 +12,15 @@
 //! differ from outbound commands, so decoding never restricts button numbers
 //! or values.
 
-use crate::error::ProtoError;
-use crate::util::{ensure_payload_within_limit, read_u32};
-use crate::{impl_frame_codec, MSG_BUTTON};
+use crate::{
+    error::ProtoError,
+    impl_frame_codec,
+    util::{
+        ensure_payload_within_limit,
+        read_u32,
+    },
+    MSG_BUTTON,
+};
 
 /// Button 1: AE/AWB lock toggle (phone supports it; `ButtonEvent` never emits it).
 pub const BUTTON_AE_AWB_LOCK: u32 = 1;

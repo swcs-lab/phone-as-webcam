@@ -7,17 +7,39 @@
 //! context operations are bracketed with `IMFDXGIDeviceManager::LockDevice` /
 //! `UnlockDevice` so they never interleave with the MFT's own device use.
 
-use std::ffi::c_void;
-use std::ptr;
+use std::{
+    ffi::c_void,
+    ptr,
+};
 
-use windows::core::Interface;
-use windows::Win32::Foundation::{HANDLE, HMODULE};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL};
-use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
-use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_NV12};
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Media::MediaFoundation::{IMFDXGIDeviceManager, MFCreateDXGIDeviceManager};
+use windows::{
+    core::Interface,
+    Win32::{
+        Foundation::{
+            HANDLE,
+            HMODULE,
+        },
+        Graphics::{
+            Direct3D::{
+                D3D_DRIVER_TYPE_HARDWARE,
+                D3D_FEATURE_LEVEL,
+            },
+            Direct3D10::ID3D10Multithread,
+            Direct3D11::*,
+            Dxgi::{
+                Common::{
+                    DXGI_FORMAT,
+                    DXGI_FORMAT_NV12,
+                },
+                IDXGIDevice,
+            },
+        },
+        Media::MediaFoundation::{
+            IMFDXGIDeviceManager,
+            MFCreateDXGIDeviceManager,
+        },
+    },
+};
 
 use crate::WinMediaError;
 

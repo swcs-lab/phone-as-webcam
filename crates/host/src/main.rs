@@ -1,7 +1,13 @@
 use std::process::ExitCode;
 
 use phone_as_webcam_host::{
-    parse_cli, run_audio_devices, run_discover, run_session, CliCommand, HostError, HELP,
+    parse_cli,
+    run_audio_devices,
+    run_discover,
+    run_session,
+    CliCommand,
+    HostError,
+    HELP,
 };
 
 fn failure_exit(err: &HostError) -> ExitCode {

@@ -14,11 +14,24 @@
 //! FNV-1a hash of all decoded NV12 bytes so hardware and software output can
 //! be compared.
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::{
+    path::{
+        Path,
+        PathBuf,
+    },
+    time::{
+        Duration,
+        Instant,
+    },
+};
 
 use phone_as_webcam_winmedia::{
-    probe, DecodePreference, DecoderBackend, DecoderInfo, MfVideoDecoder, VideoCodec,
+    probe,
+    DecodePreference,
+    DecoderBackend,
+    DecoderInfo,
+    MfVideoDecoder,
+    VideoCodec,
 };
 
 #[derive(Default, Clone)]

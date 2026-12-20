@@ -1,7 +1,9 @@
 //! Error type shared by every transport helper in this crate.
 
-use std::fmt;
-use std::io;
+use std::{
+    fmt,
+    io,
+};
 
 use phone_as_webcam_proto::ProtoError;
 

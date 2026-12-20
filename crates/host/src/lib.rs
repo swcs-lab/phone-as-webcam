@@ -34,23 +34,61 @@ pub mod tx;
 pub mod ui;
 
 pub use args::{
-    parse_args, parse_cli, AckMode, AudioOutputMode, CliCommand, DecoderKind, DiscoverConfig,
-    DiscoverSources, HostConfig, VideoSinkMode, DEFAULT_SHM_NAME, HELP,
+    parse_args,
+    parse_cli,
+    AckMode,
+    AudioOutputMode,
+    CliCommand,
+    DecoderKind,
+    DiscoverConfig,
+    DiscoverSources,
+    HostConfig,
+    VideoSinkMode,
+    DEFAULT_SHM_NAME,
+    HELP,
 };
 pub use battery::{
-    BatteryChangeTracker, BatteryLevel, BatteryNotice, PhoneBattery, BATTERY_CRITICAL_PERCENT,
-    BATTERY_LOW_PERCENT, BATTERY_STALE_AFTER,
+    BatteryChangeTracker,
+    BatteryLevel,
+    BatteryNotice,
+    PhoneBattery,
+    BATTERY_CRITICAL_PERCENT,
+    BATTERY_LOW_PERCENT,
+    BATTERY_STALE_AFTER,
 };
-pub use discover::{format_peers, run_discover, select_session_target, session_config_for_target};
+pub use discover::{
+    format_peers,
+    run_discover,
+    select_session_target,
+    session_config_for_target,
+};
 pub use interrupt::{
-    clear_interrupt, install_ctrl_c_handler, interrupt_requested, request_interrupt,
+    clear_interrupt,
+    install_ctrl_c_handler,
+    interrupt_requested,
+    request_interrupt,
 };
 pub use session::{
-    run_audio_devices, run_session, run_session_ui, run_session_ui_with_factory,
-    run_session_with_factory, AudioOutputSummary, HostError, HostStats, RunSummary, SelectedFormat,
+    run_audio_devices,
+    run_session,
+    run_session_ui,
+    run_session_ui_with_factory,
+    run_session_with_factory,
+    AudioOutputSummary,
+    HostError,
+    HostStats,
+    RunSummary,
+    SelectedFormat,
     StopReason,
 };
 pub use ui::{
-    new_ui_session, ControlCommand, PreviewFrame, PreviewHub, UiAudioStatus, UiHandle, UiPhase,
-    UiRuntime, UiSnapshot,
+    new_ui_session,
+    ControlCommand,
+    PreviewFrame,
+    PreviewHub,
+    UiAudioStatus,
+    UiHandle,
+    UiPhase,
+    UiRuntime,
+    UiSnapshot,
 };

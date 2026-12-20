@@ -9,10 +9,22 @@
 //! - `0x09` timing ack (`total_len == 16`): `+0 f32 echo_ts`, `+4 f32
 //!   interval`, `+8 f32 render_duration`.
 
-use crate::error::ProtoError;
-use crate::frame::{HEADER_LEN, MAX_FRAME_PAYLOAD_LEN};
-use crate::util::{array_at, ensure_payload_within_limit, read_u32};
-use crate::{impl_frame_codec, MSG_AUDIO, MSG_TIMING_ACK, MSG_VIDEO};
+use crate::{
+    error::ProtoError,
+    frame::{
+        HEADER_LEN,
+        MAX_FRAME_PAYLOAD_LEN,
+    },
+    impl_frame_codec,
+    util::{
+        array_at,
+        ensure_payload_within_limit,
+        read_u32,
+    },
+    MSG_AUDIO,
+    MSG_TIMING_ACK,
+    MSG_VIDEO,
+};
 
 /// Maximum size in bytes of an encoded video access unit (the bytes following
 /// the 4-byte `pts_seconds` field), `0x4c4b38`.

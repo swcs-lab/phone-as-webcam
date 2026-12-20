@@ -1,7 +1,14 @@
 //! Non-Windows stub: keeps the workspace compiling on other platforms while
 //! reporting that the Media Foundation backend is unavailable.
 
-use crate::{DecodePreference, DecodedFrame, DecoderInfo, ProbeReport, VideoCodec, WinMediaError};
+use crate::{
+    DecodePreference,
+    DecodedFrame,
+    DecoderInfo,
+    ProbeReport,
+    VideoCodec,
+    WinMediaError,
+};
 
 /// Non-Windows placeholder decoder that always fails initialization.
 pub struct MfVideoDecoder {

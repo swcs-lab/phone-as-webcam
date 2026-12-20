@@ -6,14 +6,36 @@
 //! the session's [`UiHandle`]. Finished session threads are joined on a small
 //! detached reaper thread so the UI thread never blocks on thread teardown.
 
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::{
+    sync::{
+        mpsc::{
+            self,
+            Receiver,
+            RecvTimeoutError,
+            TryRecvError,
+        },
+        Arc,
+        Mutex,
+        PoisonError,
+    },
+    thread::{
+        self,
+        JoinHandle,
+    },
+    time::Duration,
+};
 
 use phone_as_webcam_host::{
-    new_ui_session, run_session_ui, ControlCommand, HostConfig, HostError, PreviewFrame,
-    RunSummary, StopReason, UiHandle, UiSnapshot,
+    new_ui_session,
+    run_session_ui,
+    ControlCommand,
+    HostConfig,
+    HostError,
+    PreviewFrame,
+    RunSummary,
+    StopReason,
+    UiHandle,
+    UiSnapshot,
 };
 
 use crate::model::valid_nv12_layout;
@@ -440,8 +462,9 @@ fn spawn_reaper_with_handle(join: Option<JoinHandle<()>>, handle: UiHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::time::Instant;
+
+    use super::*;
 
     fn frame(width: u32, height: u32, marker: u8) -> PreviewFrame {
         let len = (width * height * 3 / 2) as usize;

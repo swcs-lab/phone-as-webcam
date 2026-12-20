@@ -1,8 +1,15 @@
 //! Opus decoding (48 kHz mono) via `audiopus`/libopus.
 
-use audiopus::coder::{Decoder, GenericCtl};
-use audiopus::packet::Packet;
-use audiopus::{Channels, MutSignals, SampleRate};
+use audiopus::{
+    coder::{
+        Decoder,
+        GenericCtl,
+    },
+    packet::Packet,
+    Channels,
+    MutSignals,
+    SampleRate,
+};
 
 use crate::error::MediaError;
 
@@ -55,9 +62,12 @@ impl OpusDecoder {
 
 #[cfg(test)]
 mod tests {
+    use audiopus::{
+        coder::Encoder,
+        Application,
+    };
+
     use super::*;
-    use audiopus::coder::Encoder;
-    use audiopus::Application;
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     fn encode_sine(freq_hz: f32, amplitude: f32) -> Vec<u8> {

@@ -5,19 +5,39 @@
 //! types, optional D3D11 device manager, and staging texture, and tears them
 //! down in a deterministic order.
 
-use std::mem::ManuallyDrop;
-use std::ptr;
-
-use windows::core::Interface;
-use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
-use windows::Win32::Media::MediaFoundation::*;
-
-use crate::{DecodedFrame, VideoCodec, WinMediaError};
-
-use super::com::{
-    activate_decoder, is_d3d11_aware, raw_iunknown, ActivateGuard, ActivatedDecoder, MfRuntime,
+use std::{
+    mem::ManuallyDrop,
+    ptr,
 };
-use super::d3d::{copy_nv12_region, validate_region, D3dState};
+
+use windows::{
+    core::Interface,
+    Win32::{
+        Graphics::Direct3D11::ID3D11Texture2D,
+        Media::MediaFoundation::*,
+    },
+};
+
+use super::{
+    com::{
+        activate_decoder,
+        is_d3d11_aware,
+        raw_iunknown,
+        ActivateGuard,
+        ActivatedDecoder,
+        MfRuntime,
+    },
+    d3d::{
+        copy_nv12_region,
+        validate_region,
+        D3dState,
+    },
+};
+use crate::{
+    DecodedFrame,
+    VideoCodec,
+    WinMediaError,
+};
 
 /// Default 30 fps sample duration in 100 ns units (decoder MFTs pass sample
 /// timestamps through unchanged; duration only needs to be plausible).

@@ -16,12 +16,22 @@
 //! | 0x16   | 2     | Second constant (u16; Android v2.9.7 sends 2; host ignores) |
 //! | 0x18   | 0x100 | Device name, NUL-terminated UTF-8-style string |
 
-use crate::error::ProtoError;
-use crate::frame::{FrameHeader, HEADER_LEN};
-use crate::util::{
-    array_at, ensure_payload_within_limit, read_string_slot, read_u16, write_string_slot,
+use crate::{
+    error::ProtoError,
+    frame::{
+        FrameHeader,
+        HEADER_LEN,
+    },
+    impl_frame_codec,
+    util::{
+        array_at,
+        ensure_payload_within_limit,
+        read_string_slot,
+        read_u16,
+        write_string_slot,
+    },
+    MSG_DEVICE_BLOCK,
 };
-use crate::{impl_frame_codec, MSG_DEVICE_BLOCK};
 
 /// Length of the UID field in bytes.
 pub const UID_LEN: usize = 16;
