@@ -1,5 +1,7 @@
 //! Framing, header, and streaming `FrameBuffer` tests.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use phone_as_webcam_proto::{
     Frame,
     FrameBuffer,

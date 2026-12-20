@@ -169,10 +169,10 @@ fn split_at_aud(codec: VideoCodec, data: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn load_units(codec: VideoCodec, input: &Path) -> Vec<Vec<u8>> {
+fn load_units(codec: VideoCodec, input: &Path) -> Result<Vec<Vec<u8>>, String> {
     if input.is_dir() {
         let mut files: Vec<PathBuf> = std::fs::read_dir(input)
-            .expect("read fixture dir")
+            .map_err(|error| format!("read fixture dir: {error}"))?
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| {
@@ -182,14 +182,16 @@ fn load_units(codec: VideoCodec, input: &Path) -> Vec<Vec<u8>> {
             })
             .collect();
         files.sort();
-        let units: Vec<Vec<u8>> = files
-            .iter()
-            .map(|path| std::fs::read(path).expect("read frame"))
-            .collect();
-        units
+        let mut units = Vec::with_capacity(files.len());
+        for path in files {
+            let data = std::fs::read(&path)
+                .map_err(|error| format!("read {}: {error}", path.display()))?;
+            units.push(data);
+        }
+        Ok(units)
     } else {
-        let data = std::fs::read(input).expect("read Annex B file");
-        split_at_aud(codec, &data)
+        let data = std::fs::read(input).map_err(|error| format!("read Annex B file: {error}"))?;
+        Ok(split_at_aud(codec, &data))
     }
 }
 
@@ -202,7 +204,7 @@ fn feed_units(
     cached: &mut Scan,
     next_pts: &mut i64,
     frames: &mut Vec<phone_as_webcam_winmedia::DecodedFrame>,
-) {
+) -> Result<(), String> {
     for data in units {
         let scan = scan_unit(codec, data);
         if !scan.has_vcl {
@@ -235,10 +237,11 @@ fn feed_units(
         unit_data.extend_from_slice(data);
         let produced = decoder
             .decode(&unit_data, *next_pts)
-            .expect("decode access unit");
+            .map_err(|error| format!("decode access unit: {error}"))?;
         *next_pts += 1;
         frames.extend(produced);
     }
+    Ok(())
 }
 
 struct RunResult {
@@ -285,7 +288,7 @@ fn run(
             &mut warm_cached,
             &mut warm_pts,
             &mut warm_frames,
-        );
+        )?;
         let _ = warm.flush().map_err(|e| e.to_string())?;
     }
     let start = Instant::now();
@@ -298,7 +301,7 @@ fn run(
             &mut cached,
             &mut next_pts,
             &mut frames,
-        );
+        )?;
     }
     frames.extend(decoder.flush().map_err(|e| e.to_string())?);
     let elapsed = start.elapsed();
@@ -354,7 +357,13 @@ fn main() {
         "probe: decoder={:?} hardware_available={} gpu={:?}",
         report.decoder_name, report.hardware_available, report.gpu_name
     );
-    let units = load_units(codec, input);
+    let units = match load_units(codec, input) {
+        Ok(units) => units,
+        Err(error) => {
+            eprintln!("load input failed: {error}");
+            std::process::exit(1);
+        }
+    };
     let vcl_units = units
         .iter()
         .filter(|unit| scan_unit(codec, unit).has_vcl)
@@ -380,7 +389,7 @@ fn main() {
             Ok(result) => {
                 let ms = result.elapsed.as_secs_f64() * 1000.0;
                 let per_frame = if result.frames > 0 {
-                    ms / f64::from(u32::try_from(result.frames).unwrap())
+                    u32::try_from(result.frames).map_or(0.0, |frames| ms / f64::from(frames))
                 } else {
                     0.0
                 };

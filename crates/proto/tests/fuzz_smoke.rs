@@ -1,6 +1,13 @@
 //! Deterministic fuzz-smoke tests: truncation, mutation, and random input
 //! across framing and every message decoder. Any panic, hang, or OOM fails.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::redundant_clone
+)]
+
 use phone_as_webcam_proto::{
     AudioFrame,
     Button,

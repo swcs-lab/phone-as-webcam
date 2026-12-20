@@ -1,5 +1,7 @@
 //! Button scaling, focus validation, and generic `Message` dispatch tests.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use phone_as_webcam_proto::{
     AudioFrame,
     Button,

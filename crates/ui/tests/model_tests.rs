@@ -1,5 +1,14 @@
 //! Integration tests for the pure helpers in `phone_as_webcam_ui::model`.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::redundant_clone,
+    clippy::cloned_ref_to_slice_refs,
+    clippy::assert_is_empty
+)]
+
 use std::time::{
     Duration,
     Instant,

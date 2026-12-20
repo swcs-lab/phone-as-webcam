@@ -1,5 +1,7 @@
 //! Session state machine tests: transition table, normal/passcode/legacy flows.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use phone_as_webcam_proto::{
     AudioFrame,
     Button,

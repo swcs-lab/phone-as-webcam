@@ -630,6 +630,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn virtual_cable_classification_and_capture_pairing() {
         assert!(is_virtual_cable_name(
             "CABLE Input (VB-Audio Virtual Cable)"

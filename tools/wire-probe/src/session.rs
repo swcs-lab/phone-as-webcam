@@ -1135,7 +1135,7 @@ mod tests {
             .expect("video frame");
         let video_bytes = video.encode().expect("video bytes");
         let partial = video_bytes[..10].to_vec();
-        let mut wire = device_bytes.clone();
+        let mut wire = device_bytes;
         wire.extend_from_slice(&partial);
         let wire_for_raw = wire.clone();
 

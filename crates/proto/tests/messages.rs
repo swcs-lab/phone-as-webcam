@@ -1,5 +1,12 @@
 //! Golden-vector, round-trip, and rejection tests for every message codec.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::redundant_clone
+)]
+
 use phone_as_webcam_proto::{
     fnv1a64,
     passcode_hash,

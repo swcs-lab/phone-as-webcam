@@ -27,6 +27,7 @@ impl WinMediaError {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn init(message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::Init,
@@ -34,6 +35,7 @@ impl WinMediaError {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn decode(message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::Decode,

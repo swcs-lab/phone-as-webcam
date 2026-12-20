@@ -3488,6 +3488,7 @@ mod tests {
         assert_eq!(snapshot.video_sink_resizes, 1);
     }
 
+    #[cfg(windows)]
     #[test]
     fn video_sink_loop_mirrors_to_cross_session_file_shm() {
         let dir = std::env::temp_dir().join(unique_shm_name("crossdir"));
@@ -3498,8 +3499,8 @@ mod tests {
         let queue = Arc::new(DecodedFrameQueue::new(3));
         let stats = Arc::new(Stats::default());
         let sink_queue = queue.clone();
-        let sink_stats = stats.clone();
-        let sink_name = name.clone();
+        let sink_stats = stats;
+        let sink_name = name;
         let sink_dir = dir.clone();
         let worker = thread::spawn(move || {
             video_sink_loop(sink_queue, publisher, sink_name, sink_stats, Some(sink_dir));
@@ -3606,7 +3607,7 @@ mod tests {
                 thread::sleep(Duration::from_millis(2));
             }
         });
-        let flag_for_server = reader_seen.clone();
+        let flag_for_server = reader_seen;
         let server = thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             s.set_read_timeout(Some(Duration::from_millis(100)))
