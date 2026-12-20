@@ -858,3 +858,56 @@ fn qr_matrix_encodes_with_quiet_zone_and_countdown_formats() {
     assert_eq!(format_pairing_countdown(65), "1:05");
     assert_eq!(format_pairing_countdown(120), "2:00");
 }
+
+#[test]
+fn saved_devices_round_trip_upsert_and_labels() {
+    let mut devices = parse_saved_devices(
+        "192.168.1.8:4699\tPixel 7\t0123456789abcdef0123456789abcdef\r\n\
+         \n\
+         malformed endpoint line\n\
+         192.168.1.9:4699\t\t\n",
+    );
+    assert_eq!(devices.len(), 2);
+    assert_eq!(devices[0].name.as_deref(), Some("Pixel 7"));
+    assert_eq!(
+        devices[0].uid.as_deref(),
+        Some("0123456789abcdef0123456789abcdef")
+    );
+    assert_eq!(
+        saved_device_label(&devices[0]),
+        "Pixel 7 — 192.168.1.8:4699"
+    );
+    assert_eq!(saved_device_label(&devices[1]), "192.168.1.9:4699");
+
+    // Same endpoint updates metadata; same UID on a new IP moves the entry.
+    upsert_saved_device(
+        &mut devices,
+        SavedDevice {
+            endpoint: "192.168.1.8:4699".to_owned(),
+            name: Some("Pixel 7 Pro".to_owned()),
+            uid: Some("0123456789abcdef0123456789abcdef".to_owned()),
+        },
+    );
+    assert_eq!(devices.len(), 2);
+    assert_eq!(devices[0].name.as_deref(), Some("Pixel 7 Pro"));
+
+    upsert_saved_device(
+        &mut devices,
+        SavedDevice {
+            endpoint: "192.168.1.42:4699".to_owned(),
+            name: Some("Pixel 7 Pro".to_owned()),
+            uid: Some("0123456789abcdef0123456789abcdef".to_owned()),
+        },
+    );
+    assert_eq!(devices.len(), 2);
+    assert_eq!(devices[0].endpoint, "192.168.1.42:4699");
+
+    let round_trip = serialize_saved_devices(&devices);
+    assert_eq!(parse_saved_devices(&round_trip), devices);
+    assert!(serialize_saved_devices(&[SavedDevice {
+        endpoint: "bad endpoint".to_owned(),
+        name: Some("x".to_owned()),
+        uid: None,
+    }])
+    .is_empty());
+}

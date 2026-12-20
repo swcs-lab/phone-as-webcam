@@ -22,6 +22,7 @@ use crate::{
         microphone_capture_hint,
         microphone_route_default_playback_warning,
         microphone_status,
+        saved_device_label,
         suggested_microphone_choice,
         truncate_label,
         AudioChoice,
@@ -102,7 +103,80 @@ fn codec_choice_button(label: &'static str, codec: u32, ui: &Ui) -> nsh_base::Bu
     .style_when(move || active_signal.get(), |s| s.opacity(0.55))
 }
 
-fn build_connection_panel(ui: &Ui) -> View {
+fn build_saved_devices_section(ui: &Ui) -> View {
+    let u_list = ui.clone();
+    view()
+        .flex_col()
+        .gap(px(8.0))
+        .child(field_label("Devices"))
+        .child(dynamic(move || build_saved_device_rows(&u_list)))
+}
+
+fn build_saved_device_rows(ui: &Ui) -> Vec<AnyElement> {
+    ui.saved_devices
+        .get()
+        .into_iter()
+        .map(|device| {
+            let label = truncate_label(&saved_device_label(&device), 44);
+            let endpoint = device.endpoint;
+            let u_connect = ui.clone();
+            let busy = {
+                let active = ui.active;
+                let stopping = ui.stopping;
+                move || active.get() || stopping.get()
+            };
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            text(label)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground),
+                        )
+                        .child(hint_text("Saved phone")),
+                )
+                .child(
+                    action_button("Connect", false)
+                        .disabled(busy)
+                        .style_when(busy, |s| s.opacity(0.5))
+                        .on_press(move || u_connect.connect_saved_device(endpoint.clone())),
+                )
+                .into_element()
+        })
+        .collect()
+}
+
+fn build_qr_pairing_section(ui: &Ui) -> View {
+    let u_pair = ui.clone();
+    let pair_busy = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || active.get() || stopping.get()
+    };
+    view()
+        .flex_col()
+        .gap(px(8.0))
+        .child(field_label("QR pairing"))
+        .child(
+            action_button("Pair phone (QR)", true)
+                .w_full()
+                .disabled(pair_busy)
+                .style_when(pair_busy, |s| s.opacity(0.5))
+                .on_press(move || u_pair.open_pairing()),
+        )
+        .child(hint_text(
+            "Scan with the phone-as-webcam Android app. Paired phones are saved so you can reconnect from the device list without scanning again.",
+        ))
+}
+
+fn build_manual_connect_fields(ui: &Ui) -> View {
     let u_end_val = ui.clone();
     let u_end_change = ui.clone();
     let u_end_submit = ui.clone();
@@ -111,30 +185,9 @@ fn build_connection_panel(ui: &Ui) -> View {
     let u_pass_change = ui.clone();
     let u_pass_submit = ui.clone();
     let active_pass = ui.active;
-    let u_audio_label = ui.clone();
-    let u_audio_press = ui.clone();
-    let active_audio = ui.active;
-    let u_refresh = ui.clone();
-    let u_audio_cond = ui.clone();
-    let u_audio_list = ui.clone();
-    let u_audio_err_cond = ui.clone();
-    let u_audio_err = ui.clone();
-    let u_connect = ui.clone();
-    let u_disconnect = ui.clone();
-    let u_pair = ui.clone();
-    let connect_busy = {
-        let active = ui.active;
-        let stopping = ui.stopping;
-        move || active.get() || stopping.get()
-    };
-    let pair_busy = connect_busy;
-    let disconnect_inactive = {
-        let active = ui.active;
-        let stopping = ui.stopping;
-        move || !active.get() || stopping.get()
-    };
-
-    panel("Connection")
+    view()
+        .flex_col()
+        .gap(px(8.0))
         .child(field_label("Phone endpoint"))
         .child(
             text_input(
@@ -173,14 +226,114 @@ fn build_connection_panel(ui: &Ui) -> View {
             .disabled(move || active_pass.get())
             .style_when(move || active_pass.get(), |s| s.opacity(0.6)),
         )
-        .child(field_label("QR pairing"))
+}
+
+fn build_connect_buttons(ui: &Ui) -> View {
+    let u_connect = ui.clone();
+    let u_disconnect = ui.clone();
+    let show_connect = ui.manual_connect;
+    let connect_busy = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || active.get() || stopping.get()
+    };
+    let disconnect_inactive = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || !active.get() || stopping.get()
+    };
+    view()
+        .flex_row()
+        .gap(px(8.0))
+        .child(when(
+            move || show_connect.get(),
+            move || {
+                let u_connect = u_connect.clone();
+                action_button("Connect", true)
+                    .flex_1()
+                    .disabled(connect_busy)
+                    .style_when(connect_busy, |s| s.opacity(0.5))
+                    .on_press(move || {
+                        u_connect.connect(None);
+                    })
+            },
+        ))
         .child(
-            action_button("Pair phone (QR)", false)
-                .w_full()
-                .disabled(pair_busy)
-                .style_when(pair_busy, |s| s.opacity(0.5))
-                .on_press(move || u_pair.open_pairing()),
+            action_button("Disconnect", false)
+                .flex_1()
+                .disabled(disconnect_inactive)
+                .style_when(disconnect_inactive, |s| s.opacity(0.5))
+                .on_press(move || u_disconnect.disconnect()),
         )
+}
+
+fn build_connection_panel(ui: &Ui) -> View {
+    let has_devices = ui.clone();
+    let devices_section = ui.clone();
+    let qr_selected = ui.clone();
+    let manual_selected = ui.clone();
+    let show_qr = ui.clone();
+    let show_manual = ui.clone();
+    let qr_cond = ui.clone();
+    let qr_section = ui.clone();
+    let manual_cond = ui.clone();
+    let manual_fields = ui.clone();
+    let row_cond = ui.clone();
+    let connect_buttons = ui.clone();
+    let toggle_busy = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || active.get() || stopping.get()
+    };
+    let toggle_busy_manual = toggle_busy;
+    let u_audio_label = ui.clone();
+    let u_audio_press = ui.clone();
+    let active_audio = ui.active;
+    let u_refresh = ui.clone();
+    let u_audio_cond = ui.clone();
+    let u_audio_list = ui.clone();
+    let u_audio_err_cond = ui.clone();
+    let u_audio_err = ui.clone();
+
+    panel("Connection")
+        .child(when(
+            move || !has_devices.saved_devices.get().is_empty(),
+            move || build_saved_devices_section(&devices_section),
+        ))
+        .child(field_label("Add phone"))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(8.0))
+                .child(
+                    toggle_button(
+                        "QR pairing",
+                        move || !qr_selected.manual_connect.get(),
+                        move || show_qr.show_qr_pairing(),
+                    )
+                    .flex_1()
+                    .disabled(toggle_busy)
+                    .style_when(toggle_busy, |s| s.opacity(0.55)),
+                )
+                .child(
+                    toggle_button(
+                        "Manual connect",
+                        move || manual_selected.manual_connect.get(),
+                        move || show_manual.show_manual_connect(),
+                    )
+                    .flex_1()
+                    .disabled(toggle_busy_manual)
+                    .style_when(toggle_busy_manual, |s| s.opacity(0.55)),
+                ),
+        )
+        .child(when(
+            move || !qr_cond.manual_connect.get(),
+            move || build_qr_pairing_section(&qr_section),
+        ))
+        .child(when(
+            move || manual_cond.manual_connect.get(),
+            move || build_manual_connect_fields(&manual_fields),
+        ))
         .child(field_label("Codec"))
         .child(
             view()
@@ -233,27 +386,12 @@ fn build_connection_panel(ui: &Ui) -> View {
                     .text_color(move || theme().destructive)
             },
         ))
-        .child(
-            view()
-                .flex_row()
-                .gap(px(8.0))
-                .child(
-                    action_button("Connect", true)
-                        .flex_1()
-                        .disabled(connect_busy)
-                        .style_when(connect_busy, |s| s.opacity(0.5))
-                        .on_press(move || {
-                            u_connect.connect(None);
-                        }),
-                )
-                .child(
-                    action_button("Disconnect", false)
-                        .flex_1()
-                        .disabled(disconnect_inactive)
-                        .style_when(disconnect_inactive, |s| s.opacity(0.5))
-                        .on_press(move || u_disconnect.disconnect()),
-                ),
-        )
+        .child(when(
+            move || {
+                row_cond.manual_connect.get() || row_cond.active.get() || row_cond.stopping.get()
+            },
+            move || build_connect_buttons(&connect_buttons),
+        ))
 }
 
 fn build_audio_list(ui: &Ui) -> View {

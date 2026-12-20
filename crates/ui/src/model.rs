@@ -643,6 +643,124 @@ pub fn audio_output_summary_label(summary: &AudioOutputSummary) -> String {
     )
 }
 
+/// A phone remembered from QR pairing or a completed connection so the user
+/// can reconnect from the device list without scanning a new QR code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedDevice {
+    pub endpoint: String,
+    pub name: Option<String>,
+    pub uid: Option<String>,
+}
+
+fn sanitize_device_field(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| {
+            if matches!(c, '\t' | '\r' | '\n') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn clean_device_optional(value: Option<&str>) -> Option<String> {
+    value
+        .map(sanitize_device_field)
+        .filter(|value| !value.is_empty())
+}
+
+/// Serializes known devices as one tab-separated `endpoint\tname\tuid` line
+/// per device. Empty names/uids are kept as empty fields.
+#[must_use]
+pub fn serialize_saved_devices(devices: &[SavedDevice]) -> String {
+    devices
+        .iter()
+        .filter_map(|device| {
+            let endpoint = sanitize_device_field(&device.endpoint);
+            if endpoint.is_empty() || endpoint.chars().any(char::is_whitespace) {
+                return None;
+            }
+            let name = clean_device_optional(device.name.as_deref()).unwrap_or_default();
+            let uid = clean_device_optional(device.uid.as_deref()).unwrap_or_default();
+            Some(format!("{endpoint}\t{name}\t{uid}"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Parses the saved-device file, ignoring malformed lines and merging
+/// duplicate endpoints/UIDs deterministically.
+#[must_use]
+pub fn parse_saved_devices(text: &str) -> Vec<SavedDevice> {
+    let mut devices = Vec::new();
+    for raw in text.replace("\r\n", "\n").lines() {
+        let line = raw.trim_end_matches('\r');
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut fields = line.splitn(3, '\t');
+        let endpoint = sanitize_device_field(fields.next().unwrap_or_default());
+        if endpoint.is_empty() || endpoint.chars().any(char::is_whitespace) {
+            continue;
+        }
+        let name = clean_device_optional(fields.next());
+        let uid = clean_device_optional(fields.next());
+        upsert_saved_device(
+            &mut devices,
+            SavedDevice {
+                endpoint,
+                name,
+                uid,
+            },
+        );
+    }
+    devices
+}
+
+/// Inserts a device or updates the existing entry with the same endpoint or
+/// UID (so reconnecting on a new IP keeps the same saved device).
+pub fn upsert_saved_device(devices: &mut Vec<SavedDevice>, device: SavedDevice) {
+    let endpoint = sanitize_device_field(&device.endpoint);
+    if endpoint.is_empty() {
+        return;
+    }
+    let device = SavedDevice {
+        endpoint,
+        name: clean_device_optional(device.name.as_deref()),
+        uid: clean_device_optional(device.uid.as_deref()),
+    };
+    let position = devices.iter().position(|existing| {
+        existing.endpoint == device.endpoint
+            || match (&existing.uid, &device.uid) {
+                (Some(left), Some(right)) => left == right,
+                _ => false,
+            }
+    });
+    match position {
+        Some(index) => devices[index] = device,
+        None => devices.push(device),
+    }
+}
+
+/// Primary label for a saved device row: `Name — endpoint` when the phone
+/// identified itself, otherwise the endpoint alone.
+#[must_use]
+pub fn saved_device_label(device: &SavedDevice) -> String {
+    match device
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => format!("{name} — {}", device.endpoint),
+        None => device.endpoint.clone(),
+    }
+}
+
 /// Connection form contents, converted into a [`HostConfig`] at connect time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectForm {

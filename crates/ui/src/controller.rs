@@ -51,10 +51,14 @@ use crate::{
         is_microphone_route,
         normalize_preview_point,
         parse_audio_settings,
+        parse_saved_devices,
         resolve_audio_choice,
         saved_audio_choice_for,
+        saved_device_label,
         serialize_audio_settings,
+        serialize_saved_devices,
         suggested_microphone_choice,
+        upsert_saved_device,
         zoom_from_track_x,
         AudioChoice,
         BatteryDisplay,
@@ -62,6 +66,7 @@ use crate::{
         ConnectForm,
         RateMeter,
         SavedAudioChoice,
+        SavedDevice,
         SelectedInfo,
         BUTTON_AE_AWB_LOCK,
         BUTTON_FLASH,
@@ -99,22 +104,27 @@ fn non_empty_absolute_env_path(name: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-fn audio_settings_path() -> Option<PathBuf> {
+fn config_file_path(file_name: &str) -> Option<PathBuf> {
     if let Some(appdata) = non_empty_absolute_env_path("APPDATA") {
-        return Some(appdata.join("phone-as-webcam").join("audio-output.txt"));
+        return Some(appdata.join("phone-as-webcam").join(file_name));
     }
     if let Some(config) = non_empty_absolute_env_path("XDG_CONFIG_HOME") {
-        return Some(config.join("phone-as-webcam").join("audio-output.txt"));
+        return Some(config.join("phone-as-webcam").join(file_name));
     }
-    non_empty_absolute_env_path("HOME").map(|home| {
-        home.join(".config")
-            .join("phone-as-webcam")
-            .join("audio-output.txt")
-    })
+    non_empty_absolute_env_path("HOME")
+        .map(|home| home.join(".config").join("phone-as-webcam").join(file_name))
+}
+
+fn audio_settings_path() -> Option<PathBuf> {
+    config_file_path("audio-output.txt")
 }
 
 fn audio_pairings_path() -> Option<PathBuf> {
-    audio_settings_path().map(|path| path.with_file_name("audio-pairings.txt"))
+    config_file_path("audio-pairings.txt")
+}
+
+fn saved_devices_path() -> Option<PathBuf> {
+    config_file_path("devices.txt")
 }
 
 /// All reactive state and actions of the application.
@@ -124,6 +134,10 @@ pub struct Ui {
     // Connection form.
     pub endpoint: Signal<String>,
     pub passcode: Signal<String>,
+    /// False = QR pairing shown by default; true = manual endpoint form.
+    pub manual_connect: Signal<bool>,
+    /// Phones remembered from pairing/connection (endpoint, name, UID).
+    pub saved_devices: Signal<Vec<SavedDevice>>,
     pub codec_raw: Signal<u32>,
     pub audio_choice: Signal<AudioChoice>,
     pub audio_devices: Signal<Vec<phone_as_webcam_sinks::AudioDeviceInfo>>,
@@ -184,6 +198,8 @@ impl Ui {
             backend,
             endpoint: signal(DEFAULT_ENDPOINT.to_owned()),
             passcode: signal(String::new()),
+            manual_connect: signal(false),
+            saved_devices: signal(Self::load_saved_devices()),
             codec_raw: signal(1),
             audio_choice: signal(AudioChoice::Default),
             audio_devices: signal(Vec::new()),
@@ -249,7 +265,11 @@ impl Ui {
                 "No virtual audio cable detected — speakers/headphones still work; install a signed virtual cable (for example VB-Cable) to use the phone as a microphone.",
             );
         }
-        ui.log("Ready. Enter the phone's TCP endpoint and press Connect.");
+        if ui.saved_devices.get_untracked().is_empty() {
+            ui.log("Ready. Scan a phone's QR code to pair, or switch to Manual connect.");
+        } else {
+            ui.log("Ready. Choose a saved phone or scan a new QR code.");
+        }
         ui
     }
 
@@ -483,6 +503,71 @@ impl Ui {
         }
     }
 
+    fn load_saved_devices() -> Vec<SavedDevice> {
+        let Some(path) = saved_devices_path() else {
+            return Vec::new();
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        parse_saved_devices(&text)
+    }
+
+    fn persist_saved_devices(devices: &[SavedDevice]) {
+        let Some(path) = saved_devices_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                log::warn!("failed to create device list directory: {error}");
+                return;
+            }
+        }
+        let temp = path.with_extension("tmp");
+        let text = serialize_saved_devices(devices);
+        if let Err(error) = std::fs::write(&temp, text) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to save device list: {error}");
+            return;
+        }
+        if let Err(error) = std::fs::rename(&temp, &path) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to replace device list: {error}");
+        }
+    }
+
+    /// Adds/updates a saved device, merging name/UID with any existing entry
+    /// for the same endpoint or UID and persisting the list.
+    fn remember_device(&self, endpoint: &str, name: Option<String>, uid: Option<String>) {
+        if endpoint.trim().is_empty() {
+            return;
+        }
+        let existing = {
+            let devices = self.saved_devices.get_untracked();
+            devices
+                .iter()
+                .find(|device| {
+                    device.endpoint == endpoint
+                        || match (&device.uid, &uid) {
+                            (Some(left), Some(right)) => left == right,
+                            _ => false,
+                        }
+                })
+                .cloned()
+        };
+        let merged = SavedDevice {
+            endpoint: endpoint.trim().to_owned(),
+            name: name.or_else(|| existing.as_ref().and_then(|device| device.name.clone())),
+            uid: uid.or_else(|| existing.as_ref().and_then(|device| device.uid.clone())),
+        };
+        let mut devices = self.saved_devices.get_untracked();
+        upsert_saved_device(&mut devices, merged);
+        if devices != self.saved_devices.get_untracked() {
+            self.saved_devices.set(devices.clone());
+            Self::persist_saved_devices(&devices);
+        }
+    }
+
     /// Toggles the manual capture-pairing list below the audio guidance.
     pub fn toggle_manual_capture_list(&self) {
         if self.active.get_untracked() {
@@ -571,6 +656,47 @@ impl Ui {
         self.log(format!("Audio output selected: {label}"));
     }
 
+    // ----- connection mode and saved devices --------------------------------
+
+    /// Shows the QR pairing controls (the default connection mode).
+    pub fn show_qr_pairing(&self) {
+        if self.manual_connect.get_untracked() {
+            self.manual_connect.set(false);
+        }
+    }
+
+    /// Shows the manual endpoint/passcode fields and Connect button.
+    pub fn show_manual_connect(&self) {
+        if !self.manual_connect.get_untracked() {
+            self.manual_connect.set(true);
+        }
+    }
+
+    /// Connects to a previously paired device from the device list without
+    /// asking the user to scan a new QR code.
+    pub fn connect_saved_device(&self, endpoint: String) {
+        if self.active.get_untracked() || self.stopping.get_untracked() {
+            self.log("Disconnect the current session before connecting another phone.");
+            return;
+        }
+        if self.pairing_open.get_untracked() {
+            self.stop_pairing_offer();
+            self.pairing_error.set(None);
+        }
+        self.endpoint.set(endpoint.clone());
+        self.log(format!(
+            "Connecting to saved phone {}",
+            saved_device_label(&SavedDevice {
+                endpoint,
+                name: None,
+                uid: None,
+            })
+        ));
+        if let Err(error) = self.try_connect(None) {
+            self.log(error);
+        }
+    }
+
     // ----- QR pairing -------------------------------------------------------
 
     /// Opens the pairing modal and starts a fresh local QR offer.
@@ -653,7 +779,10 @@ impl Ui {
             self.pairing_error.set(None);
             let endpoint = endpoint.to_string();
             self.endpoint.set(endpoint.clone());
-            self.log(format!("Paired with phone at {endpoint} — connecting"));
+            self.remember_device(&endpoint, None, None);
+            self.log(format!(
+                "Paired with phone at {endpoint} — saved to devices, connecting"
+            ));
             if let Err(error) = self.try_connect(None) {
                 self.log(error);
             }
@@ -1142,6 +1271,16 @@ impl Ui {
         self.endpoint_connected.set(snapshot.endpoint.clone());
         self.peer_name.set(snapshot.peer_name.clone());
         self.peer_uid.set(snapshot.peer_uid.clone());
+        if matches!(snapshot.phase, UiPhase::Connected | UiPhase::Streaming)
+            && !snapshot.endpoint.is_empty()
+            && (snapshot.peer_name.is_some() || snapshot.peer_uid.is_some())
+        {
+            self.remember_device(
+                &snapshot.endpoint,
+                snapshot.peer_name.clone(),
+                snapshot.peer_uid.clone(),
+            );
+        }
         self.formats.set(snapshot.formats.clone());
         self.selected
             .set(snapshot.selected.as_ref().map(SelectedInfo::from_selected));
