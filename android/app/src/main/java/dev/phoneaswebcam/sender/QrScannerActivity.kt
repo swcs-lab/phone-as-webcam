@@ -2,9 +2,12 @@ package dev.phoneaswebcam.sender
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
@@ -14,12 +17,15 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.StreamConfigurationMap
+import android.hardware.display.DisplayManager
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
+import android.view.Display
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -35,6 +41,8 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Minimal Camera2 + ZXing QR scanner for the desktop pairing offer.
@@ -42,16 +50,58 @@ import kotlin.math.abs
  * camera as soon as a QR code is decoded or the activity is left.
  */
 class QrScannerActivity : Activity() {
-    private lateinit var textureView: TextureView
+    private data class PreviewGeometry(
+        val previewSize: Size,
+        val decodeSize: Size,
+        val sensorOrientation: Int,
+    )
+
+    private lateinit var textureView: AspectTextureView
     private lateinit var hintView: TextView
+    @Volatile private var geometry = PreviewGeometry(Size(1280, 720), Size(1280, 720), 90)
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
     private var previewSurface: Surface? = null
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
-    private var previewSize = Size(1280, 720)
+    private var displayListenerRegistered = false
+
+    /**
+     * TextureView measured to the camera preview's upright aspect ratio so the
+     * surface is letterboxed/pillarboxed instead of stretched to full screen.
+     */
+    private class AspectTextureView(context: Context) : TextureView(context) {
+        private var aspectWidth = 0
+        private var aspectHeight = 0
+
+        fun setAspectRatio(width: Int, height: Int) {
+            if (width <= 0 || height <= 0) return
+            if (width == aspectWidth && height == aspectHeight) return
+            aspectWidth = width
+            aspectHeight = height
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
+            val availableHeight = MeasureSpec.getSize(heightMeasureSpec)
+            if (aspectWidth <= 0 || aspectHeight <= 0) {
+                setMeasuredDimension(availableWidth, availableHeight)
+                return
+            }
+            val (width, height) = QrScannerGeometry.fitSize(
+                availableWidth,
+                availableHeight,
+                aspectWidth,
+                aspectHeight,
+            )
+            setMeasuredDimension(width, height)
+        }
+    }
+
     private val cameraLock = Any()
+    @Volatile private var openGeneration = 0L
     private val reader = MultiFormatReader().apply {
         setHints(
             mapOf(
@@ -64,6 +114,15 @@ class QrScannerActivity : Activity() {
     @Volatile private var active = false
     private val decoding = AtomicBoolean(false)
     @Volatile private var lastDecodeMs = 0L
+    @Volatile private var observedLogicalSize = 0 to 0
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) scheduleGeometryUpdate()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,18 +133,20 @@ class QrScannerActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        textureView = TextureView(this).apply {
+        textureView = AspectTextureView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
             )
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyTransformIfSettled() }
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                    if (active && !done.get()) openCamera(width, height)
+                    if (active && !done.get()) openCamera()
                 }
 
                 override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-                    configureTransform(width, height)
+                    applyTransformIfSettled()
                 }
 
                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
@@ -93,7 +154,23 @@ class QrScannerActivity : Activity() {
                     return true
                 }
 
-                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+                    val current = geometry
+                    val matrix = FloatArray(16)
+                    surface.getTransformMatrix(matrix)
+                    val bufferWidth = current.previewSize.width.toDouble()
+                    val bufferHeight = current.previewSize.height.toDouble()
+                    val logicalWidth = hypot(matrix[0] * bufferWidth, matrix[1] * bufferHeight)
+                        .roundToInt()
+                    val logicalHeight = hypot(matrix[4] * bufferWidth, matrix[5] * bufferHeight)
+                        .roundToInt()
+                    if (logicalWidth <= 0 || logicalHeight <= 0) return
+                    val size = logicalWidth to logicalHeight
+                    if (size != observedLogicalSize) {
+                        observedLogicalSize = size
+                        applyTransformIfSettled()
+                    }
+                }
             }
         }
         root.addView(textureView)
@@ -137,17 +214,25 @@ class QrScannerActivity : Activity() {
         backgroundHandler = Handler(thread.looper)
     }
 
-    private fun openCamera(viewWidth: Int, viewHeight: Int) {
+    private fun openCamera() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        closeCamera()
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         try {
             val cameraId = chooseBackCamera(manager)
             val characteristics = manager.getCameraCharacteristics(cameraId)
             val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            previewSize = choosePreviewSize(map)
-            configureTransform(viewWidth, viewHeight)
+            val sensorOrientation =
+                characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            geometry = choosePreviewGeometry(map, sensorOrientation)
+            observedLogicalSize = 0 to 0
             if (backgroundHandler == null) startBackgroundThread()
-            manager.openCamera(cameraId, cameraStateCallback, backgroundHandler)
+            scheduleGeometryUpdate()
+            val generation = synchronized(cameraLock) {
+                openGeneration += 1
+                openGeneration
+            }
+            manager.openCamera(cameraId, cameraStateCallback(generation), backgroundHandler)
         } catch (t: Throwable) {
             hintView.text = "Could not open the camera: ${t.javaClass.simpleName}"
         }
@@ -161,48 +246,149 @@ class QrScannerActivity : Activity() {
         } ?: ids.first()
     }
 
-    private fun choosePreviewSize(map: StreamConfigurationMap?): Size {
-        val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
-        if (sizes.isEmpty()) return Size(1280, 720)
-        val preferred = listOf(1280 to 720, 960 to 720, 1024 to 768, 800 to 600, 640 to 480)
-        for ((w, h) in preferred) {
-            sizes.firstOrNull { it.width == w && it.height == h }?.let { return it }
+    private val preferredPreviewSizes = listOf(
+        1280 to 720,
+        960 to 720,
+        1024 to 768,
+        800 to 600,
+        640 to 480,
+    )
+
+    private fun choosePreviewGeometry(map: StreamConfigurationMap?, sensorOrientation: Int): PreviewGeometry {
+        val surfaceSizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
+        val yuvSizes = map?.getOutputSizes(ImageFormat.YUV_420_888)?.toList().orEmpty()
+        val common = if (surfaceSizes.isNotEmpty() && yuvSizes.isNotEmpty()) {
+            surfaceSizes.filter { size ->
+                yuvSizes.any { it.width == size.width && it.height == size.height }
+            }
+        } else {
+            emptyList()
         }
-        return sizes.minByOrNull { abs(it.width - 1280) + abs(it.height - 720) } ?: Size(1280, 720)
+        if (common.isNotEmpty()) {
+            val chosen = pickSize(common) ?: common.first()
+            return PreviewGeometry(chosen, chosen, sensorOrientation)
+        }
+        val preview = pickSize(surfaceSizes)
+            ?: map?.getOutputSizes(ImageFormat.JPEG)?.firstOrNull()
+            ?: Size(1280, 720)
+        val decode = pickAspectMatchedSize(yuvSizes, preview) ?: preview
+        return PreviewGeometry(preview, decode, sensorOrientation)
     }
 
-    private fun configureTransform(viewWidth: Int, viewHeight: Int) {
-        if (viewWidth == 0 || viewHeight == 0) return
-        // Standard Camera2 TextureView transform: TextureView already applies
-        // sensor orientation; only compensate for display rotation.
-        val rotation = windowManager.defaultDisplay.rotation
+    /**
+     * Pick a preferred size, keeping the fallback within the concurrent
+     * PRIV + YUV "preview" ceiling (at most 1920x1080) when ordinary sizes
+     * are available.
+     */
+    private fun pickSize(sizes: List<Size>): Size? {
+        if (sizes.isEmpty()) return null
+        for ((w, h) in preferredPreviewSizes) {
+            sizes.firstOrNull { it.width == w && it.height == h }?.let { return it }
+        }
+        val bounded = sizes.filter { it.width.toLong() * it.height <= MAX_PREVIEW_PIXELS }
+        val candidates = bounded.ifEmpty { sizes }
+        return candidates.minByOrNull { abs(it.width - 1280) + abs(it.height - 720) }
+    }
+
+    private fun pickAspectMatchedSize(sizes: List<Size>, preview: Size): Size? {
+        if (sizes.isEmpty()) return null
+        val sameAspect = sizes.filter {
+            it.width.toLong() * preview.height == preview.width.toLong() * it.height
+        }
+        return pickSize(sameAspect.ifEmpty { sizes })
+    }
+
+    private fun displayRotation(): Int = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+    } catch (_: Throwable) {
+        Surface.ROTATION_0
+    }
+
+    private fun scheduleGeometryUpdate() {
+        if (!::textureView.isInitialized) return
+        textureView.post {
+            if (done.get() || isFinishing || isDestroyed) return@post
+            val (aspectWidth, aspectHeight) = currentAspect()
+            // Called from posts/lifecycle callbacks, never synchronously from
+            // layout or draw, so requestLayout() is safe here.
+            textureView.setAspectRatio(aspectWidth, aspectHeight)
+            applyTransformIfSettled()
+        }
+    }
+
+    private fun currentAspect(): Pair<Int, Int> {
+        val current = geometry
+        return QrScannerGeometry.previewAspect(
+            current.previewSize.width,
+            current.previewSize.height,
+            current.sensorOrientation,
+            displayRotation(),
+        )
+    }
+
+    private fun applyTransformIfSettled() {
+        if (!::textureView.isInitialized) return
+        val viewWidth = textureView.width
+        val viewHeight = textureView.height
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        val rotation = displayRotation()
+        val current = geometry
+        val (aspectWidth, aspectHeight) = currentAspect()
+        // Wait for the aspect-fit layout pass before applying the matrix.
+        val difference = abs(viewWidth.toLong() * aspectHeight - viewHeight.toLong() * aspectWidth)
+        if (difference > maxOf(aspectWidth, aspectHeight).toLong()) return
         val matrix = Matrix()
-        val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
-        val bufferRect = RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
-        val centerX = viewRect.centerX()
-        val centerY = viewRect.centerY()
-        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+        val observed = observedLogicalSize
+        val tolerance = maxOf(aspectWidth, aspectHeight).toLong()
+        val observedWidth = observed.first.toLong()
+        val observedHeight = observed.second.toLong()
+        // SurfaceTexture's transform (which includes the camera sensor
+        // orientation and, on many devices, the TextureView display-rotation
+        // hint) already presents logical dimensions in the target orientation.
+        // Only compensate with an extra rotation when the observed logical
+        // frame is still rotated 90 degrees relative to the upright target.
+        val swapped = observedWidth > 0 && observedHeight > 0 &&
+            abs(observedWidth * aspectWidth - observedHeight * aspectHeight) <= tolerance
+        if (swapped) {
+            val logicalWidth = observedWidth.toFloat()
+            val logicalHeight = observedHeight.toFloat()
+            val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
+            val centerX = viewRect.centerX()
+            val centerY = viewRect.centerY()
+            val bufferRect = RectF(0f, 0f, logicalWidth, logicalHeight)
             bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
             matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
             val scale = maxOf(
-                viewHeight.toFloat() / previewSize.height,
-                viewWidth.toFloat() / previewSize.width,
+                viewWidth.toFloat() / logicalHeight,
+                viewHeight.toFloat() / logicalWidth,
             )
             matrix.postScale(scale, scale, centerX, centerY)
             matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
-        } else if (rotation == Surface.ROTATION_180) {
-            matrix.postRotate(180f, centerX, centerY)
         }
         textureView.setTransform(matrix)
     }
 
-    private val cameraStateCallback = object : CameraDevice.StateCallback() {
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scheduleGeometryUpdate()
+    }
+
+    private fun cameraStateCallback(generation: Long) = object : CameraDevice.StateCallback() {
         override fun onOpened(camera: CameraDevice) {
             val keep = synchronized(cameraLock) {
-                if (!active || done.get() || isFinishing || isDestroyed) {
+                if (generation != openGeneration || !active || done.get() || isFinishing || isDestroyed) {
                     false
                 } else {
+                    val previous = cameraDevice
                     cameraDevice = camera
+                    if (previous != null && previous !== camera) {
+                        runCatching { previous.close() }
+                    }
                     true
                 }
             }
@@ -210,7 +396,7 @@ class QrScannerActivity : Activity() {
                 runCatching { camera.close() }
                 return
             }
-            createSession()
+            runOnUiThread { if (!done.get()) createSession(generation) }
         }
 
         override fun onDisconnected(camera: CameraDevice) {
@@ -227,32 +413,35 @@ class QrScannerActivity : Activity() {
             runCatching { camera.close() }
             if (done.get()) return
             runOnUiThread {
-                hintView.text = if (error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE) {
-                    "Camera is busy — stop sending or disconnect, then scan again."
-                } else {
-                    "Camera error ($error)"
+                if (::hintView.isInitialized) {
+                    hintView.text = if (error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE) {
+                        "Camera is busy — stop sending or disconnect, then scan again."
+                    } else {
+                        "Camera error ($error)"
+                    }
                 }
             }
         }
     }
 
-    private fun createSession() {
+    private fun createSession(generation: Long) {
+        val current = geometry
         val camera = synchronized(cameraLock) {
-            if (done.get()) null else cameraDevice
+            if (generation != openGeneration || done.get() || !active) null else cameraDevice
         } ?: return
         val handler = backgroundHandler ?: return
         try {
             val texture = textureView.surfaceTexture ?: return
-            texture.setDefaultBufferSize(previewSize.width, previewSize.height)
+            texture.setDefaultBufferSize(current.previewSize.width, current.previewSize.height)
             val surface = Surface(texture)
             val reader = ImageReader.newInstance(
-                previewSize.width,
-                previewSize.height,
-                android.graphics.ImageFormat.YUV_420_888,
+                current.decodeSize.width,
+                current.decodeSize.height,
+                ImageFormat.YUV_420_888,
                 2,
             )
             val assigned = synchronized(cameraLock) {
-                if (done.get() || cameraDevice !== camera) {
+                if (generation != openGeneration || done.get() || !active || cameraDevice !== camera) {
                     false
                 } else {
                     previewSurface = surface
@@ -265,26 +454,13 @@ class QrScannerActivity : Activity() {
                 runCatching { surface.release() }
                 return
             }
-            reader.setOnImageAvailableListener({ imageReader ->
-                val image = try {
-                    imageReader.acquireLatestImage()
-                } catch (_: Throwable) {
-                    null
-                }
-                if (image != null) {
-                    try {
-                        decodeImage(image)
-                    } finally {
-                        image.close()
-                    }
-                }
-            }, handler)
+            reader.setOnImageAvailableListener({ imageReader -> handleImageAvailable(imageReader) }, handler)
             val targets = listOf(surface, reader.surface)
             @Suppress("DEPRECATION")
             camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     val device = synchronized(cameraLock) {
-                        if (done.get() || cameraDevice !== camera) {
+                        if (generation != openGeneration || done.get() || !active || cameraDevice !== camera) {
                             null
                         } else {
                             captureSession = session
@@ -305,21 +481,46 @@ class QrScannerActivity : Activity() {
                         )
                         session.setRepeatingRequest(request.build(), null, handler)
                     } catch (_: Throwable) {
-                        if (!done.get()) {
-                            runOnUiThread { hintView.text = "Could not start camera preview." }
+                        runOnUiThread {
+                            if (!done.get() && generation == openGeneration) {
+                                closeCamera()
+                                hintView.text = "Could not start camera preview."
+                            }
                         }
                     }
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                    if (!done.get()) {
-                        runOnUiThread { hintView.text = "Camera preview configuration failed." }
+                    runCatching { session.close() }
+                    runOnUiThread {
+                        if (!done.get() && generation == openGeneration) {
+                            closeCamera()
+                            hintView.text = "Camera preview configuration failed."
+                        }
                     }
                 }
             }, handler)
         } catch (_: Throwable) {
-            if (!done.get()) {
-                runOnUiThread { hintView.text = "Could not start camera scanning." }
+            if (!done.get() && generation == openGeneration) {
+                closeCamera()
+                hintView.text = "Could not start camera scanning."
+            }
+        }
+    }
+
+    private fun handleImageAvailable(imageReader: ImageReader) {
+        val image = try {
+            imageReader.acquireLatestImage()
+        } catch (_: Throwable) {
+            null
+        }
+        if (image != null) {
+            try {
+                decodeImage(image)
+            } catch (_: Throwable) {
+                // Reader/image can be closed while decoding during pause/finish.
+            } finally {
+                runCatching { image.close() }
             }
         }
     }
@@ -414,6 +615,9 @@ class QrScannerActivity : Activity() {
     }
 
     private fun closeCamera() {
+        synchronized(cameraLock) {
+            openGeneration += 1
+        }
         val (session, device, reader, surface) = synchronized(cameraLock) {
             val current = listOf(captureSession, cameraDevice, imageReader, previewSurface)
             captureSession = null
@@ -424,6 +628,7 @@ class QrScannerActivity : Activity() {
         }
         runCatching { (session as? CameraCaptureSession)?.close() }
         runCatching { (device as? CameraDevice)?.close() }
+        runCatching { (reader as? ImageReader)?.setOnImageAvailableListener(null, null) }
         runCatching { (reader as? ImageReader)?.close() }
         runCatching { (surface as? Surface)?.release() }
     }
@@ -431,13 +636,31 @@ class QrScannerActivity : Activity() {
     override fun onResume() {
         super.onResume()
         active = true
+        if (!displayListenerRegistered) {
+            try {
+                val manager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+                manager.registerDisplayListener(displayListener, null)
+                displayListenerRegistered = true
+            } catch (_: Throwable) {
+                displayListenerRegistered = false
+            }
+        }
         if (textureView.isAvailable && !done.get()) {
-            openCamera(textureView.width, textureView.height)
+            openCamera()
         }
     }
 
     override fun onPause() {
         active = false
+        if (displayListenerRegistered) {
+            try {
+                val manager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+                manager.unregisterDisplayListener(displayListener)
+            } catch (_: Throwable) {
+                // ignore unregister failures
+            }
+            displayListenerRegistered = false
+        }
         closeCamera()
         super.onPause()
     }
@@ -454,5 +677,6 @@ class QrScannerActivity : Activity() {
 
     companion object {
         const val EXTRA_QR = "qr"
+        private const val MAX_PREVIEW_PIXELS = 1920L * 1080L
     }
 }

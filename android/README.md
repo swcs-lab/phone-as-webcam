@@ -77,7 +77,10 @@ The sender uses the `phone-as-webcam` identity from `brand/guidelines.md`:
   1 s battery/zoom telemetry, plus `0x18` camera list updates.
 - **QR pairing (FR-005 slice):** **Scan QR to pair** opens a Camera2 + ZXing
   scanner (camera permission already required by the sender; scanner releases
-  the camera before streaming) for the desktop's `paw-pair:1:...` QR offer. On
+  the camera before streaming) for the desktop's `paw-pair:1:...` QR offer. The
+  scanner preview is measured to the camera's logical preview aspect for the
+  current display rotation (no stretch; centered with bars) and uses a
+  separately validated YUV_420_888 size for QR decoding. On
   a valid offer it starts the normal sender service if needed and sends
   `PAWPAIR/1 <token>\n` to the host's ephemeral pairing port; the desktop then
   connects to the phone's normal TCP 4699 session. Offers are validated for
@@ -204,6 +207,25 @@ it once you no longer need it).
   this change (physical rotation with the Redmi Note 9 Pro held in all four
   poses, screen off and auto-rotate locked still needs a manual pass); see
   Limitations.
+- QR scanner preview geometry (2026-12-20): `QrScannerGeometry.kt` adds pure
+  logical-size/aspect (`logicalSize`, `previewAspect`, using sensor orientation
+  plus display rotation for portrait- and landscape-natural devices) and
+  aspect-fit (`fitSize`) helpers with 12 JVM tests in `QrScannerGeometryTest`.
+  `QrScannerActivity` uses an aspect-fitting `TextureView` centered in the
+  scanner layout, applies the display-rotation transform after layout settles
+  (including 180-degree changes via `DisplayManager.DisplayListener`) and uses
+  the actual SurfaceTexture transform to avoid double-rotating previews whose
+  matrix already carries the rotation hint. It picks a preview/decode size from
+  the SurfaceTexture + YUV_420_888 intersection (or aspect-matched fallback
+  within the 1080p preview ceiling), and guards camera generations/reader
+  shutdown on pause/finish. Verified on the Redmi Note 9 Pro (Android 12/API
+  31): `:app:testDebugUnitTest` passed 33/33 tests, `:app:assembleDebug`
+  succeeded, and device screenshots of the scanner in portrait showed the live
+  preview upright with natural proportions and centered letterboxing instead of
+  the previous full-screen stretch. Landscape/180-degree behavior is covered by
+  the pure aspect tests and runtime transform-matrix detection; a physical
+  four-pose device pass remains open. The Antigravity xhigh first-round review
+  findings were addressed; the quota-limited follow-up re-review could not run.
 
 ## Limitations
 
