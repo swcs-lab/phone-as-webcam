@@ -23,17 +23,24 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$AppVersion,
-    [string]$HostExe = (Join-Path $PSScriptRoot '..\..\dist\phone-as-webcam-ui.exe'),
+    [string]$HostExe = '',
     [Parameter(Mandatory = $true)]
     [string]$VendorInstallerPath,
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$VendorInstallerSha256,
-    [string]$OutputDir = (Join-Path $PSScriptRoot '..\..\dist'),
+    [string]$OutputDir = '',
     [string]$IsccPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($HostExe)) {
+    $HostExe = Join-Path $PSScriptRoot '..\..\dist\phone-as-webcam-ui.exe'
+}
+if ([string]::IsNullOrWhiteSpace($OutputDir)) {
+    $OutputDir = Join-Path $PSScriptRoot '..\..\dist'
+}
 
 function Resolve-FullPath([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -60,8 +67,8 @@ if ($signature.Status -ne 'Valid') {
 }
 Write-Host "VB-CABLE installer verified: SHA-256 $actualHash"
 Write-Host "Signer: $($signature.SignerCertificate.Subject)"
-if ($signature.SignerCertificate.Subject -notmatch 'VB-Audio') {
-    Write-Warning "Vendor signer subject does not contain 'VB-Audio'; verify this is the official VB-Audio package before release."
+if ($signature.SignerCertificate.Subject -notmatch 'VB-Audio|BUREL VINCENT') {
+    Write-Warning "Vendor signer subject does not look like VB-Audio/Vincent Burel; verify this is the official VB-Audio package before release."
 }
 
 $iss = Join-Path $PSScriptRoot 'phone-as-webcam.iss'
