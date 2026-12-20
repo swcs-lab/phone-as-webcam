@@ -14,10 +14,16 @@ mod opus;
 mod session;
 mod summary;
 
-use std::env;
-use std::process::ExitCode;
+use std::{
+    env,
+    process::ExitCode,
+};
 
-use args::{parse_args, Command, HELP};
+use args::{
+    parse_args,
+    Command,
+    HELP,
+};
 
 fn main() -> ExitCode {
     let raw_args: Vec<String> = match env::args_os()

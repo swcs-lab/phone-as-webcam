@@ -57,7 +57,7 @@ publishing.
   removed cleanly. Shipping an unsigned or test-signed kernel binary for
   general users is not acceptable.
 - The host-side PCM publisher is now implemented in
-  `crates/phone-as-webcam-sinks/src/audio_shm.rs` (`AudioShmPublisher`) and is
+  `crates/sinks/src/audio_shm.rs` (`AudioShmPublisher`) and is
   created automatically by the host session when `C:\ProgramData\phone-as-webcam\audio`
   exists (created by `install.ps1`) or `PHONE_AS_WEBCAM_AUDIO_SHM_DIR` is set.
   Even with the publisher, the driver produces no endpoint until the signed
@@ -84,7 +84,7 @@ WDM equivalents are `PawAddDevice` and `PawStartDevice` in
 `src/driver.cpp`.
 
 ```text
-  phone-as-webcam host (crates/phone-as-webcam-sinks AudioShmPublisher)
+  phone-as-webcam host (crates/sinks AudioShmPublisher)
     decoded 48 kHz mono s16 PCM
         │  write PCM samples, then release-store write_frame
         ▼
@@ -318,7 +318,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ## Host integration contract — host publisher implemented, GUI/CLI selection follow-up
 
 The Rust host publisher is implemented in
-`crates/phone-as-webcam-sinks/src/audio_shm.rs` and wired into the session
+`crates/sinks/src/audio_shm.rs` and wired into the session
 audio worker:
 
 1. **[Done]** Decoded 48 kHz mono PCM is tapped before the output-device

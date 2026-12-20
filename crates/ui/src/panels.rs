@@ -1,0 +1,893 @@
+//! Sidebar panels (connection, formats, cameras, controls, shared memory)
+//! and the passcode modal overlay of the `phone-as-webcam` nsh app.
+
+use nsh_base::{
+    dialog,
+    input,
+    theme,
+};
+use nsh_core::prelude::*;
+use phone_as_webcam_host::UiPhase;
+
+use crate::{
+    controller::Ui,
+    model::{
+        audio_choice_label,
+        audio_choices,
+        format_entry_label,
+        has_microphone_target,
+        is_microphone_route,
+        microphone_capture_hint,
+        microphone_status,
+        suggested_microphone_choice,
+        truncate_label,
+        AudioChoice,
+        ClientState,
+        MicObservation,
+        MicState,
+        MicStatus,
+        DEFAULT_ENDPOINT,
+        SHM_HINT,
+        SHM_NAME,
+        SIDEBAR_MIN_W,
+        ZOOM_STEP,
+        ZOOM_TRACK_W,
+    },
+    widgets::{
+        action_button,
+        field_label,
+        hint_text,
+        panel,
+        text_input,
+        toggle_button,
+    },
+};
+
+// ---------------------------------------------------------------------------
+// Sidebar
+// ---------------------------------------------------------------------------
+
+pub(crate) fn build_sidebar(ui: &Ui) -> View {
+    view()
+        .flex_1()
+        .min_w(px(SIDEBAR_MIN_W))
+        .h_full()
+        .min_h(px(0.0))
+        .flex_col()
+        .child(
+            scroll().flex_1().min_h(px(0.0)).w_full().child(
+                view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .pb(px(4.0))
+                    .child(build_connection_panel(ui))
+                    .child(build_microphone_panel(ui))
+                    .child(build_formats_panel(ui))
+                    .child(build_cameras_panel(ui))
+                    .child(build_controls_panel(ui))
+                    .child(build_shm_panel()),
+            ),
+        )
+}
+
+/// Reactive "controls ready" closure (tracks `active`, `stopping`, `phase`).
+fn controls_ready_reactive(ui: &Ui) -> impl Fn() -> bool + Copy + 'static {
+    let active = ui.active;
+    let stopping = ui.stopping;
+    let phase = ui.phase;
+    move || {
+        let phase = phase.get();
+        active.get() && !stopping.get() && matches!(phase, UiPhase::Connected | UiPhase::Streaming)
+    }
+}
+
+fn codec_choice_button(label: &'static str, codec: u32, ui: &Ui) -> nsh_base::ButtonElement {
+    let codec_signal = ui.codec_raw;
+    let active_signal = ui.active;
+    let on_press = {
+        let ui = ui.clone();
+        move || ui.select_codec(codec)
+    };
+    toggle_button(
+        label.to_owned(),
+        move || codec_signal.get() == codec,
+        on_press,
+    )
+    .flex_1()
+    .disabled(move || active_signal.get())
+    .style_when(move || active_signal.get(), |s| s.opacity(0.55))
+}
+
+fn build_connection_panel(ui: &Ui) -> View {
+    let u_end_val = ui.clone();
+    let u_end_change = ui.clone();
+    let u_end_submit = ui.clone();
+    let active_end = ui.active;
+    let u_pass_val = ui.clone();
+    let u_pass_change = ui.clone();
+    let u_pass_submit = ui.clone();
+    let active_pass = ui.active;
+    let u_audio_label = ui.clone();
+    let u_audio_press = ui.clone();
+    let active_audio = ui.active;
+    let u_refresh = ui.clone();
+    let u_audio_cond = ui.clone();
+    let u_audio_list = ui.clone();
+    let u_audio_err_cond = ui.clone();
+    let u_audio_err = ui.clone();
+    let u_connect = ui.clone();
+    let u_disconnect = ui.clone();
+    let connect_busy = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || active.get() || stopping.get()
+    };
+    let disconnect_inactive = {
+        let active = ui.active;
+        let stopping = ui.stopping;
+        move || !active.get() || stopping.get()
+    };
+
+    panel("Connection")
+        .child(field_label("Phone endpoint"))
+        .child(
+            text_input(
+                input()
+                    .value(move || u_end_val.endpoint.get())
+                    .placeholder(DEFAULT_ENDPOINT)
+                    .on_change(move |text: &str| u_end_change.endpoint.set(text.to_owned()))
+                    .on_submit(move |_: &str| {
+                        // Enter must not start a second session while one runs.
+                        if !u_end_submit.active.get_untracked() {
+                            u_end_submit.connect(None);
+                        }
+                    }),
+            )
+            // nsh 0.10's Windows input ignores `disabled` for editing/focus;
+            // `readonly` actually locks the field (plus the dimmed style).
+            .readonly(move || active_end.get())
+            .disabled(move || active_end.get())
+            .style_when(move || active_end.get(), |s| s.opacity(0.6)),
+        )
+        .child(field_label("Passcode (optional)"))
+        .child(
+            text_input(
+                input()
+                    .value(move || u_pass_val.passcode.get())
+                    .placeholder("Leave empty if the phone has no passcode")
+                    .masked(true)
+                    .on_change(move |text: &str| u_pass_change.passcode.set(text.to_owned()))
+                    .on_submit(move |_: &str| {
+                        if !u_pass_submit.active.get_untracked() {
+                            u_pass_submit.connect(None);
+                        }
+                    }),
+            )
+            .readonly(move || active_pass.get())
+            .disabled(move || active_pass.get())
+            .style_when(move || active_pass.get(), |s| s.opacity(0.6)),
+        )
+        .child(field_label("Codec"))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(8.0))
+                .child(codec_choice_button("H.264", 1, ui))
+                .child(codec_choice_button("HEVC", 2, ui)),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(field_label("Audio output"))
+                .child(
+                    action_button("Refresh", false)
+                        .h(px(24.0))
+                        .px(px(8.0))
+                        .on_press(move || u_refresh.refresh_audio(true)),
+                ),
+        )
+        .child(
+            action_button(
+                move || {
+                    let devices = u_audio_label.audio_devices.get();
+                    let choice = u_audio_label.audio_choice.get();
+                    let open = u_audio_label.audio_open.get();
+                    format!(
+                        "{} {}",
+                        audio_choice_label(&choice, &devices),
+                        if open { "▴" } else { "▾" }
+                    )
+                },
+                false,
+            )
+            .w_full()
+            .disabled(move || active_audio.get())
+            .style_when(move || active_audio.get(), |s| s.opacity(0.6))
+            .on_press(move || u_audio_press.toggle_audio_list()),
+        )
+        .child(when(
+            move || u_audio_cond.audio_open.get(),
+            move || build_audio_list(&u_audio_list),
+        ))
+        .child(when(
+            move || u_audio_err_cond.audio_error.get().is_some(),
+            move || {
+                text(move || u_audio_err.audio_error.get().unwrap_or_default())
+                    .text_size(px(11.5))
+                    .text_color(move || theme().destructive)
+            },
+        ))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(8.0))
+                .child(
+                    action_button("Connect", true)
+                        .flex_1()
+                        .disabled(connect_busy)
+                        .style_when(connect_busy, |s| s.opacity(0.5))
+                        .on_press(move || {
+                            u_connect.connect(None);
+                        }),
+                )
+                .child(
+                    action_button("Disconnect", false)
+                        .flex_1()
+                        .disabled(disconnect_inactive)
+                        .style_when(disconnect_inactive, |s| s.opacity(0.5))
+                        .on_press(move || u_disconnect.disconnect()),
+                ),
+        )
+}
+
+fn build_audio_list(ui: &Ui) -> View {
+    let u_list = ui.clone();
+    view()
+        .w_full()
+        .flex_col()
+        .gap(px(4.0))
+        .p(px(4.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().background)
+        .child(dynamic(move || build_audio_rows(&u_list)))
+}
+
+fn build_audio_rows(ui: &Ui) -> Vec<AnyElement> {
+    let devices = ui.audio_devices.get();
+    let current = ui.audio_choice.get();
+    audio_choices(&devices)
+        .into_iter()
+        .map(|choice| {
+            let selected = choice == current;
+            let label = audio_choice_label(&choice, &devices);
+            let on_press = {
+                let ui = ui.clone();
+                let choice = choice.clone();
+                move || ui.set_audio_choice(choice.clone())
+            };
+            action_button(label, selected)
+                .w_full()
+                .h(px(28.0))
+                .justify_start()
+                .selected(selected)
+                .on_press(on_press)
+                .into_element()
+        })
+        .collect()
+}
+
+fn build_formats_panel(ui: &Ui) -> View {
+    let u_list = ui.clone();
+    panel("Formats").child(
+        view()
+            .w_full()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(6.0))
+            .child(dynamic(move || build_format_rows(&u_list))),
+    )
+}
+
+fn build_format_rows(ui: &Ui) -> Vec<AnyElement> {
+    let formats = ui.formats.get();
+    let selected = ui.selected.get();
+    let active = ui.active.get();
+    let stopping = ui.stopping.get();
+    let phase = ui.phase.get();
+    if formats.is_empty() {
+        let hint = if active {
+            "Waiting for the phone's format list…"
+        } else {
+            "Formats appear after connecting to a phone."
+        };
+        return vec![hint_text(hint).into_element()];
+    }
+    let enabled = active && !stopping && matches!(phase, UiPhase::Connected | UiPhase::Streaming);
+    formats
+        .iter()
+        .map(|entry| {
+            let entry = *entry;
+            let is_selected = selected
+                .as_ref()
+                .is_some_and(|selected| selected.matches(&entry));
+            let on_press = {
+                let ui = ui.clone();
+                move || ui.select_format(entry)
+            };
+            action_button(format_entry_label(&entry), is_selected)
+                .selected(is_selected)
+                .disabled(!enabled)
+                .style_when(!enabled, |s| s.opacity(0.6))
+                .on_press(on_press)
+                .into_element()
+        })
+        .collect()
+}
+
+fn build_cameras_panel(ui: &Ui) -> View {
+    let u_list = ui.clone();
+    let u_next = ui.clone();
+    let ready = controls_ready_reactive(ui);
+    panel("Cameras")
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(6.0))
+                .child(dynamic(move || build_camera_rows(&u_list))),
+        )
+        .child(
+            action_button("Next camera", false)
+                .w_full()
+                .disabled(move || !ready())
+                .style_when(move || !ready(), |s| s.opacity(0.55))
+                .on_press(move || u_next.next_camera()),
+        )
+}
+
+fn build_camera_rows(ui: &Ui) -> Vec<AnyElement> {
+    let cameras = ui.cameras.get();
+    let current = ui.camera_index.get();
+    let active = ui.active.get();
+    let stopping = ui.stopping.get();
+    let phase = ui.phase.get();
+    if cameras.is_empty() {
+        return vec![hint_text("Phone did not report a camera list").into_element()];
+    }
+    let enabled = active && !stopping && matches!(phase, UiPhase::Connected | UiPhase::Streaming);
+    cameras
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let selected = u32::try_from(index).is_ok_and(|index| index == current);
+            let label = format!("{index}: {}", truncate_label(name, 22));
+            let on_press = {
+                let ui = ui.clone();
+                move || ui.select_camera(index)
+            };
+            action_button(label, selected)
+                .selected(selected)
+                .disabled(!enabled)
+                .style_when(!enabled, |s| s.opacity(0.6))
+                .on_press(on_press)
+                .into_element()
+        })
+        .collect()
+}
+
+fn control_toggle<S, A>(
+    ui: &Ui,
+    label: impl Fn(&ClientState) -> String + Copy + 'static,
+    is_on: S,
+    action: A,
+) -> nsh_base::ButtonElement
+where
+    S: Fn(&ClientState) -> bool + Copy + 'static,
+    A: Fn(&Ui) + 'static,
+{
+    let client_label = ui.client;
+    let client_state = ui.client;
+    let ready = controls_ready_reactive(ui);
+    let on_press = {
+        let ui = ui.clone();
+        move || action(&ui)
+    };
+    toggle_button(
+        move || label(&client_label.get()),
+        move || is_on(&client_state.get()),
+        on_press,
+    )
+    .flex_1()
+    .disabled(move || !ready())
+    .style_when(move || !ready(), |s| s.opacity(0.55))
+}
+
+fn build_zoom_control(ui: &Ui) -> View {
+    let u_val = ui.clone();
+    let u_track = ui.clone();
+    let u_fill = ui.clone();
+    let u_minus = ui.clone();
+    let u_plus = ui.clone();
+    let track_ready = controls_ready_reactive(ui);
+    let minus_ready = controls_ready_reactive(ui);
+    let plus_ready = controls_ready_reactive(ui);
+    view()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(field_label("Zoom"))
+                .child(
+                    text(move || format!("{} / 100", u_val.client.get().zoom))
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    view()
+                        .w(px(ZOOM_TRACK_W))
+                        .h(px(22.0))
+                        .relative()
+                        .rounded(px(6.0))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().secondary)
+                        .disabled(move || !track_ready())
+                        .style_when(move || !track_ready(), |s| s.opacity(0.55))
+                        .on_press(move |event: &PressEvent| {
+                            u_track.zoom_from_track(event.position.x.0);
+                        })
+                        .child(
+                            view()
+                                .absolute()
+                                .left(px(0.0))
+                                .top(px(0.0))
+                                .bottom(px(0.0))
+                                .w(move || relative(u_fill.client.get().zoom as f32 / 100.0))
+                                .bg(move || theme().primary)
+                                .pointer_events(PointerEvents::None),
+                        ),
+                )
+                .child(
+                    action_button("−", false)
+                        .w(px(34.0))
+                        .px(px(0.0))
+                        .disabled(move || !minus_ready())
+                        .style_when(move || !minus_ready(), |s| s.opacity(0.55))
+                        .on_press(move || u_minus.step_zoom(-ZOOM_STEP)),
+                )
+                .child(
+                    action_button("+", false)
+                        .w(px(34.0))
+                        .px(px(0.0))
+                        .disabled(move || !plus_ready())
+                        .style_when(move || !plus_ready(), |s| s.opacity(0.55))
+                        .on_press(move || u_plus.step_zoom(ZOOM_STEP)),
+                ),
+        )
+        .child(hint_text(
+            "Click the bar or use − / + to zoom the phone camera (0–100).",
+        ))
+}
+
+fn build_focus_controls(ui: &Ui) -> View {
+    let u_center = ui.clone();
+    let u_auto = ui.clone();
+    let center_ready = controls_ready_reactive(ui);
+    let auto_ready = controls_ready_reactive(ui);
+    view()
+        .flex_col()
+        .gap(px(6.0))
+        .child(field_label("Focus"))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(8.0))
+                .child(
+                    action_button("AF at center", false)
+                        .flex_1()
+                        .disabled(move || !center_ready())
+                        .style_when(move || !center_ready(), |s| s.opacity(0.55))
+                        .on_press(move || u_center.focus_center()),
+                )
+                .child(
+                    action_button("Focus auto (unlock)", false)
+                        .flex_1()
+                        .disabled(move || !auto_ready())
+                        .style_when(move || !auto_ready(), |s| s.opacity(0.55))
+                        .on_press(move || u_auto.focus_auto()),
+                ),
+        )
+        .child(hint_text(
+            "Click the preview to tap-focus (and lock AE/AWB) at that point while streaming.",
+        ))
+}
+
+fn mic_panel_state(ui: &Ui) -> (MicStatus, bool) {
+    let active = ui.active.get();
+    let stopping = ui.stopping.get();
+    let phase = ui.phase.get();
+    let controls_ready =
+        active && !stopping && matches!(phase, UiPhase::Connected | UiPhase::Streaming);
+    let selected = ui.selected.get();
+    let audio_enabled = selected.as_ref().map(|selected| selected.audio_enable);
+    let audio_available = ui.format_audio_available.get();
+    let echo = ui.phone_mic_echo.get();
+    let optimistic_on = ui.client.get().mic_on;
+    let audio_error = ui.audio_open_error.get();
+    let audio_stalled = ui.audio_stalled.get();
+    let audio_status = ui.audio_status.get();
+    let observation = MicObservation {
+        active,
+        controls_ready,
+        audio_enabled,
+        audio_available,
+        echo,
+        optimistic_on,
+        audio_error: audio_error.as_deref(),
+        audio_stalled,
+        audio_status: audio_status.as_ref(),
+    };
+    let status = microphone_status(&observation);
+    let is_on = status.is_on(&observation);
+    (status, is_on)
+}
+
+fn mic_state_color(state: MicState) -> AdaptiveColor {
+    match state {
+        MicState::Live => theme().foreground,
+        MicState::Muted => theme().muted_foreground,
+        MicState::Unavailable => theme().destructive,
+        MicState::NotRouted => AdaptiveColor::rgb(0x92400e, 0xfbbf24),
+    }
+}
+
+fn build_mic_level(ui: &Ui) -> View {
+    let u_fill = ui.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            text("Test level")
+                .text_size(px(10.5))
+                .text_color(move || theme().muted_foreground),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(2.0))
+                .child(dynamic(move || {
+                    let peak = u_fill
+                        .audio_status
+                        .get()
+                        .map_or(0.0, |status| status.peak_level);
+                    let level = peak.sqrt().clamp(0.0, 1.0);
+                    let filled = ((level * 12.0).floor() as usize).min(12);
+                    (0..12)
+                        .map(|index| {
+                            let on = index < filled;
+                            view()
+                                .w(px(6.0))
+                                .h(px(10.0))
+                                .rounded(px(1.0))
+                                .bg(if on {
+                                    theme().primary
+                                } else {
+                                    theme().secondary
+                                })
+                                .into_element()
+                        })
+                        .collect::<Vec<AnyElement>>()
+                })),
+        )
+}
+
+fn build_microphone_panel(ui: &Ui) -> View {
+    let u_toggle = ui.clone();
+    let u_toggle_label = ui.clone();
+    let u_toggle_ready = ui.clone();
+    let u_toggle_style = ui.clone();
+    let u_status = ui.clone();
+    let u_status_color = ui.clone();
+    let u_detail_cond = ui.clone();
+    let u_detail = ui.clone();
+    let u_guide = ui.clone();
+    let u_rescan = ui.clone();
+    let u_use = ui.clone();
+    panel("Audio & microphone")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    text("Phone microphone")
+                        .text_size(px(12.0))
+                        .text_color(move || theme().foreground),
+                )
+                .child(
+                    action_button(
+                        move || {
+                            let (_, on) = mic_panel_state(&u_toggle_label);
+                            if on { "● ON" } else { "○ OFF" }.to_owned()
+                        },
+                        false,
+                    )
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .disabled(move || !mic_panel_state(&u_toggle_ready).0.toggle_enabled)
+                    .style_when(
+                        move || !mic_panel_state(&u_toggle_style).0.toggle_enabled,
+                        |s| s.opacity(0.55),
+                    )
+                    .on_press(move || u_toggle.toggle_mic()),
+                ),
+        )
+        .child(
+            text(move || mic_panel_state(&u_status).0.label)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || mic_state_color(mic_panel_state(&u_status_color).0.state)),
+        )
+        .child(when(
+            move || mic_panel_state(&u_detail_cond).0.detail.is_some(),
+            move || {
+                let detail_ui = u_detail.clone();
+                text(move || {
+                    mic_panel_state(&detail_ui)
+                        .0
+                        .detail
+                        .unwrap_or_default()
+                })
+                .text_size(px(11.0))
+                .text_color(move || theme().muted_foreground)
+            },
+        ))
+        .child(build_mic_level(ui))
+        .child(hint_text(
+            "Audio route changes apply on the next Connect.",
+        ))
+        .child(dynamic(move || {
+            let devices = u_guide.audio_devices.get();
+            if has_microphone_target(&devices) {
+                let choice = u_guide.audio_choice.get();
+                let audio_status = u_guide.audio_status.get();
+                let capture = microphone_capture_hint(&choice, &devices, audio_status.as_ref());
+                let route_selected = is_microphone_route(&choice, &devices);
+                let active = u_guide.active.get();
+                let mut rows = Vec::new();
+                if !route_selected && !active {
+                    if let Some(AudioChoice::Device(name)) =
+                        suggested_microphone_choice(&devices)
+                    {
+                        rows.push(
+                            text(format!("Virtual cable detected: {name}"))
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground)
+                                .into_element(),
+                        );
+                        let use_ui = u_use.clone();
+                        rows.push(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    action_button("Use as microphone", true)
+                                        .h(px(28.0))
+                                        .px(px(10.0))
+                                        .on_press(move || use_ui.use_microphone_route()),
+                                )
+                                .child(hint_text("or pick it in Audio output above"))
+                                .into_element(),
+                        );
+                    }
+                }
+                let tip = if route_selected {
+                    format!(
+                        "Tip: in Zoom, Teams, Discord or Google Meet choose “{capture}” as the microphone."
+                    )
+                } else if active {
+                    format!(
+                        "Not routed to a microphone. Disconnect, select the virtual cable under Audio output, reconnect, then choose “{capture}” as the microphone in your meeting app."
+                    )
+                } else {
+                    format!(
+                        "After selecting the route, choose “{capture}” as the microphone in Zoom, Teams, Discord or Google Meet."
+                    )
+                };
+                rows.push(hint_text(tip).into_element());
+                rows
+            } else {
+                vec![
+                    text("No virtual audio cable found.")
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground)
+                        .into_element(),
+                    hint_text(
+                        "1. Install a Windows-signed virtual audio cable such as VB-Cable, VoiceMeeter or Virtual Audio Cable. Secure Boot can stay on — the cable's signed driver is already trusted by Windows. The host never downloads or installs drivers.",
+                    )
+                    .into_element(),
+                    hint_text(
+                        "2. Press Rescan, then select the cable's render endpoint (for example CABLE Input) under Audio output.",
+                    )
+                    .into_element(),
+                    hint_text(
+                        "3. In Zoom, Teams, Discord, Google Meet or OBS, choose the cable's capture endpoint (for example CABLE Output) as the microphone. Speakers/headphones still work without a cable.",
+                    )
+                    .into_element(),
+                    {
+                        let rescan_ui = u_rescan.clone();
+                        action_button("Rescan", true)
+                            .on_press(move || rescan_ui.refresh_audio(true))
+                            .into_element()
+                    },
+                ]
+            }
+        }))
+}
+
+fn build_controls_panel(ui: &Ui) -> View {
+    panel("Controls")
+        .child(view().flex_row().gap(px(8.0)).child(control_toggle(
+            ui,
+            |state| {
+                if state.mirror {
+                    "Mirror: On".to_owned()
+                } else {
+                    "Mirror: Off".to_owned()
+                }
+            },
+            |state| state.mirror,
+            Ui::toggle_mirror,
+        )))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(8.0))
+                .child(control_toggle(
+                    ui,
+                    |state| {
+                        if state.ae_locked {
+                            "AE/AWB: Locked".to_owned()
+                        } else {
+                            "AE/AWB: Unlocked".to_owned()
+                        }
+                    },
+                    |state| state.ae_locked,
+                    Ui::toggle_ae_lock,
+                ))
+                .child(control_toggle(
+                    ui,
+                    |state| {
+                        if state.flash_on {
+                            "Flash: On".to_owned()
+                        } else {
+                            "Flash: Off".to_owned()
+                        }
+                    },
+                    |state| state.flash_on,
+                    Ui::toggle_flash,
+                )),
+        )
+        .child(build_zoom_control(ui))
+        .child(build_focus_controls(ui))
+}
+
+fn build_shm_panel() -> View {
+    panel("Virtual camera output")
+        .child(
+            text(SHM_NAME)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().foreground),
+        )
+        .child(hint_text(SHM_HINT))
+}
+
+// ---------------------------------------------------------------------------
+// Passcode modal
+// ---------------------------------------------------------------------------
+
+pub(crate) fn build_passcode_modal(ui: &Ui) -> AnyElement {
+    let u_input = ui.clone();
+    let u_draft = ui.clone();
+    let u_submit = ui.clone();
+    let u_err_cond = ui.clone();
+    let u_err = ui.clone();
+    let u_cancel = ui.clone();
+    let u_dialog_cancel = ui.clone();
+    let u_reconnect = ui.clone();
+    // `nsh_base::dialog` is the core modal layer: it traps keyboard focus inside
+    // the dialog, returns focus on close, and reports Escape/back via `on_cancel`.
+    dialog()
+        .label("Passcode required")
+        .auto_focus(true)
+        .close_on_escape(true)
+        .on_cancel(move || u_dialog_cancel.cancel_passcode_modal())
+        .child(
+            overlay()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0.0, 0.0, 0.0, 0.55))
+                .child(
+                    view()
+                        .w(px(400.0))
+                        .flex_col()
+                        .gap(px(10.0))
+                        .p(px(18.0))
+                        .rounded(px(12.0))
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().card)
+                        .child(
+                            text("Passcode required")
+                                .text_size(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().card_foreground),
+                        )
+                        .child(
+                            text("The phone requires a passcode before it will share its camera. Enter it to reconnect.")
+                                .text_size(px(12.5))
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(text_input(
+                            input()
+                                .value(move || u_draft.passcode_draft.get())
+                                .placeholder("Passcode")
+                                .masked(true)
+                                .auto_focus(true)
+                                .on_change(move |text: &str| {
+                                    u_input.passcode_draft.set(text.to_owned());
+                                })
+                                .on_submit(move |_: &str| {
+                                    u_submit.submit_passcode_modal();
+                                }),
+                        ))
+                        .child(when(
+                            move || u_err_cond.passcode_error.get().is_some(),
+                            move || {
+                                text(move || u_err.passcode_error.get().unwrap_or_default())
+                                    .text_size(px(12.0))
+                                    .text_color(move || theme().destructive)
+                            },
+                        ))
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(
+                                    action_button("Cancel", false)
+                                        .on_press(move || u_cancel.cancel_passcode_modal()),
+                                )
+                                .child(
+                                    action_button("Reconnect", true)
+                                        .on_press(move || u_reconnect.submit_passcode_modal()),
+                                ),
+                        ),
+                ),
+        )
+        .into_element()
+}

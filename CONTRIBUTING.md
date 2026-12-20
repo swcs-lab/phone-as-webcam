@@ -92,7 +92,7 @@ Any change touching `0x07`–`0x19` behavior, button semantics, discovery or tim
 
 - a reference to the matching paragraph in `docs/ANDROID_PROTOCOL_SPEC.md` / `docs/DESKTOP_PROTOCOL_SPEC.md` (and an update to the spec if it is wrong or incomplete);
 - compatibility notes for the Android v2.9.7 / desktop behavior — including what happens when the peer is older or sends unexpected values;
-- unit/integration tests in `crates/phone-as-webcam-proto` (and golden fixtures under `tools/fixtures/` only if they contain no captured vendor data or personal information);
+- unit/integration tests in `crates/proto` (and golden fixtures under `tools/fixtures/` only if they contain no captured vendor data or personal information);
 - if hardware behavior is involved, a note describing which device, Android version and command produced the observation. Do not claim a hardware result you did not observe.
 
 ### Android rules
@@ -134,10 +134,6 @@ Guidelines for tests:
 - Do not attach raw dumps, captures or logs that contain passcodes, UIDs, IPs or video/audio of people. Redact first.
 
 ## Commits and pull requests
-
-**Agent sessions auto-commit.** Coding-agent sessions commit their completed work automatically at the end of every chat — local commits only, no push unless the user asks. The rule, guardrails and procedure are in [`.agents/rules/auto-commit.md`](.agents/rules/auto-commit.md) and [`.agents/workflows/finish-session.md`](.agents/workflows/finish-session.md).
-
-**Release pipeline.** Pushes to `main` only advance the release-candidate counter (no binaries). Merged pull requests targeting `release` from `main` build releases (minor bump), and merged pull requests targeting `stable` from `release` build stable releases (major bump); open or unmerged pull requests do not run the pipeline. The `x.xx.xxx` version scheme, cache usage, commit-based notes and attached desktop/Android artifacts are documented in [`.github/README.md`](.github/README.md) and implemented in [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope where it helps:
 

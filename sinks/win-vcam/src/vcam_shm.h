@@ -1,5 +1,5 @@
 // Clean-room reader for the phone-as-webcam triple-buffered NV12 shared-memory
-// contract (crates/phone-as-webcam-sinks/src/shm.rs, shared_memory 0.12.x on
+// contract (crates/sinks/src/shm.rs, shared_memory 0.12.x on
 // Windows). The reader mirrors the Rust `ShmFrameReader`:
 //   * opens the host's backing file %TEMP%\shared_memory-rs\<name> + mapping,
 //   * takes the exclusive reader lock

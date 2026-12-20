@@ -4,7 +4,7 @@
 // microphone PCM ring. It is shared by:
 //   - the kernel-mode WaveRT capture driver (sinks/win-vmic/src/paw_pcm_source.*)
 //   - the user-mode synthetic test producer (sinks/win-vmic/tools)
-//   - the Rust host publisher in crates/phone-as-webcam-sinks (audio_shm.rs)
+//   - the Rust host publisher in crates/sinks (audio_shm.rs)
 //
 // It has no OS headers and no allocation. It is written for MSVC x64 (user or
 // kernel mode) and falls back to GCC/Clang __atomic builtins elsewhere.

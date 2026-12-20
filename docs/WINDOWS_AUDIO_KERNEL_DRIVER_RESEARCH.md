@@ -121,9 +121,9 @@ That is the wall.
     labels, one-click **Use as microphone**, persistence, CLI hints and setup
     guidance.
   - Detection lives in
-    [`crates/phone-as-webcam-sinks/src/audio.rs`](../crates/phone-as-webcam-sinks/src/audio.rs);
+    [`crates/sinks/src/audio.rs`](../crates/sinks/src/audio.rs);
     persistence/fallback in
-    [`crates/phone-as-webcam-ui/src/controller.rs`](../crates/phone-as-webcam-ui/src/controller.rs).
+    [`crates/ui/src/controller.rs`](../crates/ui/src/controller.rs).
 
 - **Option B (experimental, built but not usable):**
   [`sinks/win-vmic`](../sinks/win-vmic/README.md) is our clean-room WDM
@@ -217,7 +217,7 @@ show the underlying adapter name.
 
 The research confirmed a missing saved cable can send audio to the default
 output on the next connection. In
-[`controller.rs`](../crates/phone-as-webcam-ui/src/controller.rs):
+[`controller.rs`](../crates/ui/src/controller.rs):
 
 - `refresh_audio` replaces an unavailable `AudioChoice::Device(name)` with
   `AudioChoice::Default`.
@@ -255,7 +255,7 @@ been loaded, the current driver has known engineering gaps:
   fails cleanly. The [README](../sinks/win-vmic/README.md) lists adapter
   teardown/re-start as an open item.
 - **PCM synchronization needs attention.** The Rust publisher in
-  [`audio_shm.rs`](../crates/phone-as-webcam-sinks/src/audio_shm.rs) uses
+  [`audio_shm.rs`](../crates/sinks/src/audio_shm.rs) uses
   ordinary file writes (`seek` + `write_all`) while the driver maps the backing
   file (`ZwMapViewOfSection` in
   [`paw_pcm_source.cpp`](../sinks/win-vmic/src/paw_pcm_source.cpp)). Microsoft

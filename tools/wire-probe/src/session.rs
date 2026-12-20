@@ -1,21 +1,52 @@
 //! `wire-probe session`: framed TCP 4699 capture, typed summaries, handshake
 //! (`0x17` challenge reply, `0x11` then `0x0b`) and `0x09` timing acks.
 
-use std::io::{self, Read, Write};
-use std::net::TcpStream;
-use std::thread;
-use std::time::{Duration, Instant};
-
-use phone_as_webcam_proto::{
-    passcode_hash, Challenge, Codec, FormatEntry, FormatList, Frame, FrameBuffer, VideoFrame,
-    MSG_CHALLENGE, MSG_FORMAT_LIST, MSG_VIDEO,
+use std::{
+    io::{
+        self,
+        Read,
+        Write,
+    },
+    net::TcpStream,
+    thread,
+    time::{
+        Duration,
+        Instant,
+    },
 };
 
-use crate::ack::AckTracker;
-use crate::args::{AckMode, SessionArgs};
-use crate::capture::Recorder;
-use crate::handshake::{plan_handshake, PlanError};
-use crate::summary::{codec_name, format_rx_line, format_tx_line, msg_type_label};
+use phone_as_webcam_proto::{
+    passcode_hash,
+    Challenge,
+    Codec,
+    FormatEntry,
+    FormatList,
+    Frame,
+    FrameBuffer,
+    VideoFrame,
+    MSG_CHALLENGE,
+    MSG_FORMAT_LIST,
+    MSG_VIDEO,
+};
+
+use crate::{
+    ack::AckTracker,
+    args::{
+        AckMode,
+        SessionArgs,
+    },
+    capture::Recorder,
+    handshake::{
+        plan_handshake,
+        PlanError,
+    },
+    summary::{
+        codec_name,
+        format_rx_line,
+        format_tx_line,
+        msg_type_label,
+    },
+};
 
 /// Socket read chunk size (frames may span any number of chunks).
 pub const READ_CHUNK_LEN: usize = 64 * 1024;
@@ -616,16 +647,41 @@ pub fn run_session(args: &SessionArgs) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::args::{parse_args, Command};
-    use crate::capture::{frame_file_name, STREAM_RAW_FILE, SUMMARY_FILE};
-    use phone_as_webcam_proto::{
-        AudioFrame, CameraList, DeviceBlock, FormatSelect, FrameHeader, HostConstants, TimingAck,
+    use std::{
+        fs,
+        net::TcpListener,
+        path::{
+            Path,
+            PathBuf,
+        },
+        sync::atomic::{
+            AtomicU64,
+            Ordering,
+        },
     };
-    use std::fs;
-    use std::net::TcpListener;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use phone_as_webcam_proto::{
+        AudioFrame,
+        CameraList,
+        DeviceBlock,
+        FormatSelect,
+        FrameHeader,
+        HostConstants,
+        TimingAck,
+    };
+
+    use super::*;
+    use crate::{
+        args::{
+            parse_args,
+            Command,
+        },
+        capture::{
+            frame_file_name,
+            STREAM_RAW_FILE,
+            SUMMARY_FILE,
+        },
+    };
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 

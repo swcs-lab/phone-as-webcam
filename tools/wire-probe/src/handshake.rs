@@ -4,7 +4,13 @@
 use std::fmt;
 
 use phone_as_webcam_proto::{
-    Codec, FormatEntry, FormatList, FormatSelect, Frame, HostConstants, ProtoError,
+    Codec,
+    FormatEntry,
+    FormatList,
+    FormatSelect,
+    Frame,
+    HostConstants,
+    ProtoError,
 };
 
 /// Preferred auto-selected formats in priority order.
@@ -145,8 +151,13 @@ pub fn plan_handshake(
 
 #[cfg(test)]
 mod tests {
+    use phone_as_webcam_proto::{
+        FormatSelect,
+        MSG_FORMAT_SELECT,
+        MSG_HOST_CONSTANTS,
+    };
+
     use super::*;
-    use phone_as_webcam_proto::{FormatSelect, MSG_FORMAT_SELECT, MSG_HOST_CONSTANTS};
 
     fn list(entries: &[(u32, u32, f32)]) -> FormatList {
         FormatList::new(

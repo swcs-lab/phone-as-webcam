@@ -17,4 +17,4 @@ The project's visual identity is **Outpaw** — a viewfinder with its fourth cor
 - Use vendor marks in marketing; third-party wire identifiers (for example `_iriunwebcam._tcp.`) exist only for factual interoperability.
 - Rename masters without updating `brand/README.md`, the guidelines and the generator script that emits them.
 
-`brand/work/` is internal exploration/generator material with local-path assumptions (Python + fontTools/potracer + headless Chrome); deliverable assets are the files outside `work/`. For brand checks, see [`workflows/verify.md`](../workflows/verify.md) and [`skills/docs-brand/SKILL.md`](../skills/docs-brand/SKILL.md).
+`brand/work/` is internal exploration/generator material with local-path assumptions (Python + fontTools/potracer + headless Chrome); deliverable assets are the files outside `work/`. For brand checks, see [`skills/docs-brand/SKILL.md`](../skills/docs-brand/SKILL.md).

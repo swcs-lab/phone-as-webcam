@@ -11,4 +11,4 @@ description = "Phase 0 clean-room wire probe and fixture capture CLI for compati
 workspace = true
 
 [dependencies]
-phone-as-webcam-proto = { path = "../../crates/phone-as-webcam-proto" }
+phone-as-webcam-proto = { path = "../../crates/proto" }

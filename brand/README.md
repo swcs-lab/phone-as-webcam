@@ -15,7 +15,7 @@
 
 | Surface | What carries the brand | Screenshot |
 |---|---|---|
-| **Windows GUI** (`crates/phone-as-webcam-ui`) | Outpaw header lockup + “Nothing in between.” tagline, brand theme tokens (Paper/Ink/Signal), Space Grotesk + JetBrains Mono, mono uppercase section labels, Signal-primary buttons, Outpaw window/taskbar icon (`assets/app.ico`) and paw tray icon | [`applications/windows-ui.png`](applications/windows-ui.png) |
+| **Windows GUI** (`crates/ui`) | Outpaw header lockup + “Nothing in between.” tagline, brand theme tokens (Paper/Ink/Signal), Space Grotesk + JetBrains Mono, mono uppercase section labels, Signal-primary buttons, Outpaw window/taskbar icon (`assets/app.ico`) and paw tray icon | [`applications/windows-ui.png`](applications/windows-ui.png) |
 | **Android sender** (`android/`) | Adaptive Signal launcher tile with Ink Outpaw symbol + monochrome layer, legacy + round launcher PNGs, Android 12 splash on Signal, branded native screen (Paper/Ink/Signal, Space Grotesk + JetBrains Mono, app badge, tagline, cards), paw notification icon and Signal notification accent | [`applications/android-ui.png`](applications/android-ui.png) |
 
 Runtime assets are generated from this kit by `work/build_app_assets.py` (GUI RGBA/ICO assets, legacy launcher PNGs) and `work/build_android_brand.py` (adaptive icon vectors, notification icon, fonts, colours, themes). Regenerate both after changing brand masters.

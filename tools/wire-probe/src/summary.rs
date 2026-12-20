@@ -1,22 +1,73 @@
 //! Human-readable per-frame summaries built on phone-as-webcam-proto typed codecs.
 
 use phone_as_webcam_proto::{
-    AudioFrame, Button, CameraList, Challenge, Codec, DeviceBlock, Diagnostic, ExpBiasInfo,
-    ExpTimeInfo, FocusDistance, FocusPoint, FormatList, FormatSelect, Frame, HostConstants,
-    IsoInfo, ProtoError, StatusIndicator, TimingAck, VideoFrame, WbInfo, BUTTON_AE_AWB_LOCK,
-    BUTTON_BATTERY, BUTTON_CLOSE, BUTTON_EXPOSURE_BIAS, BUTTON_EXPOSURE_TIME, BUTTON_FLASH,
-    BUTTON_FOCUS_ENABLE, BUTTON_ISO, BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA,
-    BUTTON_SELECT_CAMERA, BUTTON_WHITE_BALANCE, BUTTON_ZOOM, FLAG_AUDIO_AVAILABLE,
-    FLAG_HEVC_ADVERTISED, MSG_AUDIO, MSG_AUTHORIZED, MSG_BUTTON, MSG_CAMERA_LIST, MSG_CHALLENGE,
-    MSG_DEVICE_BLOCK, MSG_DIAGNOSTIC, MSG_EXP_BIAS_INFO, MSG_EXP_TIME_INFO, MSG_FOCUS_DISTANCE,
-    MSG_FOCUS_POINT, MSG_FORMAT_LIST, MSG_FORMAT_SELECT, MSG_HANDSHAKE_ACK, MSG_HANDSHAKE_REQUEST,
-    MSG_HOST_CONSTANTS, MSG_ISO_INFO, MSG_LEGACY_06, MSG_RESET, MSG_STATUS_INDICATOR,
-    MSG_TIMING_ACK, MSG_VIDEO, MSG_WB_INFO,
+    AudioFrame,
+    Button,
+    CameraList,
+    Challenge,
+    Codec,
+    DeviceBlock,
+    Diagnostic,
+    ExpBiasInfo,
+    ExpTimeInfo,
+    FocusDistance,
+    FocusPoint,
+    FormatList,
+    FormatSelect,
+    Frame,
+    HostConstants,
+    IsoInfo,
+    ProtoError,
+    StatusIndicator,
+    TimingAck,
+    VideoFrame,
+    WbInfo,
+    BUTTON_AE_AWB_LOCK,
+    BUTTON_BATTERY,
+    BUTTON_CLOSE,
+    BUTTON_EXPOSURE_BIAS,
+    BUTTON_EXPOSURE_TIME,
+    BUTTON_FLASH,
+    BUTTON_FOCUS_ENABLE,
+    BUTTON_ISO,
+    BUTTON_MIC,
+    BUTTON_MIRROR,
+    BUTTON_NEXT_CAMERA,
+    BUTTON_SELECT_CAMERA,
+    BUTTON_WHITE_BALANCE,
+    BUTTON_ZOOM,
+    FLAG_AUDIO_AVAILABLE,
+    FLAG_HEVC_ADVERTISED,
+    MSG_AUDIO,
+    MSG_AUTHORIZED,
+    MSG_BUTTON,
+    MSG_CAMERA_LIST,
+    MSG_CHALLENGE,
+    MSG_DEVICE_BLOCK,
+    MSG_DIAGNOSTIC,
+    MSG_EXP_BIAS_INFO,
+    MSG_EXP_TIME_INFO,
+    MSG_FOCUS_DISTANCE,
+    MSG_FOCUS_POINT,
+    MSG_FORMAT_LIST,
+    MSG_FORMAT_SELECT,
+    MSG_HANDSHAKE_ACK,
+    MSG_HANDSHAKE_REQUEST,
+    MSG_HOST_CONSTANTS,
+    MSG_ISO_INFO,
+    MSG_LEGACY_06,
+    MSG_RESET,
+    MSG_STATUS_INDICATOR,
+    MSG_TIMING_ACK,
+    MSG_VIDEO,
+    MSG_WB_INFO,
 };
 
-use crate::hex::hex_prefix;
-use crate::media::describe_video_packet;
-use crate::opus::describe_opus_packet;
+use crate::{
+    hex::hex_prefix,
+    media::describe_video_packet,
+    opus::describe_opus_packet,
+};
 
 /// Short type label used in log lines and summaries.
 #[must_use]
@@ -344,11 +395,24 @@ pub fn format_tx_line(timestamp_ms: u64, frame: &Frame, codec: Codec) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use phone_as_webcam_proto::{
-        AudioFrame, Button, CameraList, Challenge, DeviceBlock, ExpBiasInfo, ExpTimeInfo,
-        FocusDistance, FormatEntry, FormatList, Frame, IsoInfo, WbInfo, MSG_FORMAT_LIST,
+        AudioFrame,
+        Button,
+        CameraList,
+        Challenge,
+        DeviceBlock,
+        ExpBiasInfo,
+        ExpTimeInfo,
+        FocusDistance,
+        FormatEntry,
+        FormatList,
+        Frame,
+        IsoInfo,
+        WbInfo,
+        MSG_FORMAT_LIST,
     };
+
+    use super::*;
 
     fn frame_of<T: ToFrameForTest>(value: &T) -> Frame {
         value.to_test_frame()

@@ -27,13 +27,13 @@ original application.
 
 ## Layout
 
-- `crates/phone-as-webcam-proto` — pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
-- `crates/phone-as-webcam-media` — OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
-- `crates/phone-as-webcam-winmedia` — Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
-- `crates/phone-as-webcam-sinks` - OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, cross-session PCM ring publisher (`AudioShmPublisher`) for the native virtual-microphone driver, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
-- `crates/phone-as-webcam-transport` — UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
-- `crates/phone-as-webcam-host` — direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
-- `crates/phone-as-webcam-ui` — desktop GUI built with **nsh 0.10** (connection/format/audio selection with microphone-route guidance, live NV12 GPU preview, persistent phone battery readout, honest mic status + level bar, passcode modal, camera/format/zoom/focus/mirror/flash controls, stats/activity log)
+- `crates/proto` - pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
+- `crates/media` - OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
+- `crates/winmedia` - Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
+- `crates/sinks` - OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, cross-session PCM ring publisher (`AudioShmPublisher`) for the experimental virtual-microphone driver, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
+- `crates/transport` - UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
+- `crates/host` - direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
+- `crates/ui` - desktop GUI built with **nsh 0.10** (connection/format/audio selection with microphone-route guidance, live NV12 GPU preview, persistent phone battery readout, honest mic status + level bar, passcode modal, camera/format/zoom/focus/mirror/flash controls, stats/activity log)
 - `sinks/win-vcam-mf` — Windows 11 **Media Foundation virtual camera** (`MFCreateVirtualCamera` software camera source, shown as `phone-as-webcam (Windows Virtual Camera)`) consuming the host's cross-session file-backed NV12 mirror; visible to MF/WinRT apps (Windows Camera, Chromium/Chrome/Discord/Teams) and DirectShow apps via the FrameServer proxy. One-time elevated setup (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm` IPC dir) plus a per-user camera registration; see its README
 - `sinks/win-vcam` - legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
 - `sinks/win-vmic` - experimental FR-002 Option B clean-room Windows virtual audio capture driver (`phone-as-webcam Microphone`) reading the host's cross-session PCM ring: compiled with the NuGet WDK, INF passes `inf2cat`, and a test-signed package is built; **not installed or hardware-verified** and **not needed** for the primary virtual-cable microphone path. Loading on retail Windows with Secure Boot on requires Microsoft attestation/WHQL signing (EV certificate + Partner Center). See its README/VERIFICATION
@@ -70,13 +70,6 @@ cargo run -p phone-as-webcam-ui
 The `phone-as-webcam-host` package builds the `phone-as-webcam` binary; the
 `cargo run -p phone-as-webcam-host -- ...` invocations below are equivalent to
 running `phone-as-webcam ...` (or `target\debug\phone-as-webcam ...`) directly.
-
-Release builds are produced by the GitHub Actions pipeline in
-[`.github/workflows/release.yml`](.github/workflows/release.yml) after a pull
-request is merged into `release`/`stable` (pushes to `main` only advance the
-release-candidate counter without building); see
-[`.github/README.md`](.github/README.md) for the `x.xx.xxx` version scheme,
-release notes and attached desktop/Android artifacts.
 
 ## Quick usage
 
@@ -214,14 +207,14 @@ The project's visual identity is **Outpaw** — a viewfinder with its fourth cor
 
 Contributions are welcome. **First time here? Read [`.agents/AGENTS.md`](.agents/AGENTS.md)** — it is the onboarding map (what the system does, where everything lives, protocol crib sheet, commands, traps and definition of done) written for new contributors and coding agents. Then read the full process guide in [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR. The essentials:
 
-- **Start from the map.** [`.agents/AGENTS.md`](.agents/AGENTS.md) gets you oriented; a root [`AGENTS.md`](AGENTS.md) points coding agents there automatically. The [`.agents/`](.agents/README.md) kit adds focused [`rules/`](.agents/rules/), [`workflows/`](.agents/workflows/), [`skills/`](.agents/skills/) and verification [`scripts/`](.agents/scripts/).
+- **Start from the map.** [`.agents/AGENTS.md`](.agents/AGENTS.md) gets you oriented; a root [`AGENTS.md`](AGENTS.md) points coding agents there automatically. The `.agents/` kit adds focused [`rules/`](.agents/rules/), [`workflows/`](.agents/workflows/) and [`skills/`](.agents/skills/).
 - **Clean-room only.** Derive code and assets from the behavioral specs in `docs/` and public platform APIs — never from decompiled binaries, leaked sources or reference-app assets. Do not paste vendor captures or disassembly into issues, tests or fixtures.
 - **Keep the wire compatible.** Protocol work must reference and update `docs/ANDROID_PROTOCOL_SPEC.md` / `docs/DESKTOP_PROTOCOL_SPEC.md`, add tests in `phone-as-webcam-proto`, and explain compatibility with Android v2.9.7 / desktop peers. Don't invent messages or repurpose fields without a spec change.
-- **Verify before review.** Run `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`; build the Android sender with Gradle 8.14.9; run `mf-vcam-selftest.exe` or target-app checks when touching virtual cameras. State exactly what you tested and on which device/OS.
+- **Verify before review.** Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`; build the Android sender with Gradle 8.14.9; run `mf-vcam-selftest.exe` or target-app checks when touching virtual cameras. State exactly what you tested and on which device/OS.
 - **Respect the unsafe boundary.** Core crates stay `#![forbid(unsafe_code)]`; `sinks` and `winmedia` allow scoped, audited `unsafe` helpers only as documented in the guide.
 - **Keep changes focused.** One concern per PR, match the surrounding style, update READMEs/specs with behavior changes, and use Conventional Commits with scopes (`feat(android): ...`, `fix(host): ...`, `docs: ...`). PR notes should say what changed, why, how it was tested and what is not covered.
 - **Protect privacy.** Never commit or attach passcodes, device UIDs, LAN IPs, raw camera/audio dumps, `.pcap` or `.bin` captures. `tools/fixtures/raw/` and `tools/fixtures/personal/` are gitignored for this reason.
 - **Security reports are private.** Use a GitHub security advisory or contact the maintainers directly; do not open a public issue for a vulnerability. See [`SECURITY.md`](SECURITY.md) for scope, threat model and safe harbor.
 - **Brand and docs.** Follow [`brand/guidelines.md`](brand/guidelines.md) for logo, icon and banner work; third-party names/marks are not used as branding.
 
-New features: check [`docs/FEATURE_REQUESTS.md`](docs/FEATURE_REQUESTS.md) first (battery percentage, microphone routing, landscape/portrait detection are already proposed) and follow its FR format. Bugs and questions: open an issue at <https://github.com/swcs-lab/phone-as-webcam/issues> with steps, environment and redacted logs. Maintainers review PRs on a best-effort basis; there is no CI pipeline yet, so the author's verification notes and a reviewer's checks are the gate.
+New features: check [`docs/FEATURE_REQUESTS.md`](docs/FEATURE_REQUESTS.md) first (battery percentage, microphone routing, landscape/portrait detection are already proposed) and follow its FR format. Bugs and questions: open an issue at <https://github.com/swcs-lab/phone-as-webcam/issues> with steps, environment and redacted logs. Maintainers review PRs on a best-effort basis; GitHub Actions runs `fmt`, `clippy`, and `test` checks via [`.github/workflows/checks.yml`](.github/workflows/checks.yml).

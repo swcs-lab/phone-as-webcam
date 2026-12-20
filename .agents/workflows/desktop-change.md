@@ -18,9 +18,9 @@ flowchart LR
 
 ## Read first
 
-- Host session loop, state and sink wiring: `crates/phone-as-webcam-host/src/session.rs` (the largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs`.
+- Host session loop, state and sink wiring: `crates/host/src/session.rs` (the largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs`.
 - Design rationale: [`docs/IMPLEMENTATION_PLAN.md`](../../docs/IMPLEMENTATION_PLAN.md) §4–5 (threads, queues, safety).
-- GUI: [`crates/phone-as-webcam-ui/README.md`](../../crates/phone-as-webcam-ui/README.md), `ui/src/{controller,model,app,panels,renderer,widgets}.rs`, tests in `ui/tests/model_tests.rs`.
+- GUI: [`crates/ui/README.md`](../../crates/ui/README.md), `ui/src/{controller,model,app,panels,renderer,widgets}.rs`, tests in `ui/tests/model_tests.rs`.
 - Rules: [`rules/wire-compatibility.md`](../rules/wire-compatibility.md), [`rules/memory-safety.md`](../rules/memory-safety.md).
 
 ## For a host/session change
@@ -52,4 +52,4 @@ flowchart LR
 - [ ] Count-only diagnostics when relevant: `--audio-output none --video-sink none`
 - [ ] Real or synthetic session; state exactly what ran and on which OS/device
 
-See [`workflows/verify.md`](verify.md) and [`skills/host-session/SKILL.md`](../skills/host-session/SKILL.md) / [`skills/desktop-gui/SKILL.md`](../skills/desktop-gui/SKILL.md).
+Always run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`. See also [`skills/host-session/SKILL.md`](../skills/host-session/SKILL.md) / [`skills/desktop-gui/SKILL.md`](../skills/desktop-gui/SKILL.md).

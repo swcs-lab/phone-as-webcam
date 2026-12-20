@@ -2,7 +2,7 @@
 
 A clean-room **DirectShow video capture source filter** registered per-user as
 **`phone-as-webcam Virtual Camera`**. It consumes the host's triple-buffered
-NV12 shared-memory mapping (`crates/phone-as-webcam-sinks/src/shm.rs`) and
+NV12 shared-memory mapping (`crates/sinks/src/shm.rs`) and
 exposes it to Windows camera consumers such as `ffmpeg -f dshow` and OBS Studio
 (Video Capture Device / `win-dshow`).
 
@@ -49,7 +49,7 @@ ffmpeg -f dshow, OBS Studio win-dshow, other DirectShow consumers
 ### Shared-memory contract consumed
 
 The camera implements the reader half of the contract documented in
-`crates/phone-as-webcam-sinks/README.md` and `src/shm.rs`:
+`crates/sinks/README.md` and `src/shm.rs`:
 
 | Item | Value / behaviour |
 |---|---|

@@ -9,7 +9,7 @@ The crib sheet in [`AGENTS.md`](../AGENTS.md) §5 is a memory aid only; read the
 
 ## Non-negotiables
 
-- Any wire change needs **both specs updated**, tests in `crates/phone-as-webcam-proto`, and a compatibility story for older/unexpected peer behavior.
+- Any wire change needs **both specs updated**, tests in `crates/proto`, and a compatibility story for older/unexpected peer behavior.
 - Prefer tolerant decoding (ignore unknown/trailing bytes where the reference does) over tightening the wire.
 - Do not invent new message types or repurpose existing fields without the spec change above.
 - Framing stays: 4-byte little-endian header `(type << 24) | total_len`, total includes the header, valid range `4..=0x4c4b40` (`5,000,000` bytes). No checksum, sequence, encryption or compression.

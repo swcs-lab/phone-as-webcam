@@ -1,6 +1,6 @@
 ---
 name: host-session
-description: Work on the phone-as-webcam Rust host session engine, queues, negotiation, CLI, decoder wiring and audio pipeline in crates/phone-as-webcam-host. Use for connection/session, backpressure, resync, UiSnapshot fields, CLI flags or decode/audio routing changes.
+description: Work on the phone-as-webcam Rust host session engine, queues, negotiation, CLI, decoder wiring and audio pipeline in crates/host. Use for connection/session, backpressure, resync, UiSnapshot fields, CLI flags or decode/audio routing changes.
 ---
 
 # Skill: host session engine
@@ -12,7 +12,7 @@ description: Work on the phone-as-webcam Rust host session engine, queues, negot
 
 ## Read first
 
-- `crates/phone-as-webcam-host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs`.
+- `crates/host/src/session.rs` (largest file; RX/TX, queues, `UiSnapshot`), `args.rs` (CLI), `media.rs`, `decode.rs`, `ui.rs`.
 - [`docs/IMPLEMENTATION_PLAN.md`](../../../docs/IMPLEMENTATION_PLAN.md) §4–5 (threads, queues, mid-stream races, safety notes).
 - [`rules/memory-safety.md`](../../rules/memory-safety.md), [`rules/wire-compatibility.md`](../../rules/wire-compatibility.md).
 - [`workflows/desktop-change.md`](../../workflows/desktop-change.md).
