@@ -218,6 +218,77 @@ issue tracker on 2026-12-20):
   it does not replace Option A. If it works, it could be the shortest path to
   FR-005 without owning a kernel driver.
 
+### Evaluated option: local USB/IP + UAC 1.0 virtual USB microphone
+
+An alternative architecture avoids writing/attesting our own audio driver
+entirely: run a local user-mode USB/IP server on `127.0.0.1` that emulates a
+standard **USB Audio Class 1.0 microphone** with custom `iProduct` /
+`iInterface` strings (for example `P.A.W: Pixel 8`), and attach it through
+[`vadimgrn/usbip-win2`](https://github.com/vadimgrn/usbip-win2). Windows binds
+its inbox `usbaudio.sys` class driver; no custom kernel audio driver is needed.
+
+This is credible, not merely theoretical:
+
+- usbip-win2 is BSD-2-Clause (driver and userspace) and ships Microsoft-signed
+  drivers: `0.9.7.3` was WHLK-certified for x64, later releases are
+  attestation-signed, and `0.9.8.1` (2026-09-27) supports Windows 10 x64 1903+
+  and Windows 11 ARM64. The README states Secure Boot works with the signed
+  releases; test signing is only needed for CI builds. Source/docs:
+  [README](https://github.com/vadimgrn/usbip-win2#readme).
+- Loopback `usbip attach -r 127.0.0.1` is already used with a user-space
+  emulated composite UAC1 device: issue #181 describes a user-space DualSense
+  (UAC1 audio control + ISO audio OUT/IN + HID) attached over loopback, with
+  Windows binding `usbaudio.sys` (`wdma_usb.inf`) under Windows 11, Secure Boot
+  and HVCI. Issue #207 confirms UAC1 audio works with the usbip2 filter's
+  `QueryBusTime` answered.
+- USB Audio Class 1.0 is simple enough for a microphone-only device: standard
+  AudioControl + AudioStreaming interfaces, 48 kHz mono 16-bit PCM, one
+  isochronous IN endpoint, standard class requests, and Windows inbox
+  `usbaudio.sys` binding. Each attached USB device gets its own `iProduct`
+  string and unique serial; multiple virtual microphones can coexist, which
+  directly fits FR-005's per-device `P.A.W: <device name>` requirement without
+  our own Microsoft attestation.
+
+Important caveats and gates:
+
+- **The signed release is currently behind develop on safety/audio fixes.**
+  `0.9.8.1` has a confirmed `PFN_LIST_CORRUPT (0x4E)` BSOD in the IN receive
+  path (issue #209, fixed only on `develop`), and audio-related fixes from
+  #200 (`QueryBusTime` frame epoch for isochronous audio) and #203 (control IN
+  short data) landed on `master` on 2026-11-08, after the `0.9.8.1` release.
+  The maintainer indicated the next release is likely in January 2027. Do not
+  ship on `0.9.8.1` for this use case; wait for a signed release containing
+  #200/#203/#209 and retest.
+- **Still a kernel-mode dependency with a large blast radius.** usbip-win2 is a
+  UDE USB host controller + upper filter driver; installing/removing it
+  restarts all USB 3.0 hubs and touches all USB devices, and driver bugs can
+  bugcheck the machine. It is signed and open source, but it is our
+  dependency to track and validate (not our own driver to certify).
+- **"Tiny TCP server" understates the work.** We would implement the USB/IP
+  1.1.1 protocol (DEVLIST/IMPORT/SUBMIT/UNLINK, ISO packet descriptors) plus a
+  UAC1 USB device stack, class requests, endpoint scheduling, and a jitter
+  buffer/drift clock at 1 ms USB frames. It is all user mode and Rust, but it
+  is a real subsystem, not a weekend adapter.
+- **Audio timing/quality must be measured locally.** Loopback avoids network
+  latency, but Windows URB scheduling, 1 ms ISO packets, TCP scheduling and
+  host decode jitter need a sustained capture test (dropouts, latency, CPU);
+  use `--receive-mode=low-latency` if needed. Do not assume a UAC1 microphone
+  built from a naive datagram loop will be glitch-free.
+- **Naming/lifecycle must be verified on Windows.** Confirm the exact display
+  name Windows derives from `iProduct`/interface strings (it may become
+  `Microphone (P.A.W: Pixel 8)`), keep serials unique and stable (usbip-win2
+  limits the attach serial override to 15 alphanumeric ASCII characters), and
+  test detach/reattach cleanup, endpoint re-enumeration, and two simultaneous
+  virtual microphones. Current vhci device ACL comments indicate attach may
+  not require UAC elevation, but verify on the target release. Bundling the
+  official usbip-win2 installer would also require BSD-2 attribution/notice
+  and its own admin/reboot UX.
+- **Decision:** keep it as a serious **Option F prototype** gated on the next
+  signed usbip-win2 release (expected after January 2027), alongside the SAR
+  0.14.0+ spike. It could satisfy FR-005 branding and per-device isolation
+  without our own driver, but it does not replace Option A until a clean
+  Windows 11 Secure Boot + real-app + stability test passes.
+
 ## 3. Current reality in the repository
 
 - **Option A (shipped):** the host routes decoded PCM through `cpal` into an
@@ -609,5 +680,11 @@ During the research (before this document was added):
 - [SynchronousAudioRouter driver behavioral specification](https://github.com/eiz/SynchronousAudioRouter/blob/vnext/driver/docs/behavior.md)
 - [SynchronousAudioRouter issue #86 — SAR still unsigned](https://github.com/eiz/SynchronousAudioRouter/issues/86)
 - [SynchronousAudioRouter issue #120 — signed driver update request](https://github.com/eiz/SynchronousAudioRouter/issues/120)
+- [vadimgrn/usbip-win2 — USB/IP client for Windows](https://github.com/vadimgrn/usbip-win2)
+- [usbip-win2 release 0.9.8.1](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1)
+- [usbip-win2 issue #181 — loopback UAC1 composite audio device and usbaudio.sys](https://github.com/vadimgrn/usbip-win2/issues/181)
+- [usbip-win2 issue #207 — UAC1 isochronous audio over usbip2_ude](https://github.com/vadimgrn/usbip-win2/issues/207)
+- [usbip-win2 issue #209 — 0.9.8.1 PFN_LIST_CORRUPT fix on develop](https://github.com/vadimgrn/usbip-win2/issues/209)
+- [USB/IP protocol documentation](https://www.kernel.org/doc/html/latest/usb/usbip_protocol.html)
 - Repository: [`sinks/win-vmic/README.md`](../sinks/win-vmic/README.md) and [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md)
 - Repository: [`docs/FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) (FR-002, FR-005)
