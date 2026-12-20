@@ -113,7 +113,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    name: Android build (APK and AAB)
+    name: Android build (APK)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -144,14 +144,14 @@ jobs:
         with:
           gradle-version: "8.14.9"
 
-      - name: Build release APK and AAB
+      - name: Build release APK
         shell: bash
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
           gradle -p android \
             -PappVersionName="$version" \
-            :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+            :app:assembleRelease --no-daemon --stacktrace
 
       - name: Collect Android artifacts
         shell: bash
@@ -160,11 +160,8 @@ jobs:
           mkdir -p dist
           version="${RELEASE_TAG#v}"
           apk=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
-          aab=$(find android/app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' -print -quit)
           test -n "$apk"
-          test -n "$aab"
           cp "$apk" "dist/phone-as-webcam-${version}-android.apk"
-          cp "$aab" "dist/phone-as-webcam-${version}-android.aab"
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
