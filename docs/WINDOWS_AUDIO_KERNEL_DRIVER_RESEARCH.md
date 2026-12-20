@@ -1,0 +1,416 @@
+# Windows Audio Kernel Driver Research
+
+Status: research snapshot (2026-12-20). This document records the investigation
+of how phone audio can become a system microphone on Windows, the options
+compared, the current repository state, and the recommended direction. It is
+not a protocol specification or a feature-request replacement; see
+[`FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) for FR-002 and FR-005.
+
+> Policy note: Microsoft signing/certification requirements and third-party
+> licensing terms can change. Re-check the linked primary sources before making
+> a purchase, submission or distribution decision.
+
+## 1. The actual goal
+
+The phone captures a microphone, encodes it as Opus over TCP, and the desktop
+host decodes it to 48 kHz PCM. The last mile is making Windows and meeting
+applications see that PCM as a microphone input device.
+
+Two different problems are easy to mix together:
+
+1. **Routing** — getting phone audio into a capture endpoint applications can
+   select.
+2. **Identity** — what that endpoint is called and who owns the driver.
+
+They have very different costs.
+
+### Why Windows makes this hard
+
+Windows' audio device model (WASAPI / MMDevice) has no public user-mode API for
+creating a virtual microphone endpoint. There is a user-mode virtual camera API,
+but no equivalent for audio. A microphone endpoint must be created by a
+kernel-mode audio driver (PortCls/WaveRT/AVStream or ACX). User-mode
+applications can only consume endpoints or attach processing objects (APOs) to
+an endpoint that already exists; they cannot create one.
+
+Kernel drivers run with full privileges, so Windows enforces a strict trust
+model:
+
+- With **Secure Boot on**, Windows only loads kernel drivers signed by a
+  certificate chaining to Microsoft's trusted driver roots.
+- Self-signed or test-signed drivers require `testsigning` and **Secure Boot
+  disabled** — not acceptable for normal users.
+- The legitimate way for a new kernel driver to load on normal Windows 10/11
+  is a **Microsoft-signed driver**: attestation signing or WHQL/HLCP through an
+  EV certificate and Partner Center hardware dashboard.
+
+In other words, "it is just a virtual microphone driver" is true from a feature
+perspective, but Windows treats any new kernel audio driver as high-trust code.
+That is the wall.
+
+## 2. Options compared
+
+| Path | Secure Boot on? | Branded endpoint? | User setup | Cost / effort | Risk |
+|---|---|---|---|---|---|
+| **A. Existing signed virtual cable (current primary)** | Yes | No — shows VB-Cable/VoiceMeeter name | Install signed cable once; select route in host; select cable mic in app | Free | Low; works today; depends on a third-party driver |
+| **A+ Rename cable endpoints in registry** | Yes | Yes (display alias) | Same as A + run rename script | Free | Medium-low: unsupported hack, resets on driver reinstall/update, name matching must stay compatible; local/branding caveats |
+| **B. License/bundle a signed virtual cable from a vendor** | Yes | Maybe/OEM depending on vendor | Bundle installer | License fee/negotiation | Low technical, procurement/licensing dependency |
+| **C. Native clean-room driver + Microsoft attestation signing** | Yes | Yes — `phone-as-webcam Microphone` | Install package once | EV cert (~hundreds USD/yr) + Partner Center registration + submission; weeks | Medium-high engineering risk: driver runtime unverified; each build needs signing; no Windows Update distribution for attestation |
+| **D. Native driver + WHQL/HLCP certification** | Yes | Yes + "Windows Certified" | Install package once | C + HLK test lab/submission | High effort; the path for certification and Windows Update |
+
+### Notes on the options
+
+- **A+ registry renaming** is distinct from user-controlled friendly names.
+  Microsoft explicitly supports users renaming audio endpoints through the
+  Windows Sound control panel (`mmsys.cpl` → endpoint → Properties → General);
+  see [Friendly names for audio endpoint devices](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/friendly-names-for-audio-endpoint-devices).
+  A script that edits endpoint registry keys is unsupported and fragile by
+  comparison. Even a supported user alias can leave some applications showing
+  the underlying adapter name.
+- **Bundling or rebranding a vendor cable** is not just a technical download.
+  VB-Audio's published distribution policy permits distributing standard
+  VB-CABLE unchanged alongside freeware and commercial applications, including
+  embedding it in an installer, subject to conditions such as visible
+  attribution, preserving the donationware model, and giving users an
+  opportunity to contribute. Professional deployments can require paid
+  licensing, additional A+B/C+D packages are excluded, and their general terms
+  contain distributor restrictions. Obtain written confirmation for the exact
+  packaging arrangement before shipping. See [VB-Audio licensing](https://vb-audio.com/Services/licensing.htm)
+  and [VB-Audio terms of use](https://shop.vb-audio.com/en/content/3-Terms-of-use).
+- **C vs D — changing signing rules.** Microsoft
+  [announced on 2026-12-18](https://techcommunity.microsoft.com/blog/hardware-dev-center/driver-certification-requirements-are-changing-attestation-signing-for-testing-w/4583417)
+  that it plans to require HLK testing and WHCP signing for **new production
+  driver submissions beginning in the second half of 2027**, including drivers
+  distributed through independent installers. Attestation is being reserved for
+  testing and pre-release validation; existing installed drivers remain valid.
+  Future Windows client enforcement is still being finalized. Current
+  [driver signing offerings guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings)
+  already reserves attestation for testing/pre-production use, with
+  preproduction signing for specially provisioned lab machines.
+- **Enrollment for C/D** requires an organization, an Entra global
+  administrator, an authorized legal contact and an EV certificate; a valid EV
+  certificate must remain associated with the account at submission time.
+  Microsoft also accepts a registered Authenticode certificate for individual
+  submissions. See
+  [Hardware program registration](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/hardware-program-register)
+  and [Code signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs).
+- **A note on direct installers.** The announced 2027 production signing change
+  covers drivers distributed through your own installer, not only Windows
+  Update.
+- **Blocking the 2028 non-PnP transition.** The current INF
+  ([`inf/phone_as_webcam_vmic.inf`](../sinks/win-vmic/inf/phone_as_webcam_vmic.inf))
+  and PortCls initialization
+  ([`src/driver.cpp`](../sinks/win-vmic/src/driver.cpp)) describe a
+  root-enumerated PnP audio device. The separate 2028 non-PnP transition should
+  not be assumed to apply without checking the specific rules.
+- **HLK applicability.** Microsoft runs HLK against its own virtual audio
+  sample (Sysvad). The exact applicable tests for our device and whether this
+  implementation passes still require
+  [HLK target discovery](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/getstarted/step-5--select-target-to-test)
+  on a lab machine. See the
+  [Sysvad virtual audio driver sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/).
+
+## 3. Current reality in the repository
+
+- **Option A (shipped):** the host routes decoded PCM through `cpal` into an
+  existing Windows-signed virtual audio cable's **render** endpoint (`CABLE
+  Input`), the cable driver loops it to its **capture** endpoint (`CABLE
+  Output`), and the meeting app selects `CABLE Output` as its microphone.
+  - Works with Secure Boot on; no signing, no certificate.
+  - The repository added cable detection, `Microphone: <render> → <capture>`
+    labels, one-click **Use as microphone**, persistence, CLI hints and setup
+    guidance.
+  - Detection lives in
+    [`crates/phone-as-webcam-sinks/src/audio.rs`](../crates/phone-as-webcam-sinks/src/audio.rs);
+    persistence/fallback in
+    [`crates/phone-as-webcam-ui/src/controller.rs`](../crates/phone-as-webcam-ui/src/controller.rs).
+
+- **Option B (experimental, built but not usable):**
+  [`sinks/win-vmic`](../sinks/win-vmic/README.md) is our clean-room WDM
+  PortCls/WaveRT + Topology capture driver exposing `phone-as-webcam
+  Microphone`.
+  - It compiles against the NuGet WDK with `/W4 /WX`, passes `inf2cat`, and is
+    test-signed locally.
+  - It has **never been loaded, installed, or tested** on this machine (Secure
+    Boot on, non-elevated shell). The runtime sections of
+    [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md) are unexecuted.
+  - It cannot load on retail Secure Boot machines without a Microsoft
+    signature.
+
+### FR-005 requirement gap
+
+The repository adds a third requirement beyond "a working microphone": FR-005
+calls for at least two phones to have independently named, isolated
+microphones, e.g. `P.A.W: <device name>` per device
+([`FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md), FR-005.7/FR-005.11). A single
+third-party virtual cable cannot provide automatically created per-device
+endpoints, and the current experimental driver exposes only one fixed endpoint
+with a fixed name/device. It was not designed for multi-endpoint support.
+
+## 4. Findings from verification on this machine
+
+These findings come from host audio enumeration, synthetic name tests against
+the actual Rust matching code, source review and Microsoft InfVerif. No audio
+was recorded and no Windows settings were changed during the research.
+
+### 4.1 This PC's current audio configuration
+
+Using the host's `audio-devices` enumeration (device metadata only):
+
+| Endpoint | Observed status |
+|---|---|
+| `CABLE In 16ch` | Detected, 2ch, 48000 Hz |
+| `CABLE Input` | Detected, 2ch, 48000 Hz, **default playback**, tagged `[microphone]` |
+| `CABLE Output` | Successfully paired as the meeting-app microphone |
+| Communications playback | Separate endpoint |
+
+Windows reports a separate communications playback device, so the default
+playback cable alone does not determine what a particular call uses. There is
+still an important problem: **VB-CABLE currently receives default desktop
+playback**. Applications using that default could send music, notifications or
+other sounds into the meeting microphone.
+
+Intended configuration:
+
+```text
+Phone microphone
+       │
+       ▼
+ P.A.W. Host ──► CABLE Input ──► CABLE Output ──► Meeting microphone
+
+ Windows audio ─────────────────► Headphones
+ Meeting audio ─────────────────► Headphones
+```
+
+Keep VB-CABLE dedicated to phone audio. The research left the settings
+unchanged.
+
+### 4.2 Pairing/detection gaps in Option A
+
+`pair_capture_for_output` normalizes case/whitespace and matches either an
+exact normalized capture name or a whole-word `Input` ↔ `Output` swap. The
+capture endpoint must also look like a virtual cable for the target to be
+classified as microphone-capable.
+
+Synthetic-name results against the actual implementation:
+
+| Playback name | Recording name | Detected |
+|---|---|---|
+| `CABLE Input` | `CABLE Output` | ✅ |
+| `CABLE Input` | `P.A.W. Microphone` | ❌ |
+| `P.A.W. CABLE Input` | `P.A.W. CABLE Output` | ✅ |
+| `P.A.W. Input` | `P.A.W. Output` (no vendor info) | ❌ |
+
+This creates two real gaps:
+
+- A **capture-only rename** (for example renaming the recording side to
+  `P.A.W. Microphone`) defeats automatic pairing.
+- **Newer Voicemeeter names** such as `Out B1` defeat the Input/Output swap
+  logic.
+
+Windows permits independent playback and recording names, so symmetric naming
+is a workaround rather than a requirement Windows imposes. A user-controlled
+alias can solve a personal naming requirement, but some applications may still
+show the underlying adapter name.
+
+### 4.3 Saved-route fallback can send audio to the wrong device
+
+The research confirmed a missing saved cable can send audio to the default
+output on the next connection. In
+[`controller.rs`](../crates/phone-as-webcam-ui/src/controller.rs):
+
+- `refresh_audio` replaces an unavailable `AudioChoice::Device(name)` with
+  `AudioChoice::Default`.
+- `restore_audio_choice` does the same when a saved device is not found.
+
+If the saved device was a virtual cable microphone route, falling back to
+`System default` can route phone audio to speakers (or to another endpoint
+without a paired capture side) instead of degrading to "not routed". The
+current behavior is intentional as a general output fallback but should be
+revisited for microphone routes.
+
+### 4.4 Option A polish gaps identified
+
+- Persist render and capture endpoint **IDs** independently, with names used
+  for display. `cpal` 0.18.2 already exposes device IDs; Windows 11 24H2 also
+  provides an optional
+  [stable audio endpoint identifier](https://learn.microsoft.com/en-us/windows/win32/coreaudio/pkey-audioendpoint-stableid)
+  designed to survive many driver updates.
+- Support manual pairing when automatic detection fails.
+- Warn when a microphone cable is also the default playback device.
+- Prevent a missing saved microphone route from automatically falling back to
+  speakers.
+- Add an explicit microphone test that verifies the capture side.
+- Investigate optional VB-CABLE installation under the vendor's distribution
+  terms.
+
+### 4.5 Native driver readiness findings (Option B)
+
+Purchasing an EV certificate today would be premature. Beyond never having
+been loaded, the current driver has known engineering gaps:
+
+- **Device stop/restart is unfinished.**
+  [`driver.cpp`](../sinks/win-vmic/src/driver.cpp) explicitly notes that
+  stop/restart is not implemented; starting while a previous PCM source exists
+  fails cleanly. The [README](../sinks/win-vmic/README.md) lists adapter
+  teardown/re-start as an open item.
+- **PCM synchronization needs attention.** The Rust publisher in
+  [`audio_shm.rs`](../crates/phone-as-webcam-sinks/src/audio_shm.rs) uses
+  ordinary file writes (`seek` + `write_all`) while the driver maps the backing
+  file (`ZwMapViewOfSection` in
+  [`paw_pcm_source.cpp`](../sinks/win-vmic/src/paw_pcm_source.cpp)). Microsoft
+  does not guarantee coherence between file access and a mapped view; see
+  [MapViewOfFile remarks](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile).
+- **Package isolation needs improvement.** Microsoft InfVerif 10.0.26100.6584
+  was run against the current INF:
+  - `/h`, `/h /rulever 25h2`, and `/h /rulever vnext` passed.
+  - `/w` failed with error 1322 because the package uses DIRID 12
+    (`DefaultDestDir = 12`, `ServiceBinary = %12%\...`).
+  - Microsoft currently allows that exception under `/h` and recommends moving
+    to DIRID 13. See [InfVerif `/h`](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/infverif_h).
+- **Runtime remains unverified.** Driver installation, endpoint enumeration,
+  WaveRT capture flow, kernel section mapping under load, Driver Verifier,
+  stop/restart, uninstall and the Windows 10/11 + Secure Boot/VBS matrix have
+  not been run. See [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md).
+
+These are manageable engineering problems, but they show why signing should
+follow validation rather than precede it. A driver bugcheck in real users'
+calls would be a support problem; test-signing locally is only for development.
+
+## 5. How to think about the decision
+
+Separate the two questions.
+
+### Question 1: Do users need a *branded* microphone name, or just a working microphone?
+
+- **Working microphone is the requirement:** Option A is already the pragmatic
+  answer. Users install one signed virtual cable, the host detects it, one
+  click routes it, and they pick the cable's capture endpoint in the meeting
+  app. Secure Boot stays on; no certificate or driver maintenance is needed.
+- **Branded name is the requirement:** either alias it locally (support the
+  documented user-controlled alias; avoid registry scripts), or go native
+  (Option C/D), which is a real product investment.
+
+### Question 2: Is a third-party virtual cable acceptable as a dependency?
+
+- **Yes:** Option A is done. Polish onboarding (download link/instructions,
+  detect when missing, explain the two selections), fix the detection and
+  fallback gaps above, and consider an optional integrated installer under the
+  vendor's terms.
+- **No — zero dependency, branded endpoint and one-click install are required:**
+  only a Microsoft-signed native driver gets there. That is a funded,
+  ongoing project:
+  - budget the EV certificate and Partner Center account,
+  - get a real Windows test environment/VM to validate the driver (test-signing
+    locally is development-only; end users never disable Secure Boot),
+  - submit and validate the Microsoft-signed package,
+  - repeat signing for each release,
+  - pursue HLK/WHCP certification if Windows Update or enterprise distribution
+    is required (and likely for new production submissions from 2H 2027).
+
+### Question 3: What about per-device microphones (FR-005)?
+
+- A single third-party cable cannot provide independently named, isolated
+  capture endpoints per phone.
+- Satisfying FR-005 therefore either needs a multi-endpoint signed virtual
+  audio driver (native Option C/D, or an OEM/vendor driver that supports
+  programmable multi-endpoint naming), or an explicit documented limitation if
+  FR-005 ships camera endpoints first.
+- If an OEM candidate is evaluated, require a demonstration of two simultaneous
+  phones, independent mute, branded endpoint names, reconnect behavior and
+  Secure Boot compatibility, and get actual licensing/certification costs
+  before comparing with native development.
+
+## 6. Recommended plan
+
+### Phase 1 — Make the existing solution dependable (no kernel work)
+
+1. Persist render and capture endpoint IDs independently, with names for
+   display.
+2. Support manual pairing when automatic detection fails (including renamed
+   capture endpoints and newer Voicemeeter names).
+3. Warn when a microphone cable is also the default playback device.
+4. Prevent a missing saved microphone route from falling back to speakers
+   automatically.
+5. Add an explicit microphone test that verifies the capture side.
+6. Investigate optional VB-CABLE installation under the vendor's distribution
+   terms, with written confirmation for the exact packaging arrangement.
+
+### Phase 2 — Evaluate the commercial/OEM alternative
+
+1. Require an OEM candidate to demonstrate two simultaneous phones,
+   independent mute, branded endpoint names, reconnect behavior and Secure Boot
+   compatibility.
+2. Get actual licensing and certification costs before comparing them with
+   native development.
+
+### Phase 3 — Decide whether driver ownership is worth it
+
+If zero third-party dependency remains a fundamental product requirement,
+pursue the native driver with:
+
+- a dedicated validation environment (clean Windows 10/11 VMs, Driver
+  Verifier, audio DDI checks, test-signing with Secure Boot disabled only for
+  development),
+- a multi-endpoint design for FR-005,
+- HLK testing and WHCP certification,
+- Microsoft attestation/preproduction signing only where permitted;
+  preproduction signing is limited to specially provisioned test machines with
+  Secure Boot enabled.
+
+## 7. Recommendation
+
+For an independent, open-source project like P.A.W.:
+
+| Investment | Decision |
+|---|---|
+| Existing signed cable support (Option A) | **Continue** |
+| Supported user-controlled aliases | **Allow** |
+| Registry modification scripts | **Avoid** |
+| Optional integrated cable installation | **Investigate under vendor terms** |
+| Programmable OEM SDK / vendor driver | **Evaluate for FR-005** |
+| Native driver development (Option B) | **Retain as experimental** |
+| Purchasing an EV certificate | **Defer until the driver is validated** |
+| Disabling Secure Boot for users | **Reject** |
+
+The most valuable distinction is between **owning the user experience and
+owning the kernel driver**. The user experience can be improved substantially
+today via Option A polish and supported aliases. Owning the kernel driver
+becomes worthwhile when independent, automatic, per-phone microphones justify
+its ongoing cost.
+
+## 8. Verification record and limitations
+
+During the research (before this document was added):
+
+- The existing cable classification/unit tests and all 20 UI model tests
+  passed.
+- Synthetic endpoint names were tested against the actual Rust pairing
+  implementation.
+- The installed audio endpoints were enumerated with the host's
+  `audio-devices` command using device metadata only; no audio was recorded.
+- The INF was checked with Microsoft InfVerif (`/h`, `/h /rulever 25h2`,
+  `/h /rulever vnext`, `/w`); no driver installation, edits to driver source,
+  or runtime testing took place.
+- Windows audio settings were left unchanged. No repository files were changed
+  at that time (the working tree was clean); this document records the
+  findings afterward.
+- Real meeting-app audio capture through the cable and native driver runtime
+  remain unverified.
+
+## 9. References
+
+- [Microsoft: Friendly names for audio endpoint devices](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/friendly-names-for-audio-endpoint-devices)
+- [Microsoft: Audio endpoint stable ID property](https://learn.microsoft.com/en-us/windows/win32/coreaudio/pkey-audioendpoint-stableid)
+- [Microsoft: MapViewOfFile remarks](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile)
+- [Microsoft: Driver certification requirements are changing (2026-12-18)](https://techcommunity.microsoft.com/blog/hardware-dev-center/driver-certification-requirements-are-changing-attestation-signing-for-testing-w/4583417)
+- [Microsoft: Driver signing offerings](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings)
+- [Microsoft: Hardware program registration](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/hardware-program-register)
+- [Microsoft: Code signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs)
+- [Microsoft: InfVerif `/h`](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/infverif_h)
+- [Microsoft: Sysvad virtual audio device driver sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/)
+- [Microsoft: HLK — select target to test](https://learn.microsoft.com/en-us/windows-hardware/test/hlk/getstarted/step-5--select-target-to-test)
+- [VB-Audio: Licensing](https://vb-audio.com/Services/licensing.htm)
+- [VB-Audio: Terms of use](https://shop.vb-audio.com/en/content/3-Terms-of-use)
+- Repository: [`sinks/win-vmic/README.md`](../sinks/win-vmic/README.md) and [`VERIFICATION.md`](../sinks/win-vmic/VERIFICATION.md)
+- Repository: [`docs/FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) (FR-002, FR-005)

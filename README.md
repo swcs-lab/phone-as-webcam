@@ -16,7 +16,8 @@ The clean-room behavioral specifications live in `docs/`:
 - `docs/ANDROID_PROTOCOL_SPEC.md` — Android v2.9.7 sender behavior (incl. Phase 0 real-device observations)
 - `docs/IMPLEMENTATION_PLAN.md` — phased implementation plan (desktop)
 - `docs/ANDROID_IMPLEMENTATION_PLAN.md` — phased plan/status for the clean-room Android sender
-- `docs/FEATURE_REQUESTS.md` — feature requests and implementation status: battery percentage, microphone routing, orientation detection
+- `docs/FEATURE_REQUESTS.md` - feature requests and implementation status: battery percentage, microphone routing, orientation detection
+- `docs/WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md` - research on Windows virtual microphone options: signed virtual cable vs. native kernel driver, signing/certification policy, findings and recommendation
 
 Implementation code in this repository is derived from those behavioral
 documents only. Do not copy code or data from decompiled binaries or the

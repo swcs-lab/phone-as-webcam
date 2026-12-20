@@ -324,10 +324,11 @@ Raw dumps under `tools/fixtures/raw/` are gitignored; never force-add personal c
 4. [`SECURITY.md`](../SECURITY.md) — supported versions, threat model, private vulnerability reporting, safe harbor.
 5. [`.agents/`](README.md) — the agent kit index; [`rules/`](rules/), [`workflows/`](workflows/), [`skills/`](skills/), [`scripts/`](scripts/).
 6. [`docs/FEATURE_REQUESTS.md`](../docs/FEATURE_REQUESTS.md) — what's proposed next and the FR template.
-7. [`docs/ANDROID_PROTOCOL_SPEC.md`](../docs/ANDROID_PROTOCOL_SPEC.md) and [`docs/DESKTOP_PROTOCOL_SPEC.md`](../docs/DESKTOP_PROTOCOL_SPEC.md) — wire/behavior truth (large; jump to the message/phase you need).
-8. [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) and [`docs/ANDROID_IMPLEMENTATION_PLAN.md`](../docs/ANDROID_IMPLEMENTATION_PLAN.md) — design rationale, phase history, thread/queue rules, safety list, open items.
-9. Component READMEs: [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
-10. Brand: [`brand/README.md`](../brand/README.md), [`brand/guidelines.md`](../brand/guidelines.md), [`brand/board/phone-as-webcam-guidelines.pdf`](../brand/board/phone-as-webcam-guidelines.pdf).
+7. [`docs/WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](../docs/WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md) — Windows virtual microphone research: signed cable vs. native kernel driver, signing/certification policy, findings and recommendation.
+8. [`docs/ANDROID_PROTOCOL_SPEC.md`](../docs/ANDROID_PROTOCOL_SPEC.md) and [`docs/DESKTOP_PROTOCOL_SPEC.md`](../docs/DESKTOP_PROTOCOL_SPEC.md) — wire/behavior truth (large; jump to the message/phase you need).
+9. [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) and [`docs/ANDROID_IMPLEMENTATION_PLAN.md`](../docs/ANDROID_IMPLEMENTATION_PLAN.md) — design rationale, phase history, thread/queue rules, safety list, open items.
+10. Component READMEs: [`android/README.md`](../android/README.md), [`crates/phone-as-webcam-sinks/README.md`](../crates/phone-as-webcam-sinks/README.md), [`crates/phone-as-webcam-ui/README.md`](../crates/phone-as-webcam-ui/README.md), [`sinks/win-vcam-mf/README.md`](../sinks/win-vcam-mf/README.md), [`sinks/win-vcam/README.md`](../sinks/win-vcam/README.md).
+11. Brand: [`brand/README.md`](../brand/README.md), [`brand/guidelines.md`](../brand/guidelines.md), [`brand/board/phone-as-webcam-guidelines.pdf`](../brand/board/phone-as-webcam-guidelines.pdf).
 
 ---
 
