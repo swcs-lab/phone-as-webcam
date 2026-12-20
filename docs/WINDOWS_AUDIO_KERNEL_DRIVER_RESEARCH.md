@@ -209,13 +209,14 @@ issue tracker on 2026-12-20):
   The physical-ASIO-clock requirement in the SAR README is a property of the
   SAR ASIO plugin use case, not a hard requirement of the driver itself, but
   our host would still need to provide a correct clock/buffer schedule.
-- **Bottom line:** SAR is worth a **targeted feasibility spike once a
-  Microsoft-signed 0.14.0 or later release is actually published**: test on a
-  clean Windows 11 Secure Boot machine, then attempt a minimal host client
-  that creates a named recording endpoint and feeds 48 kHz mono PCM into it.
-  Until then it is reference architecture, not a shipping option, and it does
-  not replace Option A. If it works, it could be the shortest path to FR-005
-  without owning a kernel driver.
+- **Bottom line:** SAR is a **targeted, gated feasibility spike once a
+  Microsoft-signed 0.14.0 or later release is actually published**
+  ([§8](#8-targeted-feasibility-spike-synchronous-audio-router-gated-on-signed-0140)):
+  test on a clean Windows 11 Secure Boot machine, then attempt a minimal host
+  client that creates a named recording endpoint and feeds 48 kHz mono PCM
+  into it. Until then it is reference architecture, not a shipping option, and
+  it does not replace Option A. If it works, it could be the shortest path to
+  FR-005 without owning a kernel driver.
 
 ## 3. Current reality in the repository
 
@@ -478,7 +479,7 @@ For an independent, open-source project like P.A.W.:
 | Programmable OEM SDK / vendor driver | **Evaluate for FR-005** |
 | Native driver development (Option B) | **Retain as experimental** |
 | Third-party OSS driver (Virtual-Audio-Driver) | **Reference only; not a signing shortcut** |
-| Third-party OSS driver (Synchronous Audio Router) | **Spike once signed 0.14.0 ships; candidate for FR-005** |
+| Third-party OSS driver (Synchronous Audio Router) | **Gated spike only once a Microsoft-signed 0.14.0+ release actually ships (§8); candidate for FR-005** |
 | Purchasing an EV certificate | **Defer until the driver is validated** |
 | Disabling Secure Boot for users | **Reject** |
 
@@ -488,7 +489,78 @@ today via Option A polish and supported aliases. Owning the kernel driver
 becomes worthwhile when independent, automatic, per-phone microphones justify
 its ongoing cost.
 
-## 8. Verification record and limitations
+## 8. Targeted feasibility spike: Synchronous Audio Router (gated on signed 0.14.0+)
+
+**Status: not started — gated.** Do not schedule implementation work, add a
+host dependency, or change FR-005's plan until the gate below is satisfied.
+
+### Gate (all must be true before starting)
+
+- An official SAR release `0.14.0` or later with a **downloadable Windows x64
+  driver/installer artifact** is actually published (not just a `vnext` version
+  string, README claim, source tag, or CI workflow).
+- On a clean Windows 11 x64 machine with **Secure Boot and VBS/HVCI enabled**,
+  the released driver installs and enumerates without `testsigning`, without
+  disabling Secure Boot, and without Code 52. Verify the package with kernel
+  policy (`signtool verify /kp /v` on the driver binaries/catalog, plus
+  `pnputil /enum-drivers`), not only `verify /pa`.
+- Record the exact release version/date, artifact SHA-256 and signer; confirm
+  the driver and behavior specification remain MIT-licensed and usable
+  without copying GPLv3 `SarAsio` code; check redistribution/installer terms
+  before proposing any bundled dependency.
+
+### Spike scope (time-boxed prototype, throwaway code)
+
+1. **Environment:** clean Windows 11 22H2+ x64 VM or physical machine with
+   Secure Boot + VBS/HVCI, plus a Windows 10 2004+ check if practical (SAR
+   vnext is x64 only; no ARM64). Record OS build and SAR artifact hash.
+2. **Install:** run the signed SAR MSI as administrator; verify driver
+   signature/policy and whether a reboot is required; note the one-time admin
+   setup and any UAC prompts when endpoints are created later.
+3. **Minimal host client:** implement from the MIT `driver/docs/behavior.md`
+   specification (never copy `SarAsio`): open the control interface, negotiate
+   the buffer layout, map the shared section/register table, handle
+   notification events, create one recording endpoint with a custom name
+   (within the 63 UTF-16-char limit) and feed 48 kHz mono PCM16 — first a test
+   tone, then the host's decoded phone PCM.
+4. **End-to-end verification:** confirm the endpoint appears in Windows Sound
+   and at least one real consumer (OBS/Audacity/recorder/browser or a
+   conferencing app) captures intelligible audio; check latency, glitches,
+   clock/drift behavior under the host-as-clock model, and CPU/memory.
+5. **Lifecycle and FR-005 proxy:** remove/stop the endpoint when the host
+   exits; test host crash, restart, and orphan cleanup; create **two
+   simultaneous differently named endpoints** (for example
+   `P.A.W: Device A` / `P.A.W: Device B`), send independent audio to each and
+   verify independent capture/mute. This is the minimum FR-005.7/FR-005.11
+   proxy.
+6. **Limits and cleanup:** record x64/Windows-version restrictions, admin
+   requirements, endpoint visibility across apps, and driver uninstall/update
+   behavior. Restore the test machine state and remove the prototype.
+
+### Go/no-go criteria
+
+- **GO:** signed 0.14.0+ installs under Secure Boot + VBS/HVCI; the minimal
+  host creates/feeds/destroys a named recording endpoint; a real app captures
+  the PCM; two simultaneous named endpoints work independently; host crash
+  does not leave stuck endpoints or blue-screen; no per-endpoint UAC; licence
+  terms are compatible; latency/glitches are acceptable.
+- **NO-GO:** no signed release artifact, signature fails kernel policy, Secure
+  Boot/testsigning changes required, host contract cannot be implemented from
+  the MIT spec without GPLv3 code, endpoint lifecycle is unreliable, or the
+  dependency/redistribution terms are unacceptable.
+- **Outcome:** on **GO**, write a follow-up FR-005 sub-FR to evaluate replacing
+  the native multi-endpoint microphone plan with a SAR host client and record
+  the user-facing setup/licence dependency; on **NO-GO**, keep SAR as reference
+  architecture only, keep Option A primary, and keep native Option B
+  experimental. Do not merge the spike prototype into the host.
+
+### Non-goals
+
+- No use of the unsigned `v0.13.2` or older SAR release; no test-signing or
+  Secure Boot changes; no copying GPLv3 `SarAsio`; no kernel driver work for
+  this spike; no change to Option A.
+
+## 9. Verification record and limitations
 
 During the research (before this document was added):
 
@@ -507,7 +579,7 @@ During the research (before this document was added):
 - Real meeting-app audio capture through the cable and native driver runtime
   remain unverified.
 
-## 9. References
+## 10. References
 
 - [Microsoft: Friendly names for audio endpoint devices](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/friendly-names-for-audio-endpoint-devices)
 - [Microsoft: Audio endpoint stable ID property](https://learn.microsoft.com/en-us/windows/win32/coreaudio/pkey-audioendpoint-stableid)
