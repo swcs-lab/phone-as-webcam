@@ -60,7 +60,7 @@ phone-as-webcam/
 │  ├─ win-vcam-mf/             C++20 Media Foundation virtual camera (MFCreateVirtualCamera, Windows 11 22000+)
 │  ├─ win-vcam/                C++20 DirectShow capture filter (per-user HKCU, no admin)
 │  └─ win-vmic/                WDM PortCls/WaveRT virtual audio capture driver + INF/scripts (compiled/test-signed; install/runtime unverified)
-├─ android/                    Kotlin + C++20 JNI Android sender app (applicationId id.web.studyworkchillsleep.phoneaswebcam; namespace dev.phoneaswebcam.sender)
+├─ android/                    Kotlin + C++20 JNI Android sender app (id.web.studyworkchillsleep.phoneaswebcam)
 ├─ tools/
 │  ├─ wire-probe/              Capture/probe CLI (block, session, handshake, media summaries)
 │  ├─ fixtures/                Sanitized fixtures; raw/ and personal/ are gitignored

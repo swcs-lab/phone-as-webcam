@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 /**
  * Pure geometry helpers for the QR scanner preview.

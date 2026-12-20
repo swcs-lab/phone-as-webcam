@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 import kotlin.math.abs
 import kotlin.math.atan2

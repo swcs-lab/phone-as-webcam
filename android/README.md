@@ -5,7 +5,7 @@ use with the `phone-as-webcam` desktop receiver. Wire-compatible with
 `docs/ANDROID_PROTOCOL_SPEC.md` and the desktop host.
 
 - **App label:** `phone-as-webcam`
-- **Application ID (APK package):** `id.web.studyworkchillsleep.phoneaswebcam` (Kotlin namespace: `dev.phoneaswebcam.sender`)
+- **Application ID / package / Kotlin namespace:** `id.web.studyworkchillsleep.phoneaswebcam`
 - **Language:** Kotlin + small C++20 JNI module (libopus, BSD; see
   `app/src/main/cpp/third_party/opus/COPYING`). Third-party wire identifier
   `_iriunwebcam._tcp.` is kept only for DNS-SD discovery compatibility; no

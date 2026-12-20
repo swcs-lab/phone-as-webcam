@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 import java.io.BufferedInputStream
 import java.io.DataInputStream

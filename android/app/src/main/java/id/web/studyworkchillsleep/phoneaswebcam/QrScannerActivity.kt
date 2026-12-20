@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 import android.Manifest
 import android.app.Activity

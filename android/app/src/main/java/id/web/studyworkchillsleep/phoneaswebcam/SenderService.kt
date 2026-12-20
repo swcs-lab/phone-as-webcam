@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 import android.Manifest
 import android.app.Notification
@@ -36,8 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class SenderService : Service(), Session.Host {
 
     companion object {
-        const val ACTION_START = "dev.phoneaswebcam.sender.START"
-        const val ACTION_STOP = "dev.phoneaswebcam.sender.STOP"
+        const val ACTION_START = "id.web.studyworkchillsleep.phoneaswebcam.START"
+        const val ACTION_STOP = "id.web.studyworkchillsleep.phoneaswebcam.STOP"
         const val EXTRA_PASSCODE = "passcode"
         private const val TAG = "PwSender"
         private const val CHANNEL_ID = "pw_sender"

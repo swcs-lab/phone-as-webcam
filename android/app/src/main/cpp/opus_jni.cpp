@@ -17,7 +17,7 @@ struct EncoderHandle {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_phoneaswebcam_sender_OpusEncoder_nativeCreate(JNIEnv*, jobject) {
+Java_id_web_studyworkchillsleep_phoneaswebcam_OpusEncoder_nativeCreate(JNIEnv*, jobject) {
     int error = OPUS_OK;
     OpusEncoder* encoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_AUDIO, &error);
     if (error != OPUS_OK || encoder == nullptr) {
@@ -37,7 +37,7 @@ Java_dev_phoneaswebcam_sender_OpusEncoder_nativeCreate(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_phoneaswebcam_sender_OpusEncoder_nativeEncode(JNIEnv* env, jobject, jlong handle, jshortArray pcm,
+Java_id_web_studyworkchillsleep_phoneaswebcam_OpusEncoder_nativeEncode(JNIEnv* env, jobject, jlong handle, jshortArray pcm,
                                                        jint samples, jbyteArray out) {
     if (handle == 0 || pcm == nullptr || out == nullptr || samples <= 0) {
         return -1;
@@ -69,7 +69,7 @@ Java_dev_phoneaswebcam_sender_OpusEncoder_nativeEncode(JNIEnv* env, jobject, jlo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_phoneaswebcam_sender_OpusEncoder_nativeDestroy(JNIEnv*, jobject, jlong handle) {
+Java_id_web_studyworkchillsleep_phoneaswebcam_OpusEncoder_nativeDestroy(JNIEnv*, jobject, jlong handle) {
     if (handle == 0) {
         return;
     }

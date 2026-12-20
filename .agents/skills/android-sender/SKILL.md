@@ -19,7 +19,7 @@ description: Work on the clean-room Android sender app in android/ (Kotlin + C++
 
 ## Key rules
 
-- Application ID stays `id.web.studyworkchillsleep.phoneaswebcam` (Kotlin namespace `dev.phoneaswebcam.sender`); keep the existing JNI boundary; do not add native libraries without a licence and size review.
+- Application ID, Kotlin namespace and JNI package stay `id.web.studyworkchillsleep.phoneaswebcam`; keep the existing JNI boundary; do not add native libraries without a licence and size review.
 - Phone is the TCP **server** on 4699; device-info server 4697; UDP multicast discovery 4698; DNS-SD `_iriunwebcam._tcp.` (instance = 32-hex UID).
 - Gate every state-changing message after `0x17` auth (do not replicate the reference app's auth weakness); `0x0b` never sends codec 0; stop audio on `audio_enable=0` as the documented clean-room improvement, while button 10 remains the real toggle.
 - Respect runtime permissions (`camera`, microphone, notifications) and foreground service types `camera|microphone`; degrade honestly (advertise video-only when audio cannot be captured).

@@ -16,9 +16,8 @@ the protocol documented in `ANDROID_PROTOCOL_SPEC.md` and the desktop host in
 `DESKTOP_PROTOCOL_SPEC.md`, and is implemented only from those behavioral
 documents and the clean-room Rust `phone-as-webcam-proto` crate.
 
-Branding: app label **`phone-as-webcam`**, application ID
-`id.web.studyworkchillsleep.phoneaswebcam` (Kotlin namespace
-`dev.phoneaswebcam.sender`). The only old-vendor wire identifier kept is the
+Branding: app label **`phone-as-webcam`**, application ID and Kotlin namespace
+`id.web.studyworkchillsleep.phoneaswebcam`. The only old-vendor wire identifier kept is the
 DNS-SD service type `_iriunwebcam._tcp.` required for discovery compatibility.
 No code, resources or assets from the reference app are used.
 
@@ -98,9 +97,8 @@ SenderService (foreground, partial WakeLock, Wifi MulticastLock)
 
 ### Phase A — Scaffold & protocol core
 - `android/` Gradle project (Kotlin, AGP, compileSdk 35, minSdk 26, target 35,
-  NDK 27, CMake 3.22.1), application ID
-  `id.web.studyworkchillsleep.phoneaswebcam` (Kotlin namespace
-  `dev.phoneaswebcam.sender`), app label `phone-as-webcam`.
+  NDK 27, CMake 3.22.1), application ID and Kotlin namespace
+  `id.web.studyworkchillsleep.phoneaswebcam`, app label `phone-as-webcam`.
 - `Protocol.kt`: pure Kotlin framing + all message codecs + FNV-1a64 + UID
   persistence (SharedPreferences, 16 random bytes, uppercase hex for DNS-SD);
   malformed frame handling never crashes; unit-testable without Android.

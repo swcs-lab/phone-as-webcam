@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 /** JNI wrapper around libopus (48 kHz mono, 20 ms = 960 sample frames). */
 class OpusEncoder : AutoCloseable {

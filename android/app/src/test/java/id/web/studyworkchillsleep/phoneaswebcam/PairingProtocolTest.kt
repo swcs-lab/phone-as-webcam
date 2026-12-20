@@ -1,4 +1,4 @@
-package dev.phoneaswebcam.sender
+package id.web.studyworkchillsleep.phoneaswebcam
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

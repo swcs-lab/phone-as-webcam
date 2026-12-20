@@ -7,7 +7,7 @@ val appVersionName = providers.gradleProperty("appVersionName").getOrElse("0.1.0
 val appVersionCode = providers.gradleProperty("appVersionCode").getOrElse("1").toInt()
 
 android {
-    namespace = "dev.phoneaswebcam.sender"
+    namespace = "id.web.studyworkchillsleep.phoneaswebcam"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
 
