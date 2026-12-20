@@ -640,6 +640,22 @@ fn start_media(
                         output.sample_rate(),
                         output.channels()
                     );
+                    if output.is_microphone_capable() {
+                        if let Some(capture) = output.microphone_capture() {
+                            println!(
+                                "[audio-output] microphone route: choose \"{capture}\" as the microphone in your meeting app"
+                            );
+                        }
+                    } else if let Ok(devices) = phone_as_webcam_sinks::list_output_devices() {
+                        if let Some(device) = devices.iter().find(|d| d.microphone_capable) {
+                            println!(
+                                "[audio-output] tip: \"{}\" is a microphone route (meeting-app microphone: \"{}\"); pass --audio-output \"{}\" to use the phone as a microphone",
+                                device.name,
+                                device.microphone_capture.as_deref().unwrap_or("capture endpoint"),
+                                device.name
+                            );
+                        }
+                    }
                     pcm_queue = Some(output.queue());
                     audio_output = Some(output);
                 }
@@ -1295,11 +1311,11 @@ pub fn run_audio_devices() -> Result<(), HostError> {
     }
     if has_microphone_target {
         println!(
-            "[audio] [microphone] marks a virtual-cable render endpoint; pass a device substring to --audio-output and select its capture endpoint as the microphone in your meeting app."
+            "[audio] [microphone] marks a virtual-cable render endpoint. Use one with --audio-output \"<name or substring>\" (for example --audio-output \"CABLE Input\"), then choose its paired capture endpoint as the microphone in your meeting app. Secure Boot stays on."
         );
     } else {
         println!(
-            "[audio] no virtual microphone output found; install a virtual audio cable (for example VB-Cable), then rerun audio-devices"
+            "[audio] no virtual audio cable output found; install a Windows-signed virtual audio cable (for example VB-Cable, VoiceMeeter or Virtual Audio Cable), then rerun audio-devices. Secure Boot stays on."
         );
     }
     Ok(())

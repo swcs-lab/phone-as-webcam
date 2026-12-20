@@ -42,8 +42,8 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
 
 - **Connection panel**: editable endpoint (default `192.168.1.8:4699`), optional passcode field, codec selector
   (H.264 / HEVC), audio output selector (None / System default / enumerated output devices with **Refresh**;
-  microphone-capable virtual-cable outputs come first and are labelled
-  `Virtual cable → phone-as-webcam Microphone (<device>)`), and **Connect** / **Disconnect**. Endpoint, passcode,
+  the list re-enumerates when opened; microphone-capable virtual-cable outputs come first and are labelled
+  `Microphone: <render device> → <capture device>`), and **Connect** / **Disconnect**. Endpoint, passcode,
   codec, audio output and Connect are locked while a session is active (the inputs use `readonly` in addition to
   `disabled`, because nsh 0.10's Windows text input ignores `disabled` for focus/editing, and Enter-submit is
   guarded). The chosen audio output is persisted to
@@ -58,8 +58,11 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   `Mic live · <route>`, `Mic muted`, `Microphone unavailable` (with reason; toggle disabled for unavailable
   capability/format/open failure) or `Not routed`, plus a 12-segment peak level bar decoded from the playback
   pipeline. The canonical mic toggle lives here (sends `Button { button: 10, value: 0 }`). When no microphone-capable
-  output exists it shows a checklist (VB-Cable/VoiceMeeter options, the meeting-app capture endpoint to choose) and a
-  **Rescan** button; no driver is downloaded or installed. Audio route changes apply on the next Connect.
+  output exists it shows a checklist (Windows-signed VB-Cable/VoiceMeeter/Virtual Audio Cable options, Secure Boot
+  can stay on, the render and capture endpoints to pick) and a **Rescan** button; when a cable is detected but the
+  current choice is not a microphone route it shows a **Use as microphone** button that selects the cable's render
+  endpoint, plus the capture endpoint to choose in the meeting app; no driver is downloaded or installed. Audio
+  route changes apply on the next Connect.
 - **Phone battery**: while connected, the status card shows a persistent `Phone battery <n>%` row with a small battery
   glyph and segment fill. `≤ 20%` shows `· Low battery` (adaptive amber) and `≤ 10%` shows `· Critical battery`
   (destructive role); both carry non-colour text labels. After more than 5 s without a valid button-13 update the row
@@ -158,15 +161,18 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
 - **Audio device matching**: the host/sinks crate matches `AudioOutputMode::Device(name)` by ASCII
   case-insensitive substring against enumerated device names. The GUI passes the full selected device name, but if
   one enumerated name is a substring of another, the first containing device wins.
-- **Virtual microphone**: the app routes to an existing virtual audio cable's render endpoint and detects known
-  cable names (VB-Audio/VB-Cable, VoiceMeeter, Virtual Audio Cable) via `cpal` input enumeration; it does not ship or
-  install a driver. A clean-room native virtual-microphone driver (FR-002 Option B) lives in `sinks/win-vmic/`; it
-  compiles and is test-signed but not installed/hardware-verified yet, and its capture endpoint is not yet selectable
-  in the GUI/CLI; the host does publish decoded PCM to the driver's shared-memory ring when its directory exists. The meeting
-  app's own microphone selection (the cable's capture endpoint) remains a manual step. A missing or restarted cable
-  during a session surfaces the `cpal` stream error and degrades to `Not routed`; video keeps running.
-  Conferencing-app checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real Windows 11 machine
-  with a cable installed and are not covered by automated tests.
+- **Virtual microphone (FR-002 Option A is primary, Secure Boot stays on)**: the app routes to an existing
+  Windows-signed virtual audio cable's render endpoint, detects known cable names (VB-Audio/VB-Cable, VoiceMeeter,
+  Virtual Audio Cable) via `cpal` input enumeration, offers one-click **Use as microphone** when a cable is detected,
+  refreshes the list on open and persists the choice; it does not ship or install a driver. The experimental
+  clean-room native driver (FR-002 Option B) in `sinks/win-vmic/` is not required for this path: it compiles and is
+  test-signed but not installed/hardware-verified, cannot load with Secure Boot on without Microsoft
+  attestation/WHQL signing + EV certificate, and its capture endpoint is not selectable in the GUI/CLI; the host
+  does publish decoded PCM to the driver's shared-memory ring when its directory exists. The meeting app's own
+  microphone selection (the cable's capture endpoint) remains a manual step. A missing or restarted cable during a
+  session surfaces the `cpal` stream error and degrades to `Not routed`; video keeps running. Conferencing-app
+  checks (Teams/Zoom/Discord/Meet, OBS/Audacity, browser WebRTC) require a real Windows 11 machine with a signed
+  cable installed and are not covered by automated tests.
 - **Live level / stream errors**: `snapshot.audio_status` is refreshed by the host session thread at most every
   100 ms (guarded by `ui_state.is_some()`), so the level bar and error banner update at roughly 10 Hz regardless of
   how fast video packets wake the socket read. Zero audio frames while the sender reports mic on for more than 3 s

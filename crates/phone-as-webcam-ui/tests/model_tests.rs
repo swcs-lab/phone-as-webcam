@@ -226,6 +226,7 @@ fn last_button_formatting() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn microphone_targets_are_labelled_first_and_persisted() {
     let cable = mic_device(
         "CABLE Input (VB-Audio Virtual Cable)",
@@ -247,11 +248,85 @@ fn microphone_targets_are_labelled_first_and_persisted() {
     );
     assert_eq!(
         audio_choice_label(&choices[2], &[speakers.clone(), cable.clone()]),
-        "Virtual cable → phone-as-webcam Microphone (CABLE Input (VB-Audio Virtual Cable))"
+        "Microphone: CABLE Input (VB-Audio Virtual Cable) → CABLE Output (VB-Audio Virtual Cable)"
+    );
+    assert_eq!(
+        suggested_microphone_choice(&[speakers.clone(), cable.clone()]),
+        Some(AudioChoice::Device(cable.name.clone()))
+    );
+    assert_eq!(
+        suggested_microphone_choice(std::slice::from_ref(&speakers)),
+        None
+    );
+    assert!(!is_microphone_route(
+        &AudioChoice::None,
+        &[speakers.clone(), cable.clone()]
+    ));
+    assert!(!is_microphone_route(
+        &AudioChoice::Default,
+        &[speakers.clone(), cable.clone()]
+    ));
+    assert!(is_microphone_route(
+        &choices[2],
+        &[speakers.clone(), cable.clone()]
+    ));
+    // `Default` is a microphone route only when the system default itself is
+    // a microphone-capable cable endpoint.
+    let default_cable = AudioDeviceInfo {
+        is_default: true,
+        ..cable.clone()
+    };
+    assert!(is_microphone_route(
+        &AudioChoice::Default,
+        &[speakers.clone(), default_cable.clone()]
+    ));
+    assert_eq!(
+        audio_choice_label(
+            &AudioChoice::Device(default_cable.name.clone()),
+            &[speakers.clone(), default_cable]
+        ),
+        "Microphone: CABLE Input (VB-Audio Virtual Cable) → CABLE Output (VB-Audio Virtual Cable) (system default)"
+    );
+
+    // With two cables, the one-click suggestion and the capture hint must name
+    // the same cable: the system default cable wins over the first listed one.
+    let cable_a = mic_device(
+        "CABLE-A Input (VB-Audio Cable A)",
+        "CABLE-A Output (VB-Audio Cable A)",
+    );
+    let cable_b = AudioDeviceInfo {
+        is_default: true,
+        ..mic_device(
+            "CABLE-B Input (VB-Audio Cable B)",
+            "CABLE-B Output (VB-Audio Cable B)",
+        )
+    };
+    let two_cables = vec![speakers.clone(), cable_a, cable_b.clone()];
+    assert_eq!(
+        suggested_microphone_choice(&two_cables),
+        Some(AudioChoice::Device(cable_b.name.clone()))
+    );
+    assert_eq!(
+        microphone_capture_hint(&AudioChoice::None, &two_cables, None),
+        "CABLE-B Output (VB-Audio Cable B)"
+    );
+    assert_eq!(
+        microphone_capture_hint(&AudioChoice::Default, &two_cables, None),
+        "CABLE-B Output (VB-Audio Cable B)"
     );
 
     let hint = microphone_capture_hint(&choices[2], &[speakers.clone(), cable.clone()], None);
     assert_eq!(hint, "CABLE Output (VB-Audio Virtual Cable)");
+    // Before connecting with System default selected, the hint still names the
+    // detected cable's capture endpoint instead of a generic placeholder.
+    assert_eq!(
+        microphone_capture_hint(
+            &AudioChoice::Default,
+            &[speakers.clone(), cable.clone()],
+            None
+        ),
+        "CABLE Output (VB-Audio Virtual Cable)"
+    );
     let status = audio_status(&cable.name, true);
     assert_eq!(
         microphone_capture_hint(&AudioChoice::Default, &[], Some(&status)),

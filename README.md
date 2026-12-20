@@ -35,7 +35,7 @@ original application.
 - `crates/phone-as-webcam-ui` — desktop GUI built with **nsh 0.10** (connection/format/audio selection with microphone-route guidance, live NV12 GPU preview, persistent phone battery readout, honest mic status + level bar, passcode modal, camera/format/zoom/focus/mirror/flash controls, stats/activity log)
 - `sinks/win-vcam-mf` — Windows 11 **Media Foundation virtual camera** (`MFCreateVirtualCamera` software camera source, shown as `phone-as-webcam (Windows Virtual Camera)`) consuming the host's cross-session file-backed NV12 mirror; visible to MF/WinRT apps (Windows Camera, Chromium/Chrome/Discord/Teams) and DirectShow apps via the FrameServer proxy. One-time elevated setup (Program Files DLL + HKLM COM class + `C:\ProgramData\phone-as-webcam\shm` IPC dir) plus a per-user camera registration; see its README
 - `sinks/win-vcam` - legacy Windows **DirectShow** virtual camera `phone-as-webcam Virtual Camera` consuming the per-user NV12 SHM mapping (per-user HKCU registration, no admin/driver required; Windows 10/older fallback)
-- `sinks/win-vmic` - FR-002 Option B clean-room Windows virtual audio capture driver (`phone-as-webcam Microphone`) reading the host's cross-session PCM ring: compiled with the NuGet WDK, INF passes `inf2cat`, and a test-signed package is built; **not yet installed or hardware-verified** (test-signing needs Secure Boot off + admin + reboot). See its README/VERIFICATION
+- `sinks/win-vmic` - experimental FR-002 Option B clean-room Windows virtual audio capture driver (`phone-as-webcam Microphone`) reading the host's cross-session PCM ring: compiled with the NuGet WDK, INF passes `inf2cat`, and a test-signed package is built; **not installed or hardware-verified** and **not needed** for the primary virtual-cable microphone path. Loading on retail Windows with Secure Boot on requires Microsoft attestation/WHQL signing (EV certificate + Partner Center). See its README/VERIFICATION
 - `android/` — clean-room **Android sender** app (`phone-as-webcam`, package `dev.phoneaswebcam.sender`): DNS-SD/UDP/ADB discovery, TCP 4697/4699 session with `0x17` passcode gating, Camera2 + EGL + `MediaCodec` H.264/HEVC, 48 kHz Opus via `AudioRecord` + libopus JNI, controls/telemetry, foreground service + native UI. See `android/README.md` and `docs/ANDROID_IMPLEMENTATION_PLAN.md`.
 - `tools/wire-probe` — Phase 0 capture/probe CLI
 - `tools/ask-antigravity.ps1` — Antigravity Gemini Helium xhigh verifier helper
@@ -135,36 +135,38 @@ cargo run -p phone-as-webcam-host -- discover --connect-uid <32-hex-UID> --disco
 
 ### Use the phone as a microphone
 
-The host does not currently ship a signed kernel audio driver; it routes decoded phone audio to
-an existing virtual audio cable's **render** endpoint, and your meeting/recording app selects that
-cable's **capture** endpoint as its microphone. A clean-room native driver
-(`phone-as-webcam Microphone`) lives in [`sinks/win-vmic`](sinks/win-vmic/README.md): it compiles
-and test-signs locally, but is **not installed or hardware-verified yet** and Windows will not
-show that device until the package is installed on a test machine (test-signing requires disabling
-Secure Boot, enabling `testsigning`, admin install and a reboot — see its README; production use
-requires Microsoft attestation/WHQL signing). The host automatically publishes decoded PCM to
-`C:\ProgramData\phone-as-webcam\audio` once the installer creates that directory (or
-`PHONE_AS_WEBCAM_AUDIO_SHM_DIR` is set).
+This is the primary microphone path and works with **Secure Boot left on** — no new kernel driver
+or Microsoft driver signing is needed. The host routes decoded phone audio to an existing
+Windows-signed virtual audio cable's **render** endpoint, and your meeting/recording app selects
+that cable's **capture** endpoint as its microphone. The host never downloads or installs a
+driver; you install the cable's signed driver once. (The experimental clean-room native driver in
+[`sinks/win-vmic`](sinks/win-vmic/README.md) is not needed for this path: it compiles and
+test-signs locally, but is not installed or hardware-verified and would need Microsoft
+attestation/WHQL signing to load on retail Windows with Secure Boot on.)
 
-1. Install a virtual audio cable on Windows (for example **VB-Cable**, **VoiceMeeter**, or
-   **Virtual Audio Cable**). The host never downloads or installs drivers silently.
+1. Install a Windows-signed virtual audio cable (for example **VB-Cable**, **VoiceMeeter**, or
+   **Virtual Audio Cable**). Their signed drivers work with Secure Boot enabled; the host never
+   downloads or installs drivers silently.
 2. Run `cargo run -p phone-as-webcam-host -- audio-devices` and look for a line tagged
    `[microphone]`, such as `CABLE Input (VB-Audio Virtual Cable) [microphone]`, with the
    suggested `meeting-app microphone: CABLE Output (VB-Audio Virtual Cable)` underneath.
-3. Select that device. In the GUI open **Audio & microphone**: microphone-capable routes are
-   listed first as `Virtual cable → phone-as-webcam Microphone (<device>)`; the choice is
-   remembered between sessions. For the CLI pass a unique substring, for example
-   `--audio-output "CABLE Input"`. If the saved device disappears the GUI falls back to
-   System default and tells you why.
+3. Select that device. In the GUI, the **Audio & microphone** panel detects a cable and offers a
+   one-click **Use as microphone** button; the **Audio output** dropdown lists microphone routes
+   first as `Microphone: CABLE Input (...) → CABLE Output (...)`, refreshes when opened, and
+   remembers the choice between sessions. For the CLI pass a unique substring, for example
+   `--audio-output "CABLE Input"`. At session start the host logs the route and the capture
+   endpoint to pick in the meeting app, or a tip naming an available microphone route. If the
+   saved device disappears the GUI falls back to System default and tells you why.
 4. In Zoom, Teams, Discord, Google Meet, OBS or Audacity, choose the cable's **capture**
    endpoint (for example `CABLE Output (VB-Audio Virtual Cable)`) as the microphone.
 5. Connect the phone, turn **Phone microphone** on, and check the status line (`Mic live ·
    <route>`) and the **Test level** bar while speaking. `Mic muted`, `Microphone unavailable`
    (with the reason) and `Not routed` are shown instead of a misleading ON state.
 
-No cable installed? Speakers/headphones still work unchanged; the GUI shows a setup checklist,
-supported cable options and a **Rescan** button without pretending the phone is a system
-microphone. Audio route changes require reconnecting (the selector is locked while streaming).
+No cable installed? Speakers/headphones still work unchanged; the GUI shows a setup checklist
+(supported signed cable options, Secure Boot can stay on, the render/capture endpoints to pick)
+and a **Rescan** button without pretending the phone is a system microphone. Audio route changes
+require reconnecting (the selector is locked while streaming).
 
 Phase 0 capture probe:
 
@@ -179,14 +181,17 @@ fallback, mid-stream resolution/parameter-set/timestamp epoch resync, 48 kHz/dev
 playback with drift control, triple-buffered NV12 SHM publisher + cross-session mirror, the
 Windows 11 Media Foundation virtual camera (`phone-as-webcam (Windows Virtual Camera)`), the
 legacy DirectShow virtual camera (`phone-as-webcam Virtual Camera`), and the nsh desktop GUI.
-Microphone routing into meeting apps is built around virtual-cable detection and guidance:
-the host identifies virtual audio cable render endpoints, labels them as microphone routes,
-guides setup when none is installed, persists the chosen route, shows honest mic status with
-a live level bar, and degrades to `Not routed` on output errors. A third-party virtual audio
-cable (e.g. VB-Cable) is still required for a working input endpoint today; the native virtual
-audio device (FR-002 Option B) in `sinks/win-vmic` compiles, passes `inf2cat` and is test-signed,
-but has not yet been installed or hardware-verified. The built-in audio output also plays to any
-`cpal` output device (selectable in the GUI or `--audio-output`).
+Microphone routing into meeting apps is built around virtual-cable detection and guidance
+(FR-002 Option A, the primary path — Secure Boot stays on): the host identifies virtual audio
+cable render endpoints, labels them as microphone routes with their paired capture endpoint,
+offers one-click routing when a cable is detected, guides setup when none is installed, persists
+the chosen route, shows honest mic status with a live level bar, and degrades to `Not routed` on
+output errors. A Windows-signed third-party virtual audio cable (e.g. VB-Cable) is still required
+for a working input endpoint today; the experimental native virtual audio device (FR-002 Option B)
+in `sinks/win-vmic` compiles, passes `inf2cat` and is test-signed, but has not been installed or
+hardware-verified and would need Microsoft attestation/WHQL signing to run with Secure Boot on.
+The built-in audio output also plays to any `cpal` output device (selectable in the GUI or
+`--audio-output`).
 The desktop host shows the phone battery percentage persistently while connected (`0x10`
 button 13, low/critical labels and a stale indicator after 5 s) without any sender change, and
 Android orientation detection follows device gravity sensors even when auto-rotate is off or

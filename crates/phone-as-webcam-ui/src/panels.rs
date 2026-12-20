@@ -8,9 +8,9 @@ use phone_as_webcam_host::UiPhase;
 use crate::controller::Ui;
 use crate::model::{
     audio_choice_label, audio_choices, format_entry_label, has_microphone_target,
-    microphone_capture_hint, microphone_status, truncate_label, ClientState, MicObservation,
-    MicState, MicStatus, DEFAULT_ENDPOINT, SHM_HINT, SHM_NAME, SIDEBAR_MIN_W, ZOOM_STEP,
-    ZOOM_TRACK_W,
+    is_microphone_route, microphone_capture_hint, microphone_status, suggested_microphone_choice,
+    truncate_label, AudioChoice, ClientState, MicObservation, MicState, MicStatus,
+    DEFAULT_ENDPOINT, SHM_HINT, SHM_NAME, SIDEBAR_MIN_W, ZOOM_STEP, ZOOM_TRACK_W,
 };
 use crate::widgets::{action_button, field_label, hint_text, panel, text_input, toggle_button};
 
@@ -582,6 +582,7 @@ fn build_microphone_panel(ui: &Ui) -> View {
     let u_detail = ui.clone();
     let u_guide = ui.clone();
     let u_rescan = ui.clone();
+    let u_use = ui.clone();
     panel("Audio & microphone")
         .child(
             view()
@@ -641,30 +642,74 @@ fn build_microphone_panel(ui: &Ui) -> View {
                 let choice = u_guide.audio_choice.get();
                 let audio_status = u_guide.audio_status.get();
                 let capture = microphone_capture_hint(&choice, &devices, audio_status.as_ref());
-                vec![
-                    hint_text(format!(
+                let route_selected = is_microphone_route(&choice, &devices);
+                let active = u_guide.active.get();
+                let mut rows = Vec::new();
+                if !route_selected && !active {
+                    if let Some(AudioChoice::Device(name)) =
+                        suggested_microphone_choice(&devices)
+                    {
+                        rows.push(
+                            text(format!("Virtual cable detected: {name}"))
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().foreground)
+                                .into_element(),
+                        );
+                        let use_ui = u_use.clone();
+                        rows.push(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    action_button("Use as microphone", true)
+                                        .h(px(28.0))
+                                        .px(px(10.0))
+                                        .on_press(move || use_ui.use_microphone_route()),
+                                )
+                                .child(hint_text("or pick it in Audio output above"))
+                                .into_element(),
+                        );
+                    }
+                }
+                let tip = if route_selected {
+                    format!(
                         "Tip: in Zoom, Teams, Discord or Google Meet choose “{capture}” as the microphone."
-                    ))
-                    .into_element(),
-                ]
+                    )
+                } else if active {
+                    format!(
+                        "Not routed to a microphone. Disconnect, select the virtual cable under Audio output, reconnect, then choose “{capture}” as the microphone in your meeting app."
+                    )
+                } else {
+                    format!(
+                        "After selecting the route, choose “{capture}” as the microphone in Zoom, Teams, Discord or Google Meet."
+                    )
+                };
+                rows.push(hint_text(tip).into_element());
+                rows
             } else {
                 vec![
-                    text("No microphone output found.")
+                    text("No virtual audio cable found.")
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || theme().foreground)
                         .into_element(),
                     hint_text(
-                        "To use your phone as a system microphone, install a virtual audio cable (for example VB-Cable or VoiceMeeter), then press Rescan. Speakers/headphones still work without one.",
+                        "1. Install a Windows-signed virtual audio cable such as VB-Cable, VoiceMeeter or Virtual Audio Cable. Secure Boot can stay on — the cable's signed driver is already trusted by Windows. The host never downloads or installs drivers.",
                     )
                     .into_element(),
                     hint_text(
-                        "In Zoom, Teams, Discord or Google Meet, choose the cable's capture endpoint (for example CABLE Output) as the microphone.",
+                        "2. Press Rescan, then select the cable's render endpoint (for example CABLE Input) under Audio output.",
+                    )
+                    .into_element(),
+                    hint_text(
+                        "3. In Zoom, Teams, Discord, Google Meet or OBS, choose the cable's capture endpoint (for example CABLE Output) as the microphone. Speakers/headphones still work without a cable.",
                     )
                     .into_element(),
                     {
                         let rescan_ui = u_rescan.clone();
-                        action_button("Rescan", false)
+                        action_button("Rescan", true)
                             .on_press(move || rescan_ui.refresh_audio(true))
                             .into_element()
                     },

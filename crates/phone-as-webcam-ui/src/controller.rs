@@ -21,11 +21,12 @@ use phone_as_webcam_proto::FormatEntry;
 use crate::backend::{Backend, Completion};
 use crate::model::{
     app_started, audio_choice_label, audio_output_summary_label, battery_display, codec_name,
-    focus_auto_command, focus_tap_command, format_elapsed, format_label, normalize_preview_point,
-    parse_audio_choice, serialize_audio_choice, zoom_from_track_x, AudioChoice, BatteryDisplay,
-    ClientState, ConnectForm, RateMeter, SelectedInfo, BUTTON_AE_AWB_LOCK, BUTTON_FLASH,
-    BUTTON_MIC, BUTTON_MIRROR, BUTTON_NEXT_CAMERA, BUTTON_SELECT_CAMERA, BUTTON_ZOOM,
-    DEFAULT_ENDPOINT, PREVIEW_H, PREVIEW_W, ZOOM_MAX, ZOOM_TRACK_W,
+    focus_auto_command, focus_tap_command, format_elapsed, format_label, is_microphone_route,
+    normalize_preview_point, parse_audio_choice, serialize_audio_choice,
+    suggested_microphone_choice, zoom_from_track_x, AudioChoice, BatteryDisplay, ClientState,
+    ConnectForm, RateMeter, SelectedInfo, BUTTON_AE_AWB_LOCK, BUTTON_FLASH, BUTTON_MIC,
+    BUTTON_MIRROR, BUTTON_NEXT_CAMERA, BUTTON_SELECT_CAMERA, BUTTON_ZOOM, DEFAULT_ENDPOINT,
+    PREVIEW_H, PREVIEW_W, ZOOM_MAX, ZOOM_TRACK_W,
 };
 
 #[derive(Debug, Default)]
@@ -163,6 +164,21 @@ impl Ui {
         };
         ui.refresh_audio(false);
         ui.restore_audio_choice();
+        let devices = ui.audio_devices.get_untracked();
+        let choice = ui.audio_choice.get_untracked();
+        if let Some(detected) = suggested_microphone_choice(&devices) {
+            if !is_microphone_route(&choice, &devices) {
+                if let AudioChoice::Device(name) = detected {
+                    ui.log(format!(
+                        "Virtual audio cable detected: {name} — choose it as the audio output (or press Use as microphone) to route the phone into meeting apps."
+                    ));
+                }
+            }
+        } else if ui.audio_error.get_untracked().is_none() {
+            ui.log(
+                "No virtual audio cable detected — speakers/headphones still work; install a signed virtual cable (for example VB-Cable) to use the phone as a microphone.",
+            );
+        }
         ui.log("Ready. Enter the phone's TCP endpoint and press Connect.");
         ui
     }
@@ -298,13 +314,36 @@ impl Ui {
         }
     }
 
-    /// Toggles the audio output dropdown (only while disconnected).
+    /// Toggles the audio output dropdown (only while disconnected). Opening it
+    /// re-enumerates devices so a virtual cable installed meanwhile appears
+    /// without a manual Refresh.
     pub fn toggle_audio_list(&self) {
         if self.active.get_untracked() {
             self.log("Audio output can only be changed while disconnected");
             return;
         }
-        self.audio_open.update(|open| *open = !*open);
+        let opening = !self.audio_open.get_untracked();
+        if opening {
+            self.refresh_audio(false);
+        }
+        self.audio_open.set(opening);
+    }
+
+    /// One-click setup when a virtual audio cable is detected: selects its
+    /// render endpoint as the host audio output (only while disconnected).
+    pub fn use_microphone_route(&self) {
+        if self.active.get_untracked() {
+            self.log("Audio output can only be changed while disconnected");
+            return;
+        }
+        self.refresh_audio(false);
+        let devices = self.audio_devices.get_untracked();
+        match suggested_microphone_choice(&devices) {
+            Some(choice) => self.set_audio_choice(choice),
+            None => self.log(
+                "No virtual audio cable detected; install one (for example VB-Cable) and press Rescan",
+            ),
+        }
     }
 
     /// Selects an audio output choice and closes the dropdown.

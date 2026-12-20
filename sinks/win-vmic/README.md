@@ -23,13 +23,14 @@
 
 ## Goal
 
-Today FR-002 Option A only routes the host's decoded phone audio through
-`cpal` to an existing **third-party** virtual audio cable (VB-Cable etc.); the
-user must install and configure that cable themselves and Windows shows the
-cable's name, not ours.
+FR-002 Option A (the primary, supported path) routes the host's decoded phone
+audio through `cpal` to an existing **third-party** Windows-signed virtual audio
+cable (VB-Cable etc.); the user installs that signed cable once and Windows
+shows the cable's name, with Secure Boot left on.
 
-Option B (this project) is the end-state: a clean-room, signed Windows audio
-driver that itself provides a **real MMDevice/WASAPI capture endpoint** named
+Option B (this project, experimental and not required for Option A) would be
+a clean-room Windows audio driver that itself provides a **real
+MMDevice/WASAPI capture endpoint** named
 `phone-as-webcam Microphone`, selectable directly in Windows Sound settings,
 Voice Recorder, OBS/Audacity, browsers/WebRTC and conferencing apps. The host
 publishes decoded 48 kHz mono PCM into a cross-session file-backed shared

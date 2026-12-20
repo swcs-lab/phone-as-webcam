@@ -116,6 +116,39 @@ pub fn has_microphone_target(devices: &[AudioDeviceInfo]) -> bool {
     devices.iter().any(|device| device.microphone_capable)
 }
 
+/// The detected microphone-capable output to suggest: prefer the system
+/// default cable when it is one, otherwise the first microphone-capable
+/// output. Shared by the one-click action and the capture-endpoint hint so
+/// both always refer to the same cable.
+fn preferred_microphone_device(devices: &[AudioDeviceInfo]) -> Option<&AudioDeviceInfo> {
+    devices
+        .iter()
+        .find(|device| device.is_default && device.microphone_capable)
+        .or_else(|| devices.iter().find(|device| device.microphone_capable))
+}
+
+/// Suggested output choice that can act as a system microphone (a virtual
+/// cable render endpoint paired with a capture endpoint).
+#[must_use]
+pub fn suggested_microphone_choice(devices: &[AudioDeviceInfo]) -> Option<AudioChoice> {
+    preferred_microphone_device(devices).map(|device| AudioChoice::Device(device.name.clone()))
+}
+
+/// Whether `choice` already targets a microphone-capable output. `Default`
+/// counts only when the enumerated system default is itself microphone-capable.
+#[must_use]
+pub fn is_microphone_route(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> bool {
+    match choice {
+        AudioChoice::None => false,
+        AudioChoice::Default => devices
+            .iter()
+            .any(|device| device.is_default && device.microphone_capable),
+        AudioChoice::Device(name) => devices
+            .iter()
+            .any(|device| device.name == *name && device.microphone_capable),
+    }
+}
+
 /// All audio choices for a dropdown: None, Default, then microphone-capable
 /// devices first, then the remaining enumerated devices.
 pub fn audio_choices(devices: &[AudioDeviceInfo]) -> Vec<AudioChoice> {
@@ -142,10 +175,13 @@ pub fn audio_choice_label(choice: &AudioChoice, devices: &[AudioDeviceInfo]) -> 
         AudioChoice::None | AudioChoice::Default => choice.label(),
         AudioChoice::Device(name) => match devices.iter().find(|device| device.name == *name) {
             Some(device) if device.microphone_capable => format!(
-                "Virtual cable → phone-as-webcam Microphone ({}{})",
-                name,
+                "Microphone: {name} → {}{}",
+                device
+                    .microphone_capture
+                    .as_deref()
+                    .unwrap_or("capture endpoint"),
                 if device.is_default {
-                    ", system default"
+                    " (system default)"
                 } else {
                     ""
                 }
@@ -168,15 +204,21 @@ pub fn microphone_capture_hint(
     if let Some(capture) = audio_status.and_then(|status| status.microphone_capture.as_deref()) {
         return capture.to_owned();
     }
-    match choice {
-        AudioChoice::Device(name) => devices
+    if let AudioChoice::Device(name) = choice {
+        if let Some(capture) = devices
             .iter()
-            .find(|device| device.name == *name)
+            .find(|device| device.name == *name && device.microphone_capable)
             .and_then(|device| device.microphone_capture.as_deref())
-            .unwrap_or("the cable's capture endpoint (for example CABLE Output)")
-            .to_owned(),
-        _ => "the cable's capture endpoint (for example CABLE Output)".to_owned(),
+        {
+            return capture.to_owned();
+        }
     }
+    // No live route yet: suggest the paired capture endpoint of the same
+    // preferred cable the one-click action would select.
+    preferred_microphone_device(devices)
+        .and_then(|device| device.microphone_capture.as_deref())
+        .unwrap_or("the cable's capture endpoint (for example CABLE Output)")
+        .to_owned()
 }
 
 /// Microphone status shown in the Audio & microphone panel.
