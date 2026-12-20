@@ -1,3 +1,6 @@
+# Pinned below the 2026-12-15 nightly: that toolchain's Windows std imports
+# WaitOnAddress from vertdll.dll, which crashes with STATUS_ACCESS_VIOLATION
+# at startup on Windows 11 build 26100.4520. Revisit once upstream fixes it.
 [toolchain]
-channel = "nightly-2026-12-15"
+channel = "nightly-2026-08-21"
 components = ["rustfmt", "clippy"]

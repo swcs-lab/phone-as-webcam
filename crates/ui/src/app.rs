@@ -98,12 +98,10 @@ pub fn App() -> impl IntoElement {
     // send Stop and wait briefly for the session thread to finish.
     let ui_quit = ui.clone();
     desktop::on_app_quit(move || {
-        // The quit callback is FnMut, so each invocation needs its own handle.
-        #[allow(clippy::redundant_clone)]
-        let ui_quit = ui_quit.clone();
-        async move {
-            ui_quit.shutdown();
-        }
+        // `shutdown` is synchronous and idempotent, so call it in place and
+        // return an already-ready future instead of cloning a handle per call.
+        ui_quit.shutdown();
+        std::future::ready(())
     });
 
     let ui_build = ui;
