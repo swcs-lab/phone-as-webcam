@@ -48,9 +48,10 @@ commit_parsers = [
   # CI & Maintenance
   { message = "^(?:ci|chore|build|style|deps)", group = "<!-- 7 -->CI & Maintenance" },
 
-  # Skip GitHub merge commits so their individual PR commits are grouped instead
+  # Skip GitHub/git merge commits so their individual commits are grouped instead
   { message = "^Merge pull request #", skip = true },
   { message = "^Merge branch ", skip = true },
+  { message = "^Merge remote-tracking branch ", skip = true },
 
   # Fallback for remaining commits
   { message = ".*", group = "<!-- 7 -->CI & Maintenance" },
