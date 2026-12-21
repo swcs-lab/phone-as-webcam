@@ -223,7 +223,7 @@ pub fn new_ui_session(endpoint: impl Into<String>) -> (UiHandle, UiRuntime) {
     }));
     let preview = PreviewHub::new();
     let handle = UiHandle {
-        state: state.clone(),
+        state: Arc::clone(&state),
         preview: preview.clone(),
         commands: command_tx,
     };
@@ -246,7 +246,7 @@ pub(crate) fn update_state(
 }
 
 pub(crate) fn state_handle(runtime: Option<&UiRuntime>) -> Option<Arc<Mutex<UiSnapshot>>> {
-    runtime.map(|ui| ui.state.clone())
+    runtime.map(|ui| Arc::clone(&ui.state))
 }
 
 pub(crate) fn preview_handle(runtime: Option<&UiRuntime>) -> Option<PreviewHub> {

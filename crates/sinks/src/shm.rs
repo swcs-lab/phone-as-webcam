@@ -2193,7 +2193,7 @@ mod tests {
         let publisher = ShmFramePublisher::create(&name, width, height).unwrap();
         let reader = ShmFrameReader::open(&name).unwrap();
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let writer_done = done.clone();
+        let writer_done = Arc::clone(&done);
         let total_frames: u32 = 300;
         let writer = std::thread::spawn(move || {
             let mut publisher = publisher;

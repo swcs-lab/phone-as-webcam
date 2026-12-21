@@ -106,7 +106,7 @@ pub fn App() -> impl IntoElement {
 
     let ui_build = ui;
     let slot_build = preview_slot;
-    let content = move || build_root(ui_build.clone(), slot_build.clone());
+    let content = move || build_root(ui_build.clone(), Arc::clone(&slot_build));
     app_window().id("main").title(APP_TITLE).content(content)
 }
 
@@ -249,7 +249,7 @@ fn build_preview(ui: &Ui, slot: Arc<PreviewSlot>) -> View {
                 .prop("tick", move || {
                     nsh_core::JsonValue::from(i64::try_from(u_tick.tick.get()).unwrap_or(i64::MAX))
                 })
-                .renderer(move || Nv12Renderer::new(slot.clone())),
+                .renderer(move || Nv12Renderer::new(Arc::clone(&slot))),
         )
         .child(when(
             move || !u_placeholder_cond.has_preview.get(),

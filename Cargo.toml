@@ -33,7 +33,7 @@ panic = "deny"
 dbg_macro = "deny"
 panicking_unwrap = "deny"
 implicit_clone = "deny"
-perf = "deny"
+perf = { level = "deny", priority = -1 }
 large_types_passed_by_value = "deny"
 large_futures = "deny"
 trivially_copy_pass_by_ref = "deny"

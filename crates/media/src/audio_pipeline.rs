@@ -184,7 +184,7 @@ impl PcmQueue {
 
     #[must_use]
     pub fn counters(&self) -> Arc<AudioQueueCounters> {
-        self.counters.clone()
+        Arc::clone(&self.counters)
     }
 
     /// Push decoded PCM samples. When the queue is full the oldest samples are
@@ -414,7 +414,7 @@ impl AudioPipeline {
         }
         let atomics = Arc::new(PipelineAtomics::default());
         let monitor = AudioPipelineMonitor {
-            atomics: atomics.clone(),
+            atomics: Arc::clone(&atomics),
             queue: queue.counters(),
         };
         Ok((

@@ -135,7 +135,7 @@ pub fn spawn_writer(mut stream: TcpStream) -> (TxHandle, JoinHandle<()>) {
         wake: Condvar::new(),
     });
     let handle = TxHandle {
-        shared: shared.clone(),
+        shared: Arc::clone(&shared),
     };
     let join = thread::spawn(move || loop {
         let frame = {
