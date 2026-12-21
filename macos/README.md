@@ -26,6 +26,8 @@ TCP 4697/4698/4699, 4-byte frame header).
 | `macos/app` | Native AppKit front-end `Outpaw Webcam.app`: launches the bundled host, shows the live preview from `/phone_as_webcam_preview_v1`, sends controls over stdin, shows status and requests activation of the bundled camera system extension (`OSSystemExtensionRequest`). |
 | `macos/build.sh` | Builds all components and assembles `macos/build/Outpaw Webcam.app`. |
 | `macos/install.sh` | Installs the app to `/Applications` and the HAL plug-in to `/Library/Audio/Plug-Ins/HAL`, then restarts `coreaudiod`. |
+| `macos/package-dmg.sh` | Packages the assembled app and HAL plug-in into a release DMG. |
+| `macos/install-from-dmg.command` | Installer script included inside the release DMG. |
 
 ## Prerequisites (Mac test machine)
 
@@ -62,6 +64,8 @@ Optional environment variables:
   (e.g. a copy of `macos/app/OutpawWebcam.entitlements` with `TEAMID` replaced
   by your team ID and paired with a provisioning profile).
 - `CARGO_TARGET_DIR` - reuse an existing Cargo target directory.
+- `PAW_ARCHS="arm64 x86_64"` - build a universal binary for Apple Silicon and Intel Macs (requires both Rust targets; the app, camera extension, feeder and HAL plug-in are each `lipo`'d).
+- `PAW_MARKETING_VERSION` / `PAW_BUILD_NUMBER` - set the version fields in the app, extension and HAL plug-in Info.plists.
 
 The script builds:
 
@@ -72,6 +76,24 @@ The script builds:
 - `macos/build/Outpaw Webcam.app` containing the host binary, `paw-camera-feed`,
   the Swift app and the system extension under
   `Contents/Library/SystemExtensions/`.
+
+## Release DMG
+
+GitHub releases publish a universal DMG (`phone-as-webcam-<version>-macos-universal.dmg`, arm64 + x86_64) containing:
+
+- `Outpaw Webcam.app` (GUI, bundled host CLI, camera feeder, camera system extension)
+- `OutpawMic.driver` (HAL microphone plug-in)
+- `Install Outpaw Webcam.command` (copies both to `/Applications` and `/Library/Audio/Plug-Ins/HAL`)
+- an `Applications` shortcut and `LICENSE`/`README.md`
+
+Build and package locally with:
+
+```bash
+PAW_ARCHS="arm64 x86_64" PAW_MARKETING_VERSION=0.5.1 bash macos/build.sh
+PAW_MARKETING_VERSION=0.5.1 PAW_REQUIRE_UNIVERSAL=1 bash macos/package-dmg.sh
+```
+
+Without Apple Developer ID signing and notarization, macOS Gatekeeper blocks the app on first launch; open **System Settings → Privacy & Security → Open Anyway** after mounting the DMG. The camera system extension still requires a signed/provisioned Developer ID build to activate.
 
 ## Install
 

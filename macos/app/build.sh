@@ -20,7 +20,13 @@
 #                       macos/host/phone-as-webcam
 #                     and otherwise keeps an already embedded host binary.
 #   SWIFTC            Swift compiler (default: swiftc)
+#   PAW_ARCHS         Space-separated architectures (default: host arch, e.g.
+#                     "arm64", "x86_64" or "arm64 x86_64"); multiple slices are
+#                     lipo'd into a universal binary.
+#   PAW_MARKETING_VERSION  CFBundleShortVersionString override.
+#   PAW_BUILD_NUMBER       CFBundleVersion override.
 #   MACOS_MIN         Deployment target (default: 12.3)
+#   PAW_TEAM_ID       Team ID substituted for TEAMID in the entitlements.
 #   CODESIGN_IDENTITY Optional codesign identity; when set, the host binary (if
 #                     present) and the app bundle are signed with it.
 #
@@ -56,18 +62,24 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-SWIFTC="${SWIFTC:-swiftc}"
 MACOS_MIN="${MACOS_MIN:-12.3}"
 EXECUTABLE_NAME="OutpawWebcam"
-ARCH="$(uname -m)"
-TARGET="${ARCH}-apple-macos${MACOS_MIN}"
+ARCHS="${PAW_ARCHS:-$(uname -m)}"
+
+if [ -n "${SWIFTC:-}" ]; then
+    read -r -a SWIFTC_CMD <<< "$SWIFTC"
+elif command -v xcrun >/dev/null 2>&1; then
+    SWIFTC_CMD=(xcrun --sdk macosx swiftc)
+else
+    SWIFTC_CMD=(swiftc)
+fi
 
 CONTENTS="$APP_OUT/Contents"
 MACOS_CONTENTS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 
-if ! command -v "$SWIFTC" >/dev/null 2>&1; then
-    echo "error: $SWIFTC not found. Install Xcode Command Line Tools (xcode-select --install)." >&2
+if ! command -v "${SWIFTC_CMD[0]}" >/dev/null 2>&1; then
+    echo "error: ${SWIFTC_CMD[0]} not found. Install Xcode Command Line Tools (xcode-select --install)." >&2
     exit 1
 fi
 
@@ -94,24 +106,45 @@ for source in "${SOURCES[@]}"; do
     fi
 done
 
-echo "[app] compiling $EXECUTABLE_NAME ($TARGET)"
-"$SWIFTC" \
-    -O \
-    -swift-version 5 \
-    -target "$TARGET" \
-    -import-objc-header "$SCRIPT_DIR/paw_atomic.h" \
-    -framework AppKit \
-    -framework Foundation \
-    -framework CoreGraphics \
-    -framework QuartzCore \
-    -framework SystemExtensions \
-    -o "$MACOS_CONTENTS/$EXECUTABLE_NAME" \
-    "${SOURCES[@]}"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/paw-app.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+BINARIES=()
+for ARCH in $ARCHS; do
+    TARGET="${ARCH}-apple-macos${MACOS_MIN}"
+    OUT_BIN="$TMP_DIR/${EXECUTABLE_NAME}-${ARCH}"
+    echo "[app] compiling $EXECUTABLE_NAME ($TARGET)"
+    "${SWIFTC_CMD[@]}" \
+        -O \
+        -swift-version 5 \
+        -target "$TARGET" \
+        -import-objc-header "$SCRIPT_DIR/paw_atomic.h" \
+        -framework AppKit \
+        -framework Foundation \
+        -framework CoreGraphics \
+        -framework QuartzCore \
+        -framework SystemExtensions \
+        -o "$OUT_BIN" \
+        "${SOURCES[@]}"
+    BINARIES+=("$OUT_BIN")
+done
+
+if [ ${#BINARIES[@]} -gt 1 ]; then
+    lipo -create "${BINARIES[@]}" -output "$MACOS_CONTENTS/$EXECUTABLE_NAME"
+else
+    cp "${BINARIES[0]}" "$MACOS_CONTENTS/$EXECUTABLE_NAME"
+fi
 chmod +x "$MACOS_CONTENTS/$EXECUTABLE_NAME"
 
 # ---- 2. Info.plist and PkgInfo ---------------------------------------------
 echo "[app] writing Info.plist"
 cp "$SCRIPT_DIR/Info.plist" "$CONTENTS/Info.plist"
+if [ -n "${PAW_MARKETING_VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$PAW_MARKETING_VERSION" "$CONTENTS/Info.plist"
+fi
+if [ -n "${PAW_BUILD_NUMBER:-}" ]; then
+    plutil -replace CFBundleVersion -string "$PAW_BUILD_NUMBER" "$CONTENTS/Info.plist"
+fi
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
 # ---- 3. App icon (best effort, from the Outpaw brand PNG master) -----------
@@ -187,10 +220,18 @@ if [ -n "${CODESIGN_IDENTITY:-}" ]; then
     echo "[app] signing $APP_OUT with $CODESIGN_IDENTITY"
     ENTITLEMENTS="$SCRIPT_DIR/OutpawWebcam.entitlements"
     if [ -f "$ENTITLEMENTS" ]; then
-        # Contains a TEAMID placeholder for the camera system extension's
-        # application group; the top-level macos/build.sh may re-sign with the
-        # real Team ID substituted.
-        codesign --force --entitlements "$ENTITLEMENTS" --sign "$CODESIGN_IDENTITY" "$APP_OUT"
+        # The template contains a TEAMID placeholder for the camera system
+        # extension's application group. Substitute the real Team ID when one
+        # is provided; otherwise sign without the template's literal value.
+        if [ -n "${PAW_TEAM_ID:-}" ]; then
+            ENTITLEMENTS="$TMP_DIR/OutpawWebcam.entitlements"
+            sed "s/TEAMID/${PAW_TEAM_ID}/g" "$SCRIPT_DIR/OutpawWebcam.entitlements" > "$ENTITLEMENTS"
+            plutil -lint "$ENTITLEMENTS" >/dev/null
+            codesign --force --entitlements "$ENTITLEMENTS" --sign "$CODESIGN_IDENTITY" "$APP_OUT"
+        else
+            echo "[app] warning: PAW_TEAM_ID is unset; signing without entitlements" >&2
+            codesign --force --sign "$CODESIGN_IDENTITY" "$APP_OUT"
+        fi
     else
         codesign --force --sign "$CODESIGN_IDENTITY" "$APP_OUT"
     fi

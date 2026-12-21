@@ -61,10 +61,6 @@ jobs:
             os: ubuntu-latest
             platform: linux
             artifact: desktop-linux
-          - name: macos
-            os: macos-latest
-            platform: macos
-            artifact: desktop-macos
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,6 +105,50 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Desktop build (macos universal dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - run: rustup toolchain install
+
+      - name: Add macOS Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-macos-universal-release
+
+      - name: Ensure macOS build tools
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v nasm >/dev/null 2>&1 || brew install nasm
+
+      - name: Build universal macOS app and DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version="${RELEASE_TAG#v}"
+          PAW_ARCHS="arm64 x86_64" \
+          PAW_MARKETING_VERSION="$version" \
+          PAW_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}" \
+            bash macos/build.sh
+          PAW_MARKETING_VERSION="$version" \
+          PAW_REQUIRE_UNIVERSAL=1 \
+            bash macos/package-dmg.sh "dist/phone-as-webcam-${version}-macos-universal.dmg"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
           path: dist/*
           if-no-files-found: error
 
@@ -187,7 +227,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [changelog, build-desktop, build-android]
+    needs: [changelog, build-desktop, build-macos, build-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

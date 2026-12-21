@@ -8,6 +8,13 @@
 #   ARCHS="-arch arm64" ./build.sh
 #   MACOSX_DEPLOYMENT_TARGET=13.0 ./build.sh
 #
+# Environment:
+#   ARCHS              Clang -arch flags (default "-arch arm64 -arch x86_64").
+#   PAW_MARKETING_VERSION  CFBundleShortVersionString (default 1.0).
+#   PAW_BUILD_NUMBER       CFBundleVersion (default 1.0).
+#   CODESIGN_IDENTITY  Optional Developer ID/Apple identity; when unset the
+#                      bundle is ad-hoc signed.
+#
 # Output: macos/audio-hal/OutpawMic.driver (bundle).
 
 set -euo pipefail
@@ -24,6 +31,9 @@ EXECUTABLE="${MACOS_DIR}/OutpawMic"
 CXX="${CXX:-clang++}"
 ARCHS="${ARCHS:--arch arm64 -arch x86_64}"
 MIN_MACOS="${MACOSX_DEPLOYMENT_TARGET:-12.3}"
+VERSION="${PAW_MARKETING_VERSION:-1.0}"
+BUILD_NUMBER="${PAW_BUILD_NUMBER:-1.0}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 
 if ! command -v xcrun >/dev/null 2>&1; then
   echo "error: xcrun not found; install Xcode Command Line Tools on macOS" >&2
@@ -55,12 +65,18 @@ mkdir -p "${MACOS_DIR}"
   OutpawMic.cpp
 
 cp Info.plist "${CONTENTS_DIR}/Info.plist"
+plutil -replace CFBundleShortVersionString -string "${VERSION}" "${CONTENTS_DIR}/Info.plist"
+plutil -replace CFBundleVersion -string "${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
 chmod +x "${EXECUTABLE}"
 
-# Ad-hoc sign the bundle so the arm64 slice and coreaudiod are satisfied with a
-# local build. Replace with a Developer ID signature for distribution.
+# Ad-hoc sign the bundle for local builds; use a Developer ID signature when
+# CODESIGN_IDENTITY is provided.
 if command -v codesign >/dev/null 2>&1; then
-  if ! codesign --force --sign - "${BUNDLE_DIR}"; then
+  if [[ -n "${CODESIGN_IDENTITY}" ]]; then
+    if ! codesign --force --options runtime --timestamp --sign "${CODESIGN_IDENTITY}" "${BUNDLE_DIR}"; then
+      echo "warning: Developer ID codesign failed; coreaudiod may refuse to load the bundle" >&2
+    fi
+  elif ! codesign --force --sign - "${BUNDLE_DIR}"; then
     echo "warning: ad-hoc codesign failed; coreaudiod may refuse to load the bundle" >&2
   fi
 fi

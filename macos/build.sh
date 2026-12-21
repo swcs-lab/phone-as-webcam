@@ -11,7 +11,11 @@
 #   PAW_TEAM_ID             Optional Apple Team ID (prefixes Mach service name
 #                           and app-group entitlements for the extension).
 #   PAW_ARCHS               Optional arch list (e.g. "arm64", "x86_64" or
-#                           "arm64 x86_64"); default is the host arch.
+#                           "arm64 x86_64"); default is the host arch. Multiple
+#                           slices are lipo'd into a universal build.
+#   PAW_MARKETING_VERSION   CFBundleShortVersionString for app, extension and
+#                           HAL plug-in (default 0.1.0).
+#   PAW_BUILD_NUMBER        CFBundleVersion for app and extension (default 1).
 #   PAW_BUILD_DIR           Output directory (default macos/build).
 #   PAW_ADB_BINARY          Optional adb executable to embed at
 #                           Contents/MacOS/adb for USB discovery.
@@ -29,10 +33,13 @@ HOST_ARCH="$(uname -m)"
 ARCHS="${PAW_ARCHS:-$HOST_ARCH}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 PAW_TEAM_ID="${PAW_TEAM_ID:-}"
+MARKETING_VERSION="${PAW_MARKETING_VERSION:-0.1.0}"
+BUILD_NUMBER="${PAW_BUILD_NUMBER:-1}"
 
 echo "[build] repo: $ROOT"
 echo "[build] output: $BUILD_DIR"
 echo "[build] archs: $ARCHS"
+echo "[build] version: $MARKETING_VERSION ($BUILD_NUMBER)"
 mkdir -p "$BUILD_DIR"
 
 # ---------------------------------------------------------------------------
@@ -78,10 +85,12 @@ echo "[build] host binary: $HOST_BIN"
 EXT_BUILD_DIR="$BUILD_DIR/camera-extension"
 if [[ -n "$CODESIGN_IDENTITY" ]]; then
   PAW_ARCHS="$ARCHS" PAW_BUILD_DIR="$EXT_BUILD_DIR" PAW_TEAM_ID="$PAW_TEAM_ID" \
+    PAW_MARKETING_VERSION="$MARKETING_VERSION" PAW_BUILD_NUMBER="$BUILD_NUMBER" \
     PAW_CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
     bash "$SCRIPT_DIR/camera-extension/build.sh"
 else
   PAW_ARCHS="$ARCHS" PAW_BUILD_DIR="$EXT_BUILD_DIR" PAW_TEAM_ID="$PAW_TEAM_ID" \
+    PAW_MARKETING_VERSION="$MARKETING_VERSION" PAW_BUILD_NUMBER="$BUILD_NUMBER" \
     bash "$SCRIPT_DIR/camera-extension/build.sh"
 fi
 EXT_BUNDLE="$EXT_BUILD_DIR/dev.phoneaswebcam.camera-extension.systemextension"
@@ -109,9 +118,13 @@ if [[ -n "$ARCHS" ]]; then
   for ARCH in $ARCHS; do
     CLANG_ARCHS="$CLANG_ARCHS -arch $ARCH"
   done
-  ARCHS="$CLANG_ARCHS" bash "$SCRIPT_DIR/audio-hal/build.sh"
+  ARCHS="$CLANG_ARCHS" PAW_MARKETING_VERSION="$MARKETING_VERSION" \
+    PAW_BUILD_NUMBER="$BUILD_NUMBER" CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
+    bash "$SCRIPT_DIR/audio-hal/build.sh"
 else
-  bash "$SCRIPT_DIR/audio-hal/build.sh"
+  PAW_MARKETING_VERSION="$MARKETING_VERSION" PAW_BUILD_NUMBER="$BUILD_NUMBER" \
+    CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
+    bash "$SCRIPT_DIR/audio-hal/build.sh"
 fi
 HAL_BUNDLE="$SCRIPT_DIR/audio-hal/OutpawMic.driver"
 if [[ ! -d "$HAL_BUNDLE" ]]; then
@@ -127,9 +140,13 @@ APP_SCRATCH="$BUILD_DIR/app-scratch"
 # app/build.sh writes to APP_OUT; pass host binary and scratch dir.
 if [[ -n "$CODESIGN_IDENTITY" ]]; then
   BUILD_DIR="$APP_SCRATCH" APP_OUT="$APP_OUT" HOST_BINARY="$HOST_BIN" \
+    PAW_ARCHS="$ARCHS" PAW_TEAM_ID="$PAW_TEAM_ID" \
+    PAW_MARKETING_VERSION="$MARKETING_VERSION" PAW_BUILD_NUMBER="$BUILD_NUMBER" \
     CODESIGN_IDENTITY="$CODESIGN_IDENTITY" bash "$SCRIPT_DIR/app/build.sh"
 else
   BUILD_DIR="$APP_SCRATCH" APP_OUT="$APP_OUT" HOST_BINARY="$HOST_BIN" \
+    PAW_ARCHS="$ARCHS" PAW_TEAM_ID="$PAW_TEAM_ID" \
+    PAW_MARKETING_VERSION="$MARKETING_VERSION" PAW_BUILD_NUMBER="$BUILD_NUMBER" \
     bash "$SCRIPT_DIR/app/build.sh"
 fi
 
