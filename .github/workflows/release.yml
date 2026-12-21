@@ -146,8 +146,20 @@ jobs:
 
       - name: Build release APK
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Android release signing secrets are not configured"
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/phone-as-webcam-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
           version="${RELEASE_TAG#v}"
           gradle -p android \
             -PappVersionName="$version" \
@@ -161,6 +173,7 @@ jobs:
           version="${RELEASE_TAG#v}"
           apk=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$apk"
+          apksigner verify --print-certs "$apk"
           cp "$apk" "dist/phone-as-webcam-${version}-android.apk"
           ls -lh dist
 

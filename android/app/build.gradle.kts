@@ -5,11 +5,30 @@ plugins {
 
 val appVersionName = providers.gradleProperty("appVersionName").getOrElse("0.1.0")
 val appVersionCode = providers.gradleProperty("appVersionCode").getOrElse("1").toInt()
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "id.web.studyworkchillsleep.phoneaswebcam"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "id.web.studyworkchillsleep.phoneaswebcam"
@@ -44,6 +63,13 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // Keeps local sideload builds installable; CI supplies the
+                // stable release keystore through repository secrets.
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
