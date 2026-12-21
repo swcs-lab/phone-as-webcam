@@ -1,8 +1,10 @@
 #ifndef PAW_ATOMIC_H
 #define PAW_ATOMIC_H
 
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/mman.h>
 
 /*
  * Inline atomic helpers for the lock-free triple-buffer header shared with the
@@ -25,6 +27,10 @@ static inline uint32_t paw_atomic_load_acquire_u32(const void *base, size_t offs
 static inline int paw_atomic_cas_u32(void *base, size_t offset, uint32_t expected, uint32_t desired) {
     uint32_t *p = (uint32_t *)((uint8_t *)base + offset);
     return __atomic_compare_exchange_n(p, &expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
+}
+
+static inline int paw_shm_open(const char *name) {
+    return shm_open(name, O_RDWR, 0);
 }
 
 #endif /* PAW_ATOMIC_H */

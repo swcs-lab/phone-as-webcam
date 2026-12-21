@@ -104,7 +104,7 @@ fi
 # ---------------------------------------------------------------------------
 # 4. HAL audio plug-in (C++ / CoreAudio AudioServerPlugIn)
 # ---------------------------------------------------------------------------
-if [[ -n "$PAW_ARCHS" ]]; then
+if [[ -n "$ARCHS" ]]; then
   CLANG_ARCHS=""
   for ARCH in $ARCHS; do
     CLANG_ARCHS="$CLANG_ARCHS -arch $ARCH"

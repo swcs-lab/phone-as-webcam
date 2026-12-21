@@ -20,12 +20,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static int32_t paw_y_tab[256];
-static int32_t paw_r_tab[256];
-static int32_t paw_gu_tab[256];
-static int32_t paw_gv_tab[256];
-static int32_t paw_b_tab[256];
-static int paw_nv12_tables_ready = 0;
+typedef struct PawNv12Tables {
+    int32_t y[256];
+    int32_t r[256];
+    int32_t gu[256];
+    int32_t gv[256];
+    int32_t b[256];
+    int ready;
+} PawNv12Tables;
 
 static inline int32_t paw_scale_256(double value) {
     const double scaled = value * 256.0;
@@ -42,23 +44,31 @@ static inline uint8_t paw_clamp_u8(int32_t value) {
     return (uint8_t)value;
 }
 
-/* Build the Y/U/V lookup tables. Idempotent; call once before heavy use. */
-static inline void paw_nv12_tables_init(void) {
-    if (paw_nv12_tables_ready) {
-        return;
+/* Return the initialized lookup tables. Idempotent; uses a function-local
+ * static so the tables are emitted with this inline function. */
+static inline PawNv12Tables *paw_nv12_tables(void) {
+    static PawNv12Tables tables;
+    if (tables.ready) {
+        return &tables;
     }
     for (int i = 0; i < 256; i++) {
         const double c = (double)(i - 128);
         /* Luma is intentionally left unclamped: the chroma terms are added
          * before the final clamp, so Y=255 with negative V/U (or Y=0 with
          * positive chroma) can still land inside 0..255. */
-        paw_y_tab[i] = paw_scale_256(1.164383 * (double)(i - 16));
-        paw_r_tab[i] = paw_scale_256(1.596027 * c);
-        paw_gu_tab[i] = paw_scale_256(-0.391762 * c);
-        paw_gv_tab[i] = paw_scale_256(-0.812968 * c);
-        paw_b_tab[i] = paw_scale_256(2.017232 * c);
+        tables.y[i] = paw_scale_256(1.164383 * (double)(i - 16));
+        tables.r[i] = paw_scale_256(1.596027 * c);
+        tables.gu[i] = paw_scale_256(-0.391762 * c);
+        tables.gv[i] = paw_scale_256(-0.812968 * c);
+        tables.b[i] = paw_scale_256(2.017232 * c);
     }
-    paw_nv12_tables_ready = 1;
+    tables.ready = 1;
+    return &tables;
+}
+
+/* Build the Y/U/V lookup tables. Idempotent; call once before heavy use. */
+static inline void paw_nv12_tables_init(void) {
+    (void)paw_nv12_tables();
 }
 
 /*
@@ -73,13 +83,11 @@ static inline void paw_nv12_to_bgra(const uint8_t *y_plane,
                                     uint8_t *bgra,
                                     int32_t width,
                                     int32_t height) {
-    if (!paw_nv12_tables_ready) {
-        paw_nv12_tables_init();
-    }
     if (!y_plane || !uv_plane || !bgra || width <= 0 || height <= 0 ||
         (width & 1) != 0 || (height & 1) != 0) {
         return;
     }
+    const PawNv12Tables *tables = paw_nv12_tables();
     const size_t w = (size_t)width;
     for (int32_t y = 0; y < height; y++) {
         const uint8_t *y_row = y_plane + (size_t)y * w;
@@ -88,12 +96,12 @@ static inline void paw_nv12_to_bgra(const uint8_t *y_plane,
         for (int32_t x = 0; x < width; x += 2) {
             const int32_t u = uv_row[x];
             const int32_t v = uv_row[x + 1];
-            const int32_t bu = paw_b_tab[u];
-            const int32_t gu = paw_gu_tab[u];
-            const int32_t rv = paw_r_tab[v];
-            const int32_t gv = paw_gv_tab[v];
-            const int32_t y0 = paw_y_tab[y_row[x]];
-            const int32_t y1 = paw_y_tab[y_row[x + 1]];
+            const int32_t bu = tables->b[u];
+            const int32_t gu = tables->gu[u];
+            const int32_t rv = tables->r[v];
+            const int32_t gv = tables->gv[v];
+            const int32_t y0 = tables->y[y_row[x]];
+            const int32_t y1 = tables->y[y_row[x + 1]];
             dst[0] = paw_clamp_u8((y0 + bu) >> 8);
             dst[1] = paw_clamp_u8((y0 + gu + gv) >> 8);
             dst[2] = paw_clamp_u8((y0 + rv) >> 8);

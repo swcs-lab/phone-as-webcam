@@ -10,8 +10,10 @@
 #ifndef PAW_ATOMIC_H
 #define PAW_ATOMIC_H
 
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/mman.h>
 
 #include "paw_nv12.h"
 
@@ -33,6 +35,10 @@ static inline int paw_atomic_cas_u32(uint32_t *ptr, uint32_t *expected, uint32_t
     return __atomic_compare_exchange_n(ptr, expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
                ? 1
                : 0;
+}
+
+static inline int paw_shm_open(const char *name) {
+    return shm_open(name, O_RDWR, 0);
 }
 
 #endif /* PAW_ATOMIC_H */

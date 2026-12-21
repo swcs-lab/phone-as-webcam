@@ -76,7 +76,7 @@ final class SharedFrameReader {
     func open() throws {
         closeMapping()
 
-        let openedFd = posixName.withCString { shm_open($0, O_RDWR, 0) }
+        let openedFd = posixName.withCString { paw_shm_open($0) }
         guard openedFd >= 0 else {
             throw ShmError(message: "shm_open(\(posixName)) failed: \(String(cString: strerror(errno)))")
         }
@@ -140,7 +140,7 @@ final class SharedFrameReader {
     /// close and reopen the mapping.
     func mappingStillCurrent() -> Bool {
         guard isOpen else { return false }
-        let probeFd = posixName.withCString { shm_open($0, O_RDWR, 0) }
+        let probeFd = posixName.withCString { paw_shm_open($0) }
         guard probeFd >= 0 else { return false }
         defer { _ = close(probeFd) }
         var info = stat()

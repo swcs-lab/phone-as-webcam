@@ -30,7 +30,7 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
             queue: .main
         )
         request.delegate = self
-        OSSystemExtensionRequest.submitRequest(request)
+        OSSystemExtensionManager.shared.submitRequest(request)
     }
 
     func request(

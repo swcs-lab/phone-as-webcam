@@ -11,15 +11,12 @@ import os.log
 // CoreMediaIO extension machinery; the run loop keeps the process alive.
 
 // We handle SIGTERM ourselves so streams and timers are torn down cleanly.
-// Per the CMIOExtensionProvider docs, a provider that calls ignoreSIGTERM()
-// must exit from its own handler.
-CMIOExtensionProvider.ignoreSIGTERM()
+// `signal(SIGTERM, SIG_IGN)` enables the DispatchSourceSignal below.
+signal(SIGTERM, SIG_IGN)
+signal(SIGINT, SIG_IGN)
 
 let providerSource = OutpawProviderSource()
 CMIOExtensionProvider.startService(provider: providerSource.provider)
-
-signal(SIGTERM, SIG_IGN)
-signal(SIGINT, SIG_IGN)
 
 let signalQueue = DispatchQueue(label: "dev.phoneaswebcam.camera-extension.signals")
 var signalSources: [DispatchSourceSignal] = []

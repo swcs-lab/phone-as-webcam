@@ -147,7 +147,7 @@ final class ShmFrameSource {
     }
 
     private static func openMapping(name: String) -> Int32? {
-        let fd = name.withCString { shm_open($0, O_RDWR, 0) }
+        let fd = name.withCString { paw_shm_open($0) }
         return fd >= 0 ? fd : nil
     }
 
