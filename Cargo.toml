@@ -33,11 +33,17 @@ needless_borrow = "warn"
 needless_pass_by_value = "warn"
 
 [profile.release]
-lto = "thin"
+opt-level = 3
+lto = "fat"
+debug = false
 codegen-units = 1
 panic = "abort"
 split-debuginfo = "off"
-debug = "line-tables-only"
+overflow-checks = false
+strip = "none"
+rpath = false
+debug-assertions = false
+incremental = false
 
 [workspace.lints.rust]
 # Individual core crates also set `#![forbid(unsafe_code)]`; the workspace-level
