@@ -25,7 +25,7 @@ Class       = MEDIA
 ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
 Provider    = %ProviderName%
 CatalogFile = phone_as_webcam_vmic.cat
-DriverVer   = 12/20/2026,0.1.0.0
+DriverVer   = 12/22/2026,0.5.0.0
 PnpLockdown = 1
 
 [DestinationDirs]
