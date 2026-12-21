@@ -1,5 +1,6 @@
 /target
 /dist
+macos/build/
 **/*.rs.bk
 tools/fixtures/raw/
 tools/fixtures/personal/

@@ -265,6 +265,34 @@ enum JoinTarget {
     V6 { interface: String, index: u32 },
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MACOS_REJECT_INTERFACE: &[&str] = &[
+    "ipsec", "tun", "utun", "tap", "vgate", "xfrm", "pdp_ip", "nan", "awdl", "rmnet", "p2p",
+    "dummy", "ifb", "epdg", "anpi", "lo",
+];
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MACOS_ACCEPT_INTERFACE: &[&str] = &[
+    "en", "llw", "ccmni", "ap0", "ap1", "bridge", "wlan", "radio", "eth", "rndis",
+];
+
+/// macOS virtual/tunnel/peer-to-peer interface filter used before joining
+/// multicast groups. Matches the observed behavior of compatible macOS hosts:
+/// reject tunnel/loopback/P2P style interfaces, accept Ethernet/Wi-Fi/bridge
+/// style interfaces. Names are compared case-insensitively by substring.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_interface_eligible(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if MACOS_REJECT_INTERFACE
+        .iter()
+        .any(|needle| lower.contains(needle))
+    {
+        return false;
+    }
+    MACOS_ACCEPT_INTERFACE
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
 /// Plan multicast joins from adapter addresses.
 ///
 /// Loopback and down interfaces are skipped (unless `include_loopback`),
@@ -280,6 +308,10 @@ fn plan_joins(adapters: &[AdapterAddr], include_loopback: bool) -> Vec<JoinTarge
             continue;
         }
         if adapter.is_loopback && !include_loopback {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        if !macos_interface_eligible(&adapter.name) {
             continue;
         }
         match adapter.ip {
@@ -671,6 +703,25 @@ where
 #[cfg(test)]
 mod tests {
     #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+
+    #[test]
+    fn macos_interface_filter_matches_reference_groups() {
+        for accepted in ["en0", "en1", "llw0", "bridge0", "ap0", "ap1", "wlan0"] {
+            assert!(
+                super::macos_interface_eligible(accepted),
+                "{accepted} should be eligible"
+            );
+        }
+        for rejected in [
+            "lo0", "utun0", "utun3", "awdl0", "anpi0", "llw0-tun", "tap0", "p2p0", "nan0",
+            "ipsec0", "dummy0",
+        ] {
+            assert!(
+                !super::macos_interface_eligible(rejected),
+                "{rejected} should be rejected"
+            );
+        }
+    }
 
     use std::{
         net::{

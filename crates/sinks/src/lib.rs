@@ -17,6 +17,7 @@
 pub mod audio;
 pub mod audio_shm;
 pub mod error;
+pub mod mac_audio;
 pub mod shm;
 
 pub use audio::{
@@ -48,6 +49,19 @@ pub use audio_shm::{
     MIN_AUDIO_RING_CAPACITY_FRAMES,
 };
 pub use error::SinkError;
+pub use mac_audio::{
+    mac_audio_header,
+    mac_audio_mapping_size,
+    mac_audio_shm_name,
+    MacAudioPublisher,
+    MAC_AUDIO_CAPACITY_FRAMES,
+    MAC_AUDIO_CHANNELS,
+    MAC_AUDIO_HEADER_SIZE,
+    MAC_AUDIO_MAGIC,
+    MAC_AUDIO_SAMPLE_RATE,
+    MAC_AUDIO_SHM_PREFIX,
+    MAC_AUDIO_VERSION,
+};
 pub use shm::{
     cross_session_shm_dir,
     reader_lock_dir,

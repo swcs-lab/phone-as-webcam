@@ -6,6 +6,7 @@ use std::{
     fmt,
     fs::File,
     io::{
+        BufRead,
         BufWriter,
         ErrorKind,
         Read,
@@ -55,6 +56,7 @@ use phone_as_webcam_media::{
 use phone_as_webcam_proto::{
     passcode_hash,
     Codec,
+    FocusAction,
     FormatEntry,
     FormatList,
     FormatSelect,
@@ -66,6 +68,8 @@ use phone_as_webcam_proto::{
     SessionEvent,
     BUTTON_BATTERY,
 };
+#[cfg(target_os = "macos")]
+use phone_as_webcam_sinks::MacAudioPublisher;
 use phone_as_webcam_sinks::{
     audio_shm_dir,
     cross_session_shm_dir,
@@ -85,6 +89,7 @@ use crate::{
         DecoderKind,
         HostConfig,
         VideoSinkMode,
+        DEFAULT_PREVIEW_SHM_NAME,
     },
     battery::{
         BatteryChangeTracker,
@@ -127,6 +132,13 @@ use crate::{
 };
 
 const READ_CHUNK: usize = 64 * 1024;
+
+/// Host constants sent in `0x11` (and optionally `0x0c`). The macOS reference
+/// host sends `{15, 15}`; other hosts keep the canonical `{12, 17}`.
+#[cfg(target_os = "macos")]
+const SESSION_HOST_CONSTANTS: HostConstants = HostConstants::MACOS;
+#[cfg(not(target_os = "macos"))]
+const SESSION_HOST_CONSTANTS: HostConstants = HostConstants::DEFAULT;
 
 /// Fatal host/session error.
 #[derive(Debug)]
@@ -440,21 +452,102 @@ impl DecodedFrameQueue {
     }
 }
 
+/// Host-side feeder process that forwards the NV12 mapping into the macOS
+/// CoreMediaIO camera extension. Killing/joining it on drop prevents orphaned
+/// helper processes when a session ends.
+#[cfg(target_os = "macos")]
+struct CameraFeedChild {
+    child: std::process::Child,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for CameraFeedChild {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn find_camera_feed_binary() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("PAW_CAMERA_FEED") {
+        let path = PathBuf::from(explicit);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("paw-camera-feed");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    let bundled = PathBuf::from("/Applications/Outpaw Webcam.app/Contents/MacOS/paw-camera-feed");
+    bundled.is_file().then_some(bundled)
+}
+
+#[cfg(target_os = "macos")]
+fn start_camera_feed(shm_name: &str) -> Option<CameraFeedChild> {
+    use std::process::{
+        Command,
+        Stdio,
+    };
+    let Some(binary) = find_camera_feed_binary() else {
+        eprintln!(
+            "[video-sink] note: paw-camera-feed helper not found; the virtual camera will not receive frames (set PAW_CAMERA_FEED or place it next to the host binary)"
+        );
+        return None;
+    };
+    match Command::new(&binary)
+        .arg("--shm-name")
+        .arg(shm_name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(child) => {
+            println!(
+                "[video-sink] camera feed helper started (\"{}\", shm \"{}\")",
+                binary.display(),
+                shm_name
+            );
+            Some(CameraFeedChild { child })
+        }
+        Err(e) => {
+            eprintln!(
+                "[video-sink] failed to start camera feed helper \"{}\": {e}",
+                binary.display()
+            );
+            None
+        }
+    }
+}
+
 struct VideoSinkWorker {
     queue: Arc<DecodedFrameQueue>,
     join: Option<JoinHandle<()>>,
+    #[cfg(target_os = "macos")]
+    camera_feed: Option<CameraFeedChild>,
 }
 
 impl VideoSinkWorker {
     fn finish(mut self) -> Result<(), String> {
         self.queue.close();
-        match self.join.take() {
+        let result = match self.join.take() {
             Some(join) => match join.join() {
                 Ok(()) => Ok(()),
                 Err(_) => Err("video sink worker panicked".to_owned()),
             },
             None => Ok(()),
+        };
+        #[cfg(target_os = "macos")]
+        {
+            self.camera_feed.take();
         }
+        result
     }
 }
 
@@ -681,19 +774,35 @@ fn start_media(
                 let sink_stats = stats.clone();
                 let sink_name = config.shm_name.clone();
                 let cross_dir = cross_session_shm_dir();
+                let preview_name = if config.stdin_control {
+                    Some(DEFAULT_PREVIEW_SHM_NAME.to_owned())
+                } else {
+                    None
+                };
                 match thread::Builder::new()
                     .name("phone-webcam-video-sink".to_owned())
                     .spawn(move || {
-                        video_sink_loop(sink_queue, publisher, sink_name, sink_stats, cross_dir);
+                        video_sink_loop(
+                            sink_queue,
+                            publisher,
+                            sink_name,
+                            sink_stats,
+                            cross_dir,
+                            preview_name,
+                        );
                     }) {
                     Ok(join) => {
                         println!(
                             "[video-sink] shm name=\"{}\" {}x{} NV12 triple-buffered",
                             config.shm_name, width, height
                         );
+                        #[cfg(target_os = "macos")]
+                        let camera_feed = start_camera_feed(&config.shm_name);
                         video_sink_worker = Some(VideoSinkWorker {
                             queue: frame_queue.clone(),
                             join: Some(join),
+                            #[cfg(target_os = "macos")]
+                            camera_feed,
                         });
                         decoded_queue = Some(frame_queue);
                         video_sink_name = Some(config.shm_name.clone());
@@ -807,6 +916,16 @@ fn start_media(
         }
     }
 
+    // macOS virtual microphone: publish decoded 48 kHz mono PCM into the
+    // OutpawMic HAL plug-in's shared-memory ring (attaches lazily when the
+    // plug-in is installed and coreaudiod has created the segment).
+    #[cfg(target_os = "macos")]
+    let mac_audio = if sinks_enabled && audio_expected {
+        Some(MacAudioPublisher::new(0))
+    } else {
+        None
+    };
+
     let atx = stats;
     let astop = stop;
     let audio_spawn = thread::Builder::new()
@@ -820,6 +939,8 @@ fn start_media(
                 astop,
                 pcm_queue,
                 audio_shm,
+                #[cfg(target_os = "macos")]
+                mac_audio,
             )
         });
     let audio_join = match audio_spawn {
@@ -869,11 +990,26 @@ fn video_sink_loop(
     shm_name: String,
     stats: Arc<Stats>,
     cross_dir: Option<PathBuf>,
+    preview_name: Option<String>,
 ) {
     let initial_width = publisher.width();
     let initial_height = publisher.height();
     let mut publisher = Some(publisher);
     let mut cross_publisher = None;
+    let mut preview_publisher = preview_name.as_deref().and_then(|name| {
+        match ShmFramePublisher::create(name, initial_width, initial_height) {
+            Ok(publisher) => {
+                println!(
+                    "[video-sink] preview shm name=\"{name}\" {initial_width}x{initial_height} NV12"
+                );
+                Some(publisher)
+            }
+            Err(e) => {
+                eprintln!("[video-sink] preview shm disabled: {e}");
+                None
+            }
+        }
+    });
     if let Some(dir) = cross_dir.as_deref() {
         match CrossSessionShmPublisher::create(dir, &shm_name, initial_width, initial_height) {
             Ok(cross) => {
@@ -949,6 +1085,21 @@ fn video_sink_loop(
                     continue;
                 }
             }
+            if let Some(name) = preview_name.as_deref() {
+                preview_publisher = None;
+                match ShmFramePublisher::create(name, frame.width, frame.height) {
+                    Ok(preview) => {
+                        println!(
+                            "[video-sink] preview shm resized name=\"{name}\" {}x{} NV12",
+                            frame.width, frame.height
+                        );
+                        preview_publisher = Some(preview);
+                    }
+                    Err(e) => {
+                        error_log.log("[video-sink]", &format!("preview shm resize failed: {e}"));
+                    }
+                }
+            }
         }
         let Some(publisher) = publisher.as_mut() else {
             continue;
@@ -958,6 +1109,11 @@ fn video_sink_loop(
             Err(e) => {
                 Stats::inc(&stats.video_publish_errors);
                 error_log.log("[video-sink]", &format!("publish failed: {e}"));
+            }
+        }
+        if let Some(preview) = preview_publisher.as_mut() {
+            if let Err(e) = preview.publish_nv12(&frame.data) {
+                error_log.log("[video-sink]", &format!("preview shm publish failed: {e}"));
             }
         }
         if let Some(cross) = cross_publisher.as_mut() {
@@ -1307,6 +1463,7 @@ fn audio_worker(
     stop: Arc<AtomicBool>,
     pcm_queue: Option<PcmQueue>,
     mut audio_shm: Option<AudioShmPublisher>,
+    #[cfg(target_os = "macos")] mut mac_audio: Option<MacAudioPublisher>,
 ) -> Result<(), String> {
     let mut error_log = ErrorLog::default();
     loop {
@@ -1344,6 +1501,10 @@ fn audio_worker(
                             if let Err(e) = shm.write_pcm(&pcm) {
                                 error_log.log("[audio-vmic]", &format!("publish failed: {e}"));
                             }
+                        }
+                        #[cfg(target_os = "macos")]
+                        if let Some(shm) = mac_audio.as_mut() {
+                            shm.write_pcm(&pcm);
                         }
                     }
                     Err(e) => {
@@ -1427,7 +1588,212 @@ pub fn run_session(config: &HostConfig) -> Result<RunSummary, HostError> {
         DecoderKind::Native => native_factory_with_mode(config.video_decoder),
         DecoderKind::Null => null_factory(),
     };
+    if config.stdin_control {
+        return run_session_with_stdin_control(config, factory);
+    }
     run_session_with_factory(config, factory)
+}
+
+/// Run a session with the line-based stdin control channel and JSON `[status]`
+/// updates used by the native macOS front-end.
+fn run_session_with_stdin_control(
+    config: &HostConfig,
+    factory: Arc<dyn DecoderFactory>,
+) -> Result<RunSummary, HostError> {
+    let (handle, runtime) = crate::ui::new_ui_session(config.connect.clone());
+    let stdin_handle = handle.clone();
+    let _stdin_thread = thread::Builder::new()
+        .name("phone-webcam-stdin".to_owned())
+        .spawn(move || {
+            let stdin = std::io::stdin();
+            let mut locked = stdin.lock();
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match locked.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        // Parent closed stdin (app quit/crash): stop cleanly.
+                        let _ = stdin_handle.send(ui::ControlCommand::Stop);
+                        break;
+                    }
+                    Ok(_) => match parse_stdin_command(&line) {
+                        Ok(Some(command)) => {
+                            if handle_send_error(&stdin_handle, command).is_err() {
+                                break;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => eprintln!("[stdin-control] {error}"),
+                    },
+                }
+            }
+        });
+    let status_stop = Arc::new(AtomicBool::new(false));
+    let status_handle = handle;
+    let status_stop_thread = status_stop.clone();
+    let status_thread = thread::Builder::new()
+        .name("phone-webcam-status".to_owned())
+        .spawn(move || {
+            let mut last = String::new();
+            while !status_stop_thread.load(Ordering::Relaxed) {
+                let snapshot = status_handle.snapshot();
+                let line = status_json(&snapshot);
+                if line != last {
+                    println!("[status] {line}");
+                    let _ = std::io::stdout().flush();
+                    last = line;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            let snapshot = status_handle.snapshot();
+            println!("[status] {}", status_json(&snapshot));
+            let _ = std::io::stdout().flush();
+        });
+    let result = run_session_ui_with_factory(config, factory, runtime);
+    status_stop.store(true, Ordering::Relaxed);
+    if let Ok(join) = status_thread {
+        let _ = join.join();
+    }
+    result
+}
+
+fn handle_send_error(
+    handle: &crate::ui::UiHandle,
+    command: ui::ControlCommand,
+) -> Result<(), String> {
+    handle.send(command)
+}
+
+fn parse_stdin_command(line: &str) -> Result<Option<ui::ControlCommand>, String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return Ok(None);
+    }
+    let mut parts = trimmed.split_whitespace();
+    let command = parts.next().unwrap_or_default();
+    let parse_uint_arg =
+        |parts: &mut std::str::SplitWhitespace<'_>, name: &str| -> Result<u32, String> {
+            parts
+                .next()
+                .ok_or_else(|| format!("{command}: missing {name}"))?
+                .parse::<u32>()
+                .map_err(|_| format!("{command}: invalid {name}"))
+        };
+    let parse_float_arg =
+        |parts: &mut std::str::SplitWhitespace<'_>, name: &str| -> Result<f32, String> {
+            parts
+                .next()
+                .ok_or_else(|| format!("{command}: missing {name}"))?
+                .parse::<f32>()
+                .map_err(|_| format!("{command}: invalid {name}"))
+        };
+    match command {
+        "button" => {
+            let id = parse_uint_arg(&mut parts, "button id")?;
+            let value = parts
+                .next()
+                .ok_or_else(|| "button: missing value".to_owned())?
+                .parse::<i32>()
+                .map_err(|_| "button: invalid value".to_owned())?;
+            Ok(Some(ui::ControlCommand::Button { button: id, value }))
+        }
+        "focus_point" => {
+            let x = parse_float_arg(&mut parts, "x")?;
+            let y = parse_float_arg(&mut parts, "y")?;
+            let af = parse_uint_arg(&mut parts, "af")?;
+            let action = FocusAction::from_raw(af)
+                .ok_or_else(|| format!("focus_point: af must be 0 or 1, got {af}"))?;
+            Ok(Some(ui::ControlCommand::FocusPoint { x, y, action }))
+        }
+        "focus_distance" => {
+            let flags = parse_uint_arg(&mut parts, "flags")?;
+            let distance = parse_float_arg(&mut parts, "distance")?;
+            Ok(Some(ui::ControlCommand::FocusDistance { flags, distance }))
+        }
+        "format" => {
+            let width = parse_uint_arg(&mut parts, "width")?;
+            let height = parse_uint_arg(&mut parts, "height")?;
+            let fps = parse_float_arg(&mut parts, "fps")?;
+            Ok(Some(ui::ControlCommand::ChangeFormat {
+                width,
+                height,
+                fps,
+            }))
+        }
+        "stop" => Ok(Some(ui::ControlCommand::Stop)),
+        other => Err(format!("unknown command '{other}'")),
+    }
+}
+
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn json_string(value: &str) -> String {
+    format!("\"{}\"", json_escape(value))
+}
+
+fn json_optional_string(value: Option<&str>) -> String {
+    value.map_or_else(|| "null".to_owned(), json_string)
+}
+
+fn status_json(snapshot: &ui::UiSnapshot) -> String {
+    let phase = match snapshot.phase {
+        UiPhase::Idle => "idle",
+        UiPhase::Connecting => "connecting",
+        UiPhase::Connected => "connected",
+        UiPhase::Streaming => "streaming",
+        UiPhase::Ended => "ended",
+        UiPhase::Error => "error",
+    };
+    let selected = snapshot.selected.as_ref().map(|selected| {
+        format!(
+            "{}x{}@{}",
+            selected.selection.width, selected.selection.height, selected.selection.fps
+        )
+    });
+    let codec = snapshot
+        .selected
+        .as_ref()
+        .map(|selected| match selected.selection.codec {
+            Codec::H264 => "h264",
+            Codec::Hevc => "hevc",
+        });
+    let battery = snapshot
+        .phone_battery
+        .map_or_else(|| "null".to_owned(), |b| b.percent().to_string());
+    let mic = snapshot
+        .phone_mic_echo
+        .map_or_else(|| "null".to_owned(), |on| on.to_string());
+    let audio_available = snapshot
+        .format_audio_available
+        .map_or_else(|| "null".to_owned(), |on| on.to_string());
+    let error = snapshot
+        .last_error
+        .as_deref()
+        .or(snapshot.audio_open_error.as_deref());
+    format!(
+        "{{\"phase\":\"{phase}\",\"endpoint\":{},\"peer\":{},\"peer_uid\":{},\"selected\":{},\"codec\":{},\"battery\":{battery},\"mic\":{mic},\"audio_available\":{audio_available},\"error\":{},\"passcode_required\":{}}}",
+        json_string(&snapshot.endpoint),
+        json_optional_string(snapshot.peer_name.as_deref()),
+        json_optional_string(snapshot.peer_uid.as_deref()),
+        json_optional_string(selected.as_deref()),
+        json_optional_string(codec),
+        json_optional_string(error),
+        snapshot.passcode_required
+    )
 }
 
 /// Run one direct-TCP host session driving a UI bridge handle.
@@ -1484,7 +1850,7 @@ fn run_session_inner(
     if crate::interrupt::interrupt_requested() {
         return Err(HostError::Interrupted);
     }
-    let codec = Codec::from_raw(config.codec_raw)
+    let mut codec = Codec::from_raw(config.codec_raw)
         .ok_or_else(|| HostError::Args(format!("unsupported codec {}", config.codec_raw)))?;
     let ui_state = ui::state_handle(ui_runtime);
     let ui_preview = ui::preview_handle(ui_runtime);
@@ -1551,6 +1917,9 @@ fn run_session_inner(
     let deadline = config
         .seconds
         .map(|secs| session_start + Duration::from_secs(secs));
+    let idle_limit =
+        (config.idle_timeout_ms > 0).then(|| Duration::from_millis(config.idle_timeout_ms));
+    let mut last_complete_frame = Instant::now();
 
     println!(
         "[host] connected {} ({})",
@@ -1594,6 +1963,16 @@ fn run_session_inner(
         if let Some(deadline) = deadline {
             if Instant::now() >= deadline {
                 stop_reason = StopReason::SecondsElapsed;
+                break;
+            }
+        }
+        if let Some(idle_limit) = idle_limit {
+            if last_complete_frame.elapsed() >= idle_limit {
+                println!(
+                    "[host] idle timeout: no complete frame for {} ms; closing session",
+                    idle_limit.as_millis()
+                );
+                stop_reason = StopReason::PeerClosed;
                 break;
             }
         }
@@ -1649,6 +2028,7 @@ fn run_session_inner(
                 loop {
                     match frame_buffer.pop_frame() {
                         Ok(Some(frame)) => {
+                            last_complete_frame = Instant::now();
                             Stats::inc(&stats.rx_frames);
                             Stats::add(&stats.rx_bytes, frame.total_len() as u64);
                             let msg = match Message::from_frame(&frame) {
@@ -1741,7 +2121,7 @@ fn run_session_inner(
                                             break 'read;
                                         }
                                     };
-                                    let select = match FormatSelect::new(
+                                    let mut select = match FormatSelect::new(
                                         config.audio,
                                         codec,
                                         entry.width,
@@ -1769,22 +2149,6 @@ fn run_session_inner(
                                             Some(list.audio_available());
                                         snapshot.stats = stats.snapshot();
                                     });
-                                    let hc_frame = match HostConstants::DEFAULT.to_frame() {
-                                        Ok(f) => f,
-                                        Err(e) => {
-                                            fatal = Some(HostError::Proto(e));
-                                            stop_reason = StopReason::Error;
-                                            break 'read;
-                                        }
-                                    };
-                                    let fs_frame = match select.to_frame() {
-                                        Ok(f) => f,
-                                        Err(e) => {
-                                            fatal = Some(HostError::Proto(e));
-                                            stop_reason = StopReason::Error;
-                                            break 'read;
-                                        }
-                                    };
                                     // Build decoders and open dumps before sending
                                     // the handshake so unsupported codecs or init
                                     // errors never start the phone encoder or leave
@@ -1796,8 +2160,61 @@ fn run_session_inner(
                                         entry.height,
                                     ) {
                                         Ok(d) => d,
+                                        Err(hevc_error) if codec == Codec::Hevc => {
+                                            // HEVC decoder unavailable: negotiate
+                                            // H.264 instead (reference macOS host
+                                            // falls back to H.264 on HEVC decoder
+                                            // creation failure).
+                                            eprintln!(
+                                                "[host] HEVC decoder unavailable ({hevc_error}); falling back to H.264"
+                                            );
+                                            codec = Codec::H264;
+                                            select = match FormatSelect::new(
+                                                config.audio,
+                                                codec,
+                                                entry.width,
+                                                entry.height,
+                                                fps,
+                                            ) {
+                                                Ok(s) => s,
+                                                Err(e) => {
+                                                    fatal = Some(HostError::Proto(e));
+                                                    stop_reason = StopReason::Error;
+                                                    break 'read;
+                                                }
+                                            };
+                                            match create_decoders(
+                                                &factory,
+                                                codec,
+                                                entry.width,
+                                                entry.height,
+                                            ) {
+                                                Ok(d) => d,
+                                                Err(e) => {
+                                                    fatal = Some(e);
+                                                    stop_reason = StopReason::Error;
+                                                    break 'read;
+                                                }
+                                            }
+                                        }
                                         Err(e) => {
                                             fatal = Some(e);
+                                            stop_reason = StopReason::Error;
+                                            break 'read;
+                                        }
+                                    };
+                                    let hc_frame = match SESSION_HOST_CONSTANTS.to_frame() {
+                                        Ok(f) => f,
+                                        Err(e) => {
+                                            fatal = Some(HostError::Proto(e));
+                                            stop_reason = StopReason::Error;
+                                            break 'read;
+                                        }
+                                    };
+                                    let fs_frame = match select.to_frame() {
+                                        Ok(f) => f,
+                                        Err(e) => {
+                                            fatal = Some(HostError::Proto(e));
                                             stop_reason = StopReason::Error;
                                             break 'read;
                                         }
@@ -1826,7 +2243,9 @@ fn run_session_inner(
                                         snapshot.stats = stats.snapshot();
                                     });
                                     println!(
-                                        "[host] handshake sent: 0x11 (12,17) then 0x0b {}",
+                                        "[host] handshake sent: 0x11 ({},{}) then 0x0b {}",
+                                        SESSION_HOST_CONSTANTS.first,
+                                        SESSION_HOST_CONSTANTS.second,
                                         SelectedFormat { selection: select }
                                     );
                                     match start_media(
@@ -3420,7 +3839,7 @@ mod tests {
         let sink_stats = stats.clone();
         let sink_name = name.clone();
         let worker = thread::spawn(move || {
-            video_sink_loop(sink_queue, publisher, sink_name, sink_stats, None);
+            video_sink_loop(sink_queue, publisher, sink_name, sink_stats, None, None);
         });
 
         let slot_size = 64 * 48 * 3 / 2;
@@ -3504,7 +3923,14 @@ mod tests {
         let sink_name = name;
         let sink_dir = dir.clone();
         let worker = thread::spawn(move || {
-            video_sink_loop(sink_queue, publisher, sink_name, sink_stats, Some(sink_dir));
+            video_sink_loop(
+                sink_queue,
+                publisher,
+                sink_name,
+                sink_stats,
+                Some(sink_dir),
+                None,
+            );
         });
 
         let slot_size = 64 * 48 * 3 / 2;
@@ -4163,6 +4589,8 @@ mod tests {
                 worker_stop,
                 Some(worker_queue),
                 None,
+                #[cfg(target_os = "macos")]
+                None,
             )
         });
         tx.send(vec![0xAB, 0xCD]).unwrap();
@@ -4184,5 +4612,84 @@ mod tests {
         assert_eq!(snapshot.audio_decoded, 1);
         assert_eq!(snapshot.audio_samples, 2);
         assert_eq!(mock_state.lock().unwrap().audio_decode_calls, 1);
+    }
+
+    #[test]
+    fn stdin_control_parses_documented_commands() {
+        assert!(parse_stdin_command("  ").unwrap().is_none());
+        assert!(parse_stdin_command("# comment").unwrap().is_none());
+        assert_eq!(
+            parse_stdin_command("button 10 0").unwrap(),
+            Some(ui::ControlCommand::Button {
+                button: 10,
+                value: 0
+            })
+        );
+        assert_eq!(
+            parse_stdin_command("button 7 -1").unwrap(),
+            Some(ui::ControlCommand::Button {
+                button: 7,
+                value: -1
+            })
+        );
+        assert_eq!(
+            parse_stdin_command("focus_point 0.25 0.75 1").unwrap(),
+            Some(ui::ControlCommand::FocusPoint {
+                x: 0.25,
+                y: 0.75,
+                action: FocusAction::UnlockContinuous,
+            })
+        );
+        assert_eq!(
+            parse_stdin_command("focus_distance 1 2.5").unwrap(),
+            Some(ui::ControlCommand::FocusDistance {
+                flags: 1,
+                distance: 2.5,
+            })
+        );
+        assert_eq!(
+            parse_stdin_command("format 1920 1080 30").unwrap(),
+            Some(ui::ControlCommand::ChangeFormat {
+                width: 1920,
+                height: 1080,
+                fps: 30.0,
+            })
+        );
+        assert_eq!(
+            parse_stdin_command("stop").unwrap(),
+            Some(ui::ControlCommand::Stop)
+        );
+        assert!(parse_stdin_command("button nope 1").is_err());
+        assert!(parse_stdin_command("focus_point 1 1 2").is_err());
+        assert!(parse_stdin_command("unknown").is_err());
+    }
+
+    #[test]
+    fn status_json_escapes_strings_and_reports_fields() {
+        let mut snapshot = ui::UiSnapshot {
+            phase: UiPhase::Streaming,
+            endpoint: "192.168.1.8:4699".to_owned(),
+            peer_name: Some("Pixel \"9\"\\x".to_owned()),
+            peer_uid: Some("00ff".to_owned()),
+            phone_battery: PhoneBattery::from_percent(87, Instant::now()),
+            phone_mic_echo: Some(true),
+            format_audio_available: Some(true),
+            ..ui::UiSnapshot::default()
+        };
+        snapshot.selected = Some(SelectedFormat {
+            selection: FormatSelect::new(true, Codec::H264, 1280, 720, 30.0).unwrap(),
+        });
+        let json = status_json(&snapshot);
+        assert!(json.contains("\"phase\":\"streaming\""));
+        assert!(json.contains("\"peer\":\"Pixel \\\"9\\\"\\\\x\""));
+        assert!(json.contains("\"selected\":\"1280x720@30\""));
+        assert!(json.contains("\"codec\":\"h264\""));
+        assert!(json.contains("\"battery\":87"));
+        assert!(json.contains("\"mic\":true"));
+        snapshot.phase = UiPhase::Error;
+        snapshot.last_error = Some("boom\nline".to_owned());
+        let json = status_json(&snapshot);
+        assert!(json.contains("\"phase\":\"error\""));
+        assert!(json.contains("\"error\":\"boom\\nline\""));
     }
 }

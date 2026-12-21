@@ -16,6 +16,7 @@ workspace = true
 ctrlc = "3.5"
 getrandom = "0.4"
 if-addrs = "0.15"
+phone-as-webcam-macmedia = { path = "../macmedia" }
 phone-as-webcam-media = { path = "../media" }
 phone-as-webcam-proto = { path = "../proto" }
 phone-as-webcam-sinks = { path = "../sinks" }

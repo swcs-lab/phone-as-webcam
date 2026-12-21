@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Required for OSSystemExtensionRequest activation of the bundled
+	     Outpaw Camera system extension. Replace TEAMID with your Apple Team
+	     ID (and pair with a provisioning profile when distributing). -->
+	<key>com.apple.developer.system-extension.install</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>TEAMID.dev.phoneaswebcam.camera</string>
+	</array>
+</dict>
+</plist>

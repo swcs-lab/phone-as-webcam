@@ -83,6 +83,11 @@ impl HostConstants {
         second: HOST_CONSTANT_B,
     };
 
+    /// macOS reference host constants `{ first: 15, second: 15 }`. Android
+    /// treats these as informational/analytics values and accepts both this
+    /// and [`Self::DEFAULT`].
+    pub const MACOS: Self = Self::new(15, 15);
+
     /// Construct arbitrary host constants.
     #[must_use]
     pub const fn new(first: u32, second: u32) -> Self {

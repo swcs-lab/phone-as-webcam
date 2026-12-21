@@ -6,6 +6,7 @@ members = [
     "crates/transport",
     "crates/sinks",
     "crates/winmedia",
+    "crates/macmedia",
     "crates/host",
     "crates/ui",
     "tools/wire-probe",

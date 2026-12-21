@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Outpaw Webcam</string>
+	<key>CFBundleExecutable</key>
+	<string>OutpawWebcam</string>
+	<key>CFBundleIconFile</key>
+	<string>OutpawWebcam</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.phoneaswebcam.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Outpaw Webcam</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.3</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_iriunwebcam._tcp</string>
+	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Outpaw Webcam. Local, direct, clean-room.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Outpaw Webcam finds phones on your local network and connects to them directly. Video, audio and control messages stay on your network.</string>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>Outpaw Webcam installs the Outpaw Camera system extension so other apps can use your phone as a camera.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Outpaw Webcam plays audio received from your phone. It does not record from your Mac's microphone.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

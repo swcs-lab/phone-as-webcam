@@ -30,6 +30,8 @@ original application.
 - `crates/proto` - pure, zero-I/O wire codecs, framing, FNV-1a, state machine (zero deps)
 - `crates/media` - OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
 - `crates/winmedia` - Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
+- `crates/macmedia` - macOS VideoToolbox hardware-accelerated H.264/HEVC decoder backend (NV12 output, OpenH264 software fallback for H.264; H.264 handshake fallback when HEVC is unavailable); compiles as a stub on other hosts
+- `macos/` - clean-room macOS host bundle: native AppKit app (`Outpaw Webcam.app`), CoreMediaIO camera system extension (`Outpaw Camera`) + `paw-camera-feed` helper, CoreAudio HAL plug-in (`OutpawMic.driver`), build/install scripts and documentation (see [`macos/README.md`](macos/README.md))
 - `crates/sinks` - OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, cross-session PCM ring publisher (`AudioShmPublisher`) for the experimental virtual-microphone driver, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
 - `crates/transport` - UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
 - `crates/host` - direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
@@ -42,9 +44,11 @@ original application.
 - `tools/ask-antigravity.ps1` — Antigravity Gemini Helium xhigh verifier helper
 
 Core safe crates (`phone-as-webcam-proto`, `phone-as-webcam-media`, `phone-as-webcam-transport`, `phone-as-webcam-host`, `phone-as-webcam-ui`, `wire-probe`)
-are `#![forbid(unsafe_code)]`. `phone-as-webcam-sinks` and `phone-as-webcam-winmedia` keep
-`#![deny(unsafe_code)]` at crate level with scoped audited `#[allow(unsafe_code)]` helpers
-(shared-memory mapping in `sinks/src/shm.rs`; COM/D3D11 Media Foundation in `winmedia/src/mf/`).
+are `#![forbid(unsafe_code)]`. `phone-as-webcam-sinks`, `phone-as-webcam-winmedia` and
+`phone-as-webcam-macmedia` keep `#![deny(unsafe_code)]` at crate level with scoped audited
+`#[allow(unsafe_code)]` helpers (shared-memory mapping in `sinks/src/shm.rs`; macOS audio
+ring mapping in `sinks/src/mac_audio.rs`; COM/D3D11 Media Foundation in `winmedia/src/mf/`;
+VideoToolbox/CoreMedia FFI in `macmedia/src/vt.rs`).
 The C++ virtual cameras in `sinks/win-vcam` (DirectShow filter) and `sinks/win-vcam-mf`
 (Media Foundation FrameServer custom media source) have their own scoped COM/DirectShow/
 Media Foundation interface code.
@@ -56,6 +60,9 @@ Prerequisites: Rust >= 1.90, CMake (the vendored libopus build needs
 OpenH264 builds bundled C++ source; install NASM on `PATH` for SIMD speedups.
 Windows GUI/HEVC/virtual-camera pieces target Windows 10/11 (Media Foundation, DirectShow,
 nsh Windows backend); the virtual cameras need VS 2022 Build Tools + Windows SDK + CMake.
+macOS host pieces (VideoToolbox decode, native AppKit app, CoreMediaIO camera extension and
+CoreAudio HAL microphone plug-in) build on macOS 12.3+ with Xcode Command Line Tools; see
+[`macos/README.md`](macos/README.md) for the build/install/signing path and IPC contracts.
 The Media Foundation virtual camera (`sinks/win-vcam-mf`) requires Windows 11 build 22000+
 (`MFCreateVirtualCamera`) and a one-time administrator approval for registration; the
 legacy DirectShow filter (`sinks/win-vcam`) stays per-user with no admin rights.

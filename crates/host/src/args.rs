@@ -51,6 +51,10 @@ pub enum VideoSinkMode {
 
 /// Default shared-memory name for the NV12 frame publisher.
 pub const DEFAULT_SHM_NAME: &str = "phone_as_webcam_nv12_v1";
+/// Secondary NV12 mapping used by the native desktop preview when
+/// `--stdin-control` is enabled (keeps the single-reader camera mapping free
+/// for the macOS camera feeder).
+pub const DEFAULT_PREVIEW_SHM_NAME: &str = "phone_as_webcam_preview_v1";
 
 /// Parsed host configuration.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +81,12 @@ pub struct HostConfig {
     pub read_timeout_ms: u64,
     pub connect_timeout_ms: u64,
     pub write_timeout_ms: u64,
+    /// Close the session after this many milliseconds without a complete
+    /// frame (0 disables). Defaults to 10 s on macOS and disabled elsewhere.
+    pub idle_timeout_ms: u64,
+    /// Read newline-separated control commands from stdin and emit JSON
+    /// `[status]` lines to stdout (used by the macOS desktop front-end).
+    pub stdin_control: bool,
 }
 
 impl Default for HostConfig {
@@ -101,6 +111,11 @@ impl Default for HostConfig {
             read_timeout_ms: 500,
             connect_timeout_ms: 5_000,
             write_timeout_ms: 2_000,
+            #[cfg(target_os = "macos")]
+            idle_timeout_ms: 10_000,
+            #[cfg(not(target_os = "macos"))]
+            idle_timeout_ms: 0,
+            stdin_control: false,
         }
     }
 }
@@ -206,8 +221,10 @@ DIRECT MODE OPTIONS:
   --dump <dir>               Save video.h264/.hevc (Annex B), audio_opus.bin
                              (u32le-length-prefixed), and summary.txt
   --ack-mode <mode>          decode-start (default, reference behavior) or receive
-  --decoder <native|null>    native = Media Foundation hardware H.264/HEVC with
-                             software fallback + Opus decode (default);
+  --decoder <native|null>    native = hardware-accelerated H.264/HEVC decode
+                             (Media Foundation on Windows, VideoToolbox on
+                             macOS) with OpenH264 software fallback + Opus
+                             audio decoding (default);
                              null = count/dump only (Phase 2A diagnostics);
                              null disables video/audio sinks regardless of
                              --video-sink/--audio-output
@@ -233,6 +250,10 @@ DIRECT MODE OPTIONS:
   --read-timeout-ms <N>      Socket read timeout (default 500)
   --connect-timeout-ms <N>   TCP connect timeout (default 5000)
   --write-timeout-ms <N>     Socket write timeout (default 2000)
+  --idle-timeout-ms <N>      Close after N ms without a complete frame; 0
+                             disables (default 10000 on macOS, 0 elsewhere)
+  --stdin-control            Read control commands from stdin and emit JSON
+                             [status] lines to stdout (macOS desktop app)
 
 DISCOVER MODE:
   phone-as-webcam discover [OPTIONS]
@@ -276,6 +297,8 @@ DISCOVER MODE:
   --read-timeout-ms <N>      With --connect-uid: socket read timeout
   --connect-timeout-ms <N>   With --connect-uid: TCP connect timeout
   --write-timeout-ms <N>     With --connect-uid: socket write timeout
+  --idle-timeout-ms <N>      With --connect-uid: idle close timeout (0 = off)
+  --stdin-control            With --connect-uid: stdin control + [status] lines
 
   --help, -h                 Show this help
 
@@ -286,15 +309,19 @@ DISCOVER MODE:
   Ctrl-C stops discovery or the session cleanly and removes this run's own ADB
   forwards (never calls `adb kill-server`).
 
-The native decoder uses Windows Media Foundation hardware-accelerated H.264 and
-HEVC decoding with automatic software fallback (OpenH264 for H.264; HEVC needs a
-registered HEVC decoder MFT, e.g. HEVC Video Extensions) and libopus for Opus
-audio. Decoded video frames are delivered through a small bounded frame
-queue to a triple-buffered NV12 shared-memory publisher (video-sink=shm) that
-consumer shims can read; decoded Opus audio is resampled with watermark/clock-
-drift control and played through cpal (audio-output). Raw media can still be
-dumped for offline verification. Decode/sink implementations plug in via
-crates/host/src/decode.rs and crates/sinks.
+The native decoder uses Windows Media Foundation or macOS VideoToolbox
+hardware-accelerated H.264 and HEVC decoding with automatic software fallback
+(OpenH264 for H.264; on Windows HEVC needs a registered HEVC decoder MFT, e.g.
+HEVC Video Extensions, and on macOS an unavailable HEVC decoder falls back to
+an H.264 handshake) and libopus for Opus audio. Decoded video frames are
+delivered through a small bounded frame queue to a triple-buffered NV12
+shared-memory publisher (video-sink=shm) that consumer shims can read; on macOS
+this feeds the Outpaw camera system extension through paw-camera-feed. Decoded
+Opus audio is resampled with watermark/clock-drift control and played through
+cpal (audio-output); on macOS it is also published to the OutpawMic HAL plug-in
+shared-memory ring. Raw media can still be dumped for offline verification.
+Decode/sink implementations plug in via crates/host/src/decode.rs and
+crates/sinks.
 ";
 
 /// Parse arguments (excluding argv[0]) for direct or discover mode.
@@ -406,6 +433,13 @@ where
                     "--write-timeout-ms",
                 )?;
             }
+            "--idle-timeout-ms" => {
+                cfg.idle_timeout_ms = parse_u64(
+                    &next_value(&mut args, "--idle-timeout-ms")?,
+                    "--idle-timeout-ms",
+                )?;
+            }
+            "--stdin-control" => cfg.stdin_control = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -562,6 +596,17 @@ where
                     "--write-timeout-ms",
                 )?;
                 mark_session_flag(&mut first_session_flag, "--write-timeout-ms");
+            }
+            "--idle-timeout-ms" => {
+                session.idle_timeout_ms = parse_u64(
+                    &next_value(&mut args, "--idle-timeout-ms")?,
+                    "--idle-timeout-ms",
+                )?;
+                mark_session_flag(&mut first_session_flag, "--idle-timeout-ms");
+            }
+            "--stdin-control" => {
+                session.stdin_control = true;
+                mark_session_flag(&mut first_session_flag, "--stdin-control");
             }
             other => return Err(format!("unknown argument: {other}")),
         }
@@ -1132,5 +1177,43 @@ mod tests {
         let cfg =
             parse_discover(&["discover", "--connect-uid", uid_hex, "--decoder", "null"]).unwrap();
         assert_eq!(cfg.session.unwrap().decoder, DecoderKind::Null);
+    }
+
+    #[test]
+    fn stdin_control_and_idle_timeout_flags_parse() {
+        let cfg = parse(&["--connect", "127.0.0.1:4699", "--stdin-control"])
+            .unwrap()
+            .unwrap();
+        assert!(cfg.stdin_control);
+        assert!(
+            !parse(&["--connect", "127.0.0.1:4699"])
+                .unwrap()
+                .unwrap()
+                .stdin_control
+        );
+
+        let cfg = parse(&["--connect", "127.0.0.1:4699", "--idle-timeout-ms", "0"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cfg.idle_timeout_ms, 0);
+        let cfg = parse(&["--connect", "127.0.0.1:4699", "--idle-timeout-ms", "1234"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cfg.idle_timeout_ms, 1234);
+        assert!(parse(&["--connect", "127.0.0.1:4699", "--idle-timeout-ms", "x"]).is_err());
+
+        let uid_hex = "00112233445566778899aabbccddeeff";
+        let cfg = parse_discover(&[
+            "discover",
+            "--connect-uid",
+            uid_hex,
+            "--stdin-control",
+            "--idle-timeout-ms",
+            "5000",
+        ])
+        .unwrap();
+        let session = cfg.session.unwrap();
+        assert!(session.stdin_control);
+        assert_eq!(session.idle_timeout_ms, 5000);
     }
 }

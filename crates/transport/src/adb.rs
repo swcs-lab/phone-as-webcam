@@ -428,10 +428,39 @@ pub fn locate_adb(explicit_path: Option<&Path>) -> TransportResult<PathBuf> {
                 ))
             })
         }
-        None => find_in_path(OsStr::new("adb"), path_var.as_deref()).ok_or_else(|| {
-            TransportError::AdbUnavailable("adb executable not found in PATH".to_string())
-        }),
+        None => {
+            // On macOS prefer a bundled adb next to the host binary (app
+            // bundle `Contents/MacOS/adb`) or the standard app location
+            // before falling back to PATH.
+            #[cfg(target_os = "macos")]
+            if let Some(found) = find_bundled_adb() {
+                return Ok(found);
+            }
+            find_in_path(OsStr::new("adb"), path_var.as_deref()).ok_or_else(|| {
+                TransportError::AdbUnavailable("adb executable not found in PATH".to_string())
+            })
+        }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn find_bundled_adb() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("adb"));
+            // Contents/MacOS -> Contents/Resources/adb
+            if let Some(contents) = dir.parent() {
+                candidates.push(contents.join("Resources").join("adb"));
+            }
+        }
+    }
+    candidates.push(PathBuf::from(
+        "/Applications/Outpaw Webcam.app/Contents/MacOS/adb",
+    ));
+    candidates
+        .into_iter()
+        .find(|candidate| is_executable_file(candidate))
 }
 
 fn find_in_path(program: &OsStr, path_var: Option<&OsStr>) -> Option<PathBuf> {

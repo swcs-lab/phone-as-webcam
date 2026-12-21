@@ -45,6 +45,7 @@ pub use args::{
     DiscoverSources,
     HostConfig,
     VideoSinkMode,
+    DEFAULT_PREVIEW_SHM_NAME,
     DEFAULT_SHM_NAME,
     HELP,
 };

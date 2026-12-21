@@ -11,9 +11,17 @@ use std::{
     time::Instant,
 };
 
+#[cfg(target_os = "macos")]
+use phone_as_webcam_macmedia::{
+    probe as probe_macmedia,
+    DecodedFrame as MacDecodedFrame,
+    MacVideoDecoder,
+    VideoCodec as MacVideoCodec,
+};
 use phone_as_webcam_proto::Codec;
+#[allow(unused_imports)]
+use phone_as_webcam_winmedia::probe as probe_winmedia;
 use phone_as_webcam_winmedia::{
-    probe as probe_winmedia,
     DecodePreference,
     MfVideoDecoder,
     VideoCodec as WinVideoCodec,
@@ -555,6 +563,145 @@ impl VideoDecoder for MfVideoAdapter {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn mac_to_win_decoder_info(
+    info: &phone_as_webcam_macmedia::DecoderInfo,
+) -> phone_as_webcam_winmedia::DecoderInfo {
+    phone_as_webcam_winmedia::DecoderInfo {
+        backend: match info.backend {
+            phone_as_webcam_macmedia::DecoderBackend::Hardware => {
+                phone_as_webcam_winmedia::DecoderBackend::Hardware
+            }
+            phone_as_webcam_macmedia::DecoderBackend::Software => {
+                phone_as_webcam_winmedia::DecoderBackend::Software
+            }
+        },
+        decoder_name: info.decoder_name.clone(),
+        gpu_name: info.gpu_name.clone(),
+        fallback_reason: info.fallback_reason.clone(),
+    }
+}
+
+/// Adapter from `phone_as_webcam_macmedia::MacVideoDecoder` (VideoToolbox) to
+/// [`VideoDecoder`]. Mirrors [`MfVideoAdapter`]: strictly increasing sample
+/// times map output frames back to wire timestamps through [`MetaMap`].
+#[cfg(target_os = "macos")]
+pub struct VtVideoAdapter {
+    inner: MacVideoDecoder,
+    codec: Codec,
+    meta: MetaMap,
+    next_sample_time: i64,
+}
+
+#[cfg(target_os = "macos")]
+impl VtVideoAdapter {
+    /// Create a VideoToolbox-backed decoder for `codec`.
+    pub fn new(codec: Codec, width: u32, height: u32) -> Result<Self, String> {
+        let mac_codec = match codec {
+            Codec::H264 => MacVideoCodec::H264,
+            Codec::Hevc => MacVideoCodec::Hevc,
+        };
+        let report = probe_macmedia(mac_codec).map_err(|e| e.to_string())?;
+        if !report.hardware_available {
+            return Err(format!(
+                "VideoToolbox hardware decoding is unavailable for {:?} ({})",
+                codec, report.decoder_name
+            ));
+        }
+        Ok(Self {
+            inner: MacVideoDecoder::new(mac_codec, width, height),
+            codec,
+            meta: MetaMap::default(),
+            next_sample_time: 0,
+        })
+    }
+
+    /// Backend selected by the decoder, if it uses VideoToolbox.
+    #[must_use]
+    pub fn backend_info(&self) -> Option<phone_as_webcam_winmedia::DecoderInfo> {
+        self.inner.backend_info().map(mac_to_win_decoder_info)
+    }
+
+    fn map_frames(&mut self, frames: Vec<MacDecodedFrame>) -> Vec<DecodedVideoFrame> {
+        let mut out = Vec::with_capacity(frames.len());
+        for frame in frames {
+            let meta = self.meta.take(frame.timestamp).unwrap_or(FrameMeta {
+                pts_seconds: 0.0,
+                received_at: Instant::now(),
+            });
+            out.push(DecodedVideoFrame {
+                pts_seconds: meta.pts_seconds,
+                received_at: meta.received_at,
+                width: frame.width,
+                height: frame.height,
+                format: PixelFormat::Nv12,
+                data: frame.data,
+            });
+        }
+        out
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl VideoDecoder for VtVideoAdapter {
+    fn decode(
+        &mut self,
+        codec: Codec,
+        unit: &EncodedVideoUnit,
+    ) -> Result<Vec<DecodedVideoFrame>, String> {
+        if codec != self.codec {
+            return Err(format!(
+                "VideoToolbox decoder for {:?} received a {codec:?} unit",
+                self.codec
+            ));
+        }
+        if !has_vcl_nal_for(codec, &unit.data) {
+            return match self.inner.decode(&unit.data, self.next_sample_time) {
+                Ok(frames) => Ok(self.map_frames(frames)),
+                Err(e) => {
+                    self.meta.clear();
+                    Err(e.to_string())
+                }
+            };
+        }
+        let sample_time = self.next_sample_time;
+        self.next_sample_time = self.next_sample_time.saturating_add(1);
+        self.meta.insert(
+            sample_time,
+            FrameMeta {
+                pts_seconds: unit.pts_seconds,
+                received_at: unit.received_at,
+            },
+        );
+        match self.inner.decode(&unit.data, sample_time) {
+            Ok(frames) => Ok(self.map_frames(frames)),
+            Err(e) => {
+                self.meta.clear();
+                Err(e.to_string())
+            }
+        }
+    }
+
+    fn flush(&mut self) -> Result<Vec<DecodedVideoFrame>, String> {
+        let result = self.inner.flush();
+        let mapped = match result {
+            Ok(frames) => Ok(self.map_frames(frames)),
+            Err(e) => Err(e.to_string()),
+        };
+        self.meta.clear();
+        mapped
+    }
+
+    fn reset(&mut self) {
+        self.inner.reset();
+        self.meta.clear();
+    }
+
+    fn backend_info(&self) -> Option<phone_as_webcam_winmedia::DecoderInfo> {
+        self.inner.backend_info().map(mac_to_win_decoder_info)
+    }
+}
+
 /// H.264 hardware decoder (Media Foundation decoder MFT + Direct3D 11) that
 /// keeps the existing `OpenH264` adapter as automatic software fallback.
 ///
@@ -770,6 +917,8 @@ enum NativeVideoInner {
     OpenH264(MediaH264Adapter),
     HybridH264(Box<HybridH264Decoder>),
     Mf(Box<MfVideoAdapter>),
+    #[cfg(target_os = "macos")]
+    Vt(Box<VtVideoAdapter>),
 }
 
 impl NativeVideoDecoder {
@@ -787,6 +936,7 @@ impl NativeVideoDecoder {
         Ok(Self { inner })
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn create_h264(
         width: u32,
         height: u32,
@@ -815,6 +965,30 @@ impl NativeVideoDecoder {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn create_h264(
+        width: u32,
+        height: u32,
+        mode: VideoDecodeMode,
+    ) -> Result<NativeVideoInner, String> {
+        match mode {
+            VideoDecodeMode::Software => Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?)),
+            VideoDecodeMode::Hardware => Ok(NativeVideoInner::Vt(Box::new(VtVideoAdapter::new(
+                Codec::H264,
+                width,
+                height,
+            )?))),
+            VideoDecodeMode::Auto => match VtVideoAdapter::new(Codec::H264, width, height) {
+                Ok(adapter) => Ok(NativeVideoInner::Vt(Box::new(adapter))),
+                Err(reason) => {
+                    eprintln!("[decode] VideoToolbox H.264 unavailable ({reason}); using OpenH264");
+                    Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?))
+                }
+            },
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn create_hevc(
         width: u32,
         height: u32,
@@ -849,6 +1023,23 @@ impl NativeVideoDecoder {
         )?)))
     }
 
+    #[cfg(target_os = "macos")]
+    fn create_hevc(
+        width: u32,
+        height: u32,
+        mode: VideoDecodeMode,
+    ) -> Result<NativeVideoInner, String> {
+        if mode == VideoDecodeMode::Software {
+            return Err(
+                "HEVC software decoding is unavailable on macOS; use H.264 or VideoToolbox hardware decode"
+                    .to_owned(),
+            );
+        }
+        let adapter = VtVideoAdapter::new(Codec::Hevc, width, height)
+            .map_err(|e| format!("HEVC decoding unavailable: {e}"))?;
+        Ok(NativeVideoInner::Vt(Box::new(adapter)))
+    }
+
     /// Backend information for the last successful decode, when the decoder
     /// uses Media Foundation (hardware or software MFT). `OpenH264` software
     /// decoding returns `None`.
@@ -858,6 +1049,8 @@ impl NativeVideoDecoder {
             NativeVideoInner::Mf(adapter) => adapter.backend_info(),
             NativeVideoInner::HybridH264(hybrid) => hybrid.backend_info(),
             NativeVideoInner::OpenH264(_) => None,
+            #[cfg(target_os = "macos")]
+            NativeVideoInner::Vt(adapter) => adapter.backend_info(),
         }
     }
 }
@@ -872,6 +1065,8 @@ impl VideoDecoder for NativeVideoDecoder {
             NativeVideoInner::OpenH264(decoder) => decoder.decode(codec, unit),
             NativeVideoInner::HybridH264(decoder) => decoder.decode(codec, unit),
             NativeVideoInner::Mf(decoder) => decoder.decode(codec, unit),
+            #[cfg(target_os = "macos")]
+            NativeVideoInner::Vt(decoder) => decoder.decode(codec, unit),
         }
     }
 
@@ -880,6 +1075,8 @@ impl VideoDecoder for NativeVideoDecoder {
             NativeVideoInner::OpenH264(decoder) => decoder.flush(),
             NativeVideoInner::HybridH264(decoder) => decoder.flush(),
             NativeVideoInner::Mf(decoder) => decoder.flush(),
+            #[cfg(target_os = "macos")]
+            NativeVideoInner::Vt(decoder) => decoder.flush(),
         }
     }
 
@@ -888,6 +1085,8 @@ impl VideoDecoder for NativeVideoDecoder {
             NativeVideoInner::OpenH264(decoder) => decoder.reset(),
             NativeVideoInner::HybridH264(decoder) => decoder.reset(),
             NativeVideoInner::Mf(decoder) => decoder.reset(),
+            #[cfg(target_os = "macos")]
+            NativeVideoInner::Vt(decoder) => decoder.reset(),
         }
     }
 
@@ -896,6 +1095,8 @@ impl VideoDecoder for NativeVideoDecoder {
             NativeVideoInner::Mf(adapter) => adapter.backend_info(),
             NativeVideoInner::HybridH264(hybrid) => hybrid.backend_info(),
             NativeVideoInner::OpenH264(_) => None,
+            #[cfg(target_os = "macos")]
+            NativeVideoInner::Vt(adapter) => adapter.backend_info(),
         }
     }
 }
@@ -960,6 +1161,39 @@ pub fn native_factory_with_mode(mode: VideoDecodeMode) -> Arc<dyn DecoderFactory
 mod tests {
     use super::*;
 
+    fn probe_h264_hardware() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            probe_macmedia(MacVideoCodec::H264).is_ok_and(|report| report.hardware_available)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            probe_winmedia(WinVideoCodec::H264).is_ok_and(|report| report.hardware_available)
+        }
+    }
+
+    fn probe_hevc_available() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            probe_macmedia(MacVideoCodec::Hevc).is_ok_and(|report| report.hardware_available)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            probe_winmedia(WinVideoCodec::Hevc).is_ok()
+        }
+    }
+
+    fn probe_hevc_hardware() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            probe_macmedia(MacVideoCodec::Hevc).is_ok_and(|report| report.hardware_available)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            probe_winmedia(WinVideoCodec::Hevc).is_ok_and(|report| report.hardware_available)
+        }
+    }
+
     #[test]
     #[allow(clippy::assert_is_empty)]
     fn null_decoders_basic() {
@@ -991,22 +1225,17 @@ mod tests {
         assert!(f.create_video(Codec::Hevc, 640, 480).is_ok());
         assert!(f.create_audio().is_ok());
 
-        let h264_probe = probe_winmedia(WinVideoCodec::H264);
-        let hevc_probe = probe_winmedia(WinVideoCodec::Hevc);
-        let h264_hardware = h264_probe
-            .as_ref()
-            .is_ok_and(|report| report.hardware_available);
-        let hevc_hardware = hevc_probe
-            .as_ref()
-            .is_ok_and(|report| report.hardware_available);
+        let h264_hardware = probe_h264_hardware();
+        let hevc_available = probe_hevc_available();
+        let hevc_hardware = probe_hevc_hardware();
 
         let n = native_factory();
         assert!(n.create_video(Codec::H264, 1280, 720).is_ok());
         assert!(n.create_audio().is_ok());
-        if hevc_probe.is_ok() {
+        if hevc_available {
             assert!(
                 n.create_video(Codec::Hevc, 1280, 720).is_ok(),
-                "native factory must create a working HEVC decoder when an HEVC MFT is installed"
+                "native factory must create a working HEVC decoder when one is available"
             );
         } else {
             let err = n
@@ -1019,13 +1248,13 @@ mod tests {
         for mode in [VideoDecodeMode::Auto, VideoDecodeMode::Software] {
             let factory = native_factory_with_mode(mode);
             assert!(factory.create_video(Codec::H264, 640, 480).is_ok());
-            if hevc_probe.is_ok() {
+            if hevc_available && !(cfg!(target_os = "macos") && mode == VideoDecodeMode::Software) {
                 assert!(factory.create_video(Codec::Hevc, 640, 480).is_ok());
             }
             assert!(factory.create_audio().is_ok());
         }
         // Hardware-only creation succeeds exactly when the probe reports a
-        // usable Direct3D 11 path (and an HEVC MFT for HEVC).
+        // usable hardware decoder path (and an HEVC decoder where applicable).
         let hardware = native_factory_with_mode(VideoDecodeMode::Hardware);
         assert_eq!(
             hardware.create_video(Codec::H264, 640, 480).is_ok(),
@@ -1033,7 +1262,7 @@ mod tests {
         );
         assert_eq!(
             hardware.create_video(Codec::Hevc, 640, 480).is_ok(),
-            hevc_probe.is_ok() && hevc_hardware
+            hevc_hardware
         );
         assert!(hardware.create_audio().is_ok());
 
@@ -1519,8 +1748,7 @@ mod tests {
             formats::YUVBuffer,
         };
 
-        let hardware_available =
-            probe_winmedia(WinVideoCodec::H264).is_ok_and(|report| report.hardware_available);
+        let hardware_available = probe_h264_hardware();
         let mut modes = vec![VideoDecodeMode::Auto, VideoDecodeMode::Software];
         if hardware_available {
             modes.push(VideoDecodeMode::Hardware);

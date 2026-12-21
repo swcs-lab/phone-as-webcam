@@ -13,3 +13,6 @@ cpal = "0.18"
 fs2 = "0.4"
 phone-as-webcam-media = { path = "../media" }
 shared_memory = "0.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

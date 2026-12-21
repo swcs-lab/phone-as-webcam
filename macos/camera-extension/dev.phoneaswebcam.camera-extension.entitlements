@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Entitlements template for the CoreMediaIO camera extension.
+
+	  The app group below must be byte-identical to
+	  CMIOExtension.CMIOExtensionMachServiceName in Info.plist. App groups for
+	  system extensions must be prefixed by the Team ID, so build.sh expands
+	  $(TeamIdentifierPrefix) to "<PAW_TEAM_ID>." (or to "" when PAW_TEAM_ID is
+	  unset) before passing this file to codesign.
+
+	  The extension is sandboxed. It does not open hardware cameras or network
+	  sockets; it only receives CoreMediaIO client connections and reads its
+	  own preferences.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)dev.phoneaswebcam.camera</string>
+	</array>
+</dict>
+</plist>

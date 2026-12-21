@@ -117,6 +117,8 @@ const OFF_SLOT_COUNT: usize = 20;
 const OFF_SLOT_SIZE: usize = 24;
 const OFF_SLOT_STRIDE: usize = 28;
 const OFF_SLOTS_OFFSET: usize = 32;
+#[cfg_attr(not(unix), allow(dead_code))]
+const OFF_OWNER_PID: usize = 36;
 const OFF_STATE: usize = 40;
 const OFF_SLOT_SEQ_BASE: usize = 48;
 
@@ -312,13 +314,92 @@ struct Mapping {
 #[allow(unsafe_code)]
 unsafe impl Send for Mapping {}
 
+/// POSIX `shm_open` requires a leading slash; the public name is kept free of
+/// it so Windows and Unix share the same CLI flag and validation rules.
+fn os_shm_id(name: &str) -> String {
+    #[cfg(unix)]
+    {
+        if name.starts_with('/') {
+            name.to_owned()
+        } else {
+            format!("/{name}")
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        name.to_owned()
+    }
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn unlink_posix_shm(os_id: &str) {
+    if let Ok(c_name) = std::ffi::CString::new(os_id) {
+        // SAFETY: `c_name` is a valid NUL-terminated string for the duration
+        // of the call; `shm_unlink` only reads it.
+        unsafe {
+            libc::shm_unlink(c_name.as_ptr());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn mapping_is_live(os_id: &str) -> bool {
+    let Ok(existing) = ShmemConf::new().os_id(os_id).open() else {
+        return false;
+    };
+    if existing.len() < SHM_HEADER_SIZE {
+        return false;
+    }
+    // SAFETY: the mapping is valid for at least the 64-byte header (checked
+    // above); both reads are 4-byte aligned offsets inside it.
+    let (magic, owner_pid) = unsafe {
+        let base = existing.as_ptr();
+        (
+            base.cast::<u32>().read_unaligned(),
+            base.add(OFF_OWNER_PID).cast::<u32>().read_unaligned(),
+        )
+    };
+    if magic != SHM_MAGIC || owner_pid == 0 {
+        return false;
+    }
+    // SAFETY: signal 0 only checks whether the PID exists and is ours; it
+    // delivers no signal.
+    unsafe { libc::kill(i32::try_from(owner_pid).unwrap_or(i32::MAX), 0) == 0 }
+}
+
 impl Mapping {
     fn create(name: &str, size: usize) -> Result<Self, SinkError> {
-        let shmem = ShmemConf::new()
-            .size(size)
-            .os_id(name)
-            .create()
-            .map_err(|e| SinkError::SharedMemory(format!("create '{name}': {e}")))?;
+        let os_id = os_shm_id(name);
+        let shmem = match ShmemConf::new().size(size).os_id(&os_id).create() {
+            Ok(shmem) => shmem,
+            Err(first_error) => {
+                // On POSIX a hard-killed process leaves its shm object behind.
+                // Remove a stale (invalid-magic) segment and retry once; keep
+                // failing if a live host still owns a valid mapping.
+                #[cfg(unix)]
+                {
+                    if mapping_is_live(&os_id) {
+                        return Err(SinkError::SharedMemory(format!(
+                            "create '{name}': mapping already exists: {first_error}"
+                        )));
+                    }
+                    unlink_posix_shm(&os_id);
+                    ShmemConf::new()
+                        .size(size)
+                        .os_id(&os_id)
+                        .create()
+                        .map_err(|e| SinkError::SharedMemory(format!("create '{name}': {e}")))?
+                }
+                #[cfg(not(unix))]
+                {
+                    return Err(SinkError::SharedMemory(format!(
+                        "create '{name}': {first_error}"
+                    )));
+                }
+            }
+        };
         if shmem.len() < size {
             return Err(SinkError::SharedMemory(format!(
                 "mapping '{name}' is {} bytes, expected at least {size}",
@@ -329,8 +410,9 @@ impl Mapping {
     }
 
     fn open(name: &str) -> Result<Self, SinkError> {
+        let os_id = os_shm_id(name);
         let shmem = ShmemConf::new()
-            .os_id(name)
+            .os_id(&os_id)
             .open()
             .map_err(|e| SinkError::SharedMemory(format!("open '{name}': {e}")))?;
         if shmem.len() < SHM_HEADER_SIZE {
@@ -451,6 +533,10 @@ impl ShmFramePublisher {
         mapping
             .atomic_u32(OFF_SLOTS_OFFSET)
             .store(layout.slots_offset, Ordering::Relaxed);
+        #[cfg(unix)]
+        mapping
+            .atomic_u32(OFF_OWNER_PID)
+            .store(std::process::id(), Ordering::Relaxed);
         mapping
             .atomic_u32(OFF_STATE)
             .store(INITIAL_STATE, Ordering::Relaxed);
