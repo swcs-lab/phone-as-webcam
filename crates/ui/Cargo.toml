@@ -27,3 +27,6 @@ qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.10", default-features = false, features = ["shader"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

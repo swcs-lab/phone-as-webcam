@@ -30,6 +30,7 @@ param(
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$VendorInstallerSha256,
     [string]$OutputDir = '',
+    [string]$SetupIcon = '',
     [string]$IsccPath = ''
 )
 
@@ -41,6 +42,9 @@ if ([string]::IsNullOrWhiteSpace($HostExe)) {
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     $OutputDir = Join-Path $PSScriptRoot '..\..\dist'
 }
+if ([string]::IsNullOrWhiteSpace($SetupIcon)) {
+    $SetupIcon = Join-Path $PSScriptRoot '..\..\brand\icon\app.ico'
+}
 
 function Resolve-FullPath([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -50,6 +54,7 @@ function Resolve-FullPath([string]$Path) {
 }
 
 $HostExe = Resolve-FullPath $HostExe
+$SetupIcon = Resolve-FullPath $SetupIcon
 $VendorInstallerPath = Resolve-FullPath $VendorInstallerPath
 if (-not (Test-Path -LiteralPath $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
@@ -96,6 +101,7 @@ if ([string]::IsNullOrWhiteSpace($IsccPath) -or -not (Test-Path -LiteralPath $Is
 $isccArgs = @(
     "/DAppVersion=$AppVersion",
     "/DSourceExe=$HostExe",
+    "/DSetupIcon=$SetupIcon",
     "/DVendorInstaller=$VendorInstallerPath",
     "/DVendorInstallerName=$vendorName",
     "/DRenameScript=$renameScript",

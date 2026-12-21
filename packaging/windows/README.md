@@ -23,9 +23,11 @@ The host's built-in detection still supports the original `CABLE Input` /
   <https://vb-audio.com/Cable/>.
 - Use the official x64 installer unchanged, pin its SHA-256, and verify its
   Authenticode signature in `build-installer.ps1`.
-- The setup shows `VB-CABLE-NOTICE.txt` before installation and requires the
-  user to explicitly select the optional VB-CABLE component. It never installs
-  the driver silently.
+- The setup does not put the full `VB-CABLE-NOTICE.txt` in the install flow. The
+  Welcome page carries one **Terms & Conditions** button that opens the notice
+  in the default text viewer; the notice is also installed under `{app}` and
+  linked from the Start Menu. The optional VB-CABLE component remains an
+  explicit opt-in and is never installed silently.
 - Both microphone tasks (`vbcable` and `renameendpoints`) are **unchecked by
   default**. The host itself can be installed per-user without Administrator
   elevation; the optional cable tasks request elevation. Selecting endpoint
@@ -65,6 +67,17 @@ without writing anything or requiring elevation:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\packaging\windows\rename-vbcable-endpoints.ps1 -WhatIf
 ```
+
+## Icon and version resources
+
+Windows Search, Start, Explorer, shortcut targets and "Apps & features" read the icon embedded in the executable, not the runtime window icon. Both layers are branded:
+
+- `crates/ui/build.rs` embeds `crates/ui/assets/app.ico` (same bytes as `brand/icon/app.ico`, 16-256 px Outpaw tile) plus `ProductName` / `FileDescription` / `CompanyName` / `OriginalFilename` version info into `phone-as-webcam-ui.exe` with `winresource`. This runs automatically for every Windows build, including the CI release build; `rc.exe` from the Windows SDK must be available.
+- `phone-as-webcam.iss` uses `SetupIconFile={#SetupIcon}` (default `brand/icon/app.ico`, passed by `build-installer.ps1` via `/DSetupIcon`) for the setup executable and "Apps & features", sets `VersionInfo*` metadata, and gives the Start Menu shortcuts `IconFilename: "{app}\phone-as-webcam-ui.exe"`. The uninstaller display icon also points at the installed exe.
+
+If you installed an older build, rebuild/reinstall (and refresh the Windows icon cache or restart Explorer if the old generic shortcut icon is still cached). The icon is not part of the VB-CABLE component and works with or without the optional microphone tasks. Regenerate the ICO with `brand/work/build_app_assets.py` after changing the brand mark.
+
+The Welcome page is enabled (`DisableWelcomePage=no`) so the **Terms & Conditions** button has a home. The full `VB-CABLE-NOTICE.txt` is embedded with `dontcopy` and extracted to `{tmp}` when the button is clicked; there is no blocking pre-install Information page and no "accept the agreement" click-through.
 
 ## What the rename helper does
 

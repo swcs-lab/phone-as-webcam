@@ -23,7 +23,7 @@ def rgba_raw(src, out):
     print(out.relative_to(ROOT), im.size, len(out.read_bytes()))
 
 # ---------- Windows GUI assets ----------
-ui_assets = ROOT / "crates" / "phone-as-webcam-ui" / "assets"
+ui_assets = ROOT / "crates" / "ui" / "assets"
 ui_assets.mkdir(parents=True, exist_ok=True)
 render(BRAND / "logo" / "phone-as-webcam-horizontal-color.svg", TMP / "horizontal.png", width=480, height=120)
 rgba_raw(TMP / "horizontal.png", ui_assets / "outpaw-horizontal.rgba")
@@ -40,6 +40,10 @@ for s in ico_sizes:
 ico_path = ui_assets / "app.ico"
 ims[0].save(ico_path, format="ICO", sizes=[(s, s) for s in ico_sizes], append_images=ims[1:])
 print(ico_path.relative_to(ROOT), ico_path.stat().st_size, "bytes", Image.open(ico_path).info.get("sizes"))
+# Canonical brand icon for the Windows executable resource, Inno Setup and shortcuts.
+brand_ico = BRAND / "icon" / "app.ico"
+brand_ico.write_bytes(ico_path.read_bytes())
+print(brand_ico.relative_to(ROOT), brand_ico.stat().st_size, "bytes")
 
 # ---------- Android launcher + notification assets ----------
 res = ROOT / "android" / "app" / "src" / "main" / "res"

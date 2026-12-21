@@ -1,15 +1,24 @@
 ; Inno Setup script for phone-as-webcam (Windows x64).
 ;
 ; Build through packaging/windows/build-installer.ps1. The script supplies:
-;   AppVersion, SourceExe, VendorInstaller, VendorInstallerName,
+;   AppVersion, SourceExe, SetupIcon, VendorInstaller, VendorInstallerName,
 ;   RenameScript, NoticeFile, OutputDir
 ; and pins/verifies the official unmodified VB-CABLE installer.
+;
+; The full VB-CABLE notice is not shown as a pre-install Information page; it
+; lives behind the "Terms & Conditions" button on the Welcome page (opened in
+; the default text viewer), in the Start Menu and in the installed folder.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\dist\phone-as-webcam-ui.exe"
+#endif
+; Outpaw tile (16-256 px) used for the setup executable, Start Menu shortcuts
+; and "Apps & features". The host exe carries the same icon as a PE resource.
+#ifndef SetupIcon
+  #define SetupIcon "..\..\brand\icon\app.ico"
 #endif
 #ifndef VendorInstaller
   #define VendorInstaller "..\..\vendor\VBCABLE_Setup_x64.exe"
@@ -47,10 +56,15 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 OutputDir={#OutputDir}
 OutputBaseFilename={#AppName}-setup-{#AppVersion}
+SetupIconFile={#SetupIcon}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-InfoBeforeFile={#NoticeFile}
+DisableWelcomePage=no
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription={#AppName} - Nothing in between.
+VersionInfoProductName={#AppName}
+VersionInfoProductTextVersion={#AppVersion}
 UninstallDisplayName={#AppName} {#AppVersion}
 UninstallDisplayIcon={app}\{#AppExeName}
 
@@ -65,12 +79,13 @@ Name: "renameendpoints"; Description: "Rename standard VB-CABLE endpoints to ""p
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
 Source: "{#RenameScript}"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#NoticeFile}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#NoticeFile}"; DestDir: "{tmp}"; DestName: "VB-CABLE-NOTICE.txt"; Flags: dontcopy
 Source: "run-endpoint-setup.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#VendorInstaller}"; DestDir: "{tmp}\vbcable"; DestName: "{#VendorInstallerName}"; Flags: deleteafterinstall; Tasks: vbcable
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
-Name: "{group}\P.A.W. Microphone setup (name VB-CABLE endpoints)"; Filename: "{app}\run-endpoint-setup.cmd"; WorkingDir: "{app}"
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Comment: "phone-as-webcam - Nothing in between."
+Name: "{group}\P.A.W. Microphone setup (name VB-CABLE endpoints)"; Filename: "{app}\run-endpoint-setup.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\{#AppExeName}"
 Name: "{group}\VB-CABLE third-party notice"; Filename: "{app}\VB-CABLE-NOTICE.txt"
 
 [Run]
@@ -81,6 +96,36 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename-vbcable-endpoints.ps1"" -Restore -Elevate"; RunOnceId: "PawRestoreVbCableEndpointNames"; Flags: waituntilterminated runhidden
 
 [Code]
+procedure ShowTermsClick(Sender: TObject);
+var
+  ErrorCode: Integer;
+  NoticePath: String;
+begin
+  ExtractTemporaryFile('VB-CABLE-NOTICE.txt');
+  NoticePath := ExpandConstant('{tmp}\VB-CABLE-NOTICE.txt');
+  if not ShellExec('open', NoticePath, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+    MsgBox('Could not open the third-party terms and conditions (' + NoticePath + '). Error code: ' + IntToStr(ErrorCode), mbError, MB_OK);
+end;
+
+procedure InitializeWizard();
+var
+  TermsButton: TNewButton;
+begin
+  { Keep the long VB-CABLE notice out of the install flow: a single button on
+    the Welcome page opens the full text in the default .txt viewer. }
+  TermsButton := TNewButton.Create(WizardForm);
+  with TermsButton do
+  begin
+    Parent := WizardForm.WelcomePage;
+    Left := WizardForm.WelcomeLabel2.Left;
+    Top := WizardForm.WelcomeLabel2.Top + WizardForm.WelcomeLabel2.Height + ScaleY(16);
+    Width := ScaleX(190);
+    Height := WizardForm.NextButton.Height;
+    Caption := 'Terms && Conditions';
+    OnClick := @ShowTermsClick;
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;

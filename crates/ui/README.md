@@ -35,6 +35,7 @@ The GUI wears the `phone-as-webcam` identity from `brand/guidelines.md`:
 - The header shows the Outpaw horizontal lockup plus the “Nothing in between.” tagline; the status pill stays neutral with a Signal dot when streaming.
 - `assets/app.ico` (window, taskbar, notifications) and `assets/tray-paw.rgba` (tray) are the Outpaw tile/paw icons; `assets/outpaw-horizontal.rgba` is the header lockup. They are generated from the brand kit by `brand/work/build_app_assets.py`.
 - The window icon is materialised to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam.ico` at startup because nsh takes the icon as a path.
+- `build.rs` compiles `assets/app.ico` (identical to `brand/icon/app.ico`) and version metadata (`ProductName`, `FileDescription`, `CompanyName`, `OriginalFilename`, `LegalCopyright`) into the executable's Windows PE resources via the `winresource` build-dependency. This is what gives the installed `.exe` the Outpaw tile in Windows Search, Start, Explorer, shortcuts and "Apps & features"; runtime `AppOptions.icon` only covers the live window/taskbar. Building requires `rc.exe` from the Windows SDK (included with the normal VS Build Tools setup and on `windows-latest` CI).
 
 Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windows-ui.png).
 
