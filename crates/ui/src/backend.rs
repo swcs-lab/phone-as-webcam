@@ -127,9 +127,8 @@ struct Inner {
     invalid_preview_warned: bool,
 }
 
-#[allow(clippy::large_enum_variant)]
 enum Received {
-    Finished(Result<RunSummary, HostError>),
+    Finished(Box<Result<RunSummary, HostError>>),
     Empty,
     Disconnected,
 }
@@ -248,7 +247,7 @@ impl Backend {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let received = match inner.active.as_ref() {
             Some(active) => match active.done.try_recv() {
-                Ok(result) => Received::Finished(result),
+                Ok(result) => Received::Finished(Box::new(result)),
                 Err(TryRecvError::Empty) => Received::Empty,
                 Err(TryRecvError::Disconnected) => Received::Disconnected,
             },
@@ -295,7 +294,7 @@ impl Backend {
                     completion: None,
                 }
             }
-            Received::Finished(result) => self.finish_session(&mut inner, result, false),
+            Received::Finished(result) => self.finish_session(&mut inner, *result, false),
             Received::Disconnected => {
                 let error = HostError::Protocol("session thread exited unexpectedly".to_owned());
                 self.finish_session(&mut inner, Err(error), true)

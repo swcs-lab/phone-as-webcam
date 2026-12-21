@@ -21,23 +21,36 @@ rust-version = "1.95"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-unwrap_used = "deny"
-expect_used = "deny"
-todo = "warn"
 unimplemented = "allow"
-panic = "deny"
-dbg_macro = "deny"
+todo = "warn"
 clone_on_copy = "warn"
-redundant_clone = "deny"
 needless_borrow = "warn"
 needless_pass_by_value = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+redundant_clone = "deny"
+panic = "deny"
+dbg_macro = "deny"
+panicking_unwrap = "deny"
+implicit_clone = "deny"
+perf = { level = "deny", priority = -1 }
+large_types_passed_by_value = "deny"
+large_futures = "deny"
+trivially_copy_pass_by_ref = "deny"
+clone_on_ref_ptr = "deny"
 
 [profile.release]
-lto = "thin"
+opt-level = 3
+lto = "fat"
+debug = false
 codegen-units = 1
 panic = "abort"
 split-debuginfo = "off"
-debug = "line-tables-only"
+overflow-checks = false
+strip = "none"
+rpath = false
+debug-assertions = false
+incremental = false
 
 [workspace.lints.rust]
 # Individual core crates also set `#![forbid(unsafe_code)]`; the workspace-level

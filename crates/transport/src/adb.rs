@@ -1246,7 +1246,7 @@ impl AdbWatcher {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+    #![allow(clippy::too_many_lines)]
 
     use std::{
         ffi::OsStr,
@@ -1468,10 +1468,16 @@ mod tests {
 
     #[test]
     fn adb_devices_parser_handles_empty_and_error_only_output() {
-        assert!(parse_adb_devices("").is_empty());
-        assert!(parse_adb_devices("List of devices attached\n\n").is_empty());
-        assert!(parse_adb_devices("adb: not found\n").is_empty());
-        assert!(parse_adb_devices("error: cannot connect to daemon\n").is_empty());
+        assert_eq!(parse_adb_devices(""), [] as [AdbDevice; 0]);
+        assert_eq!(
+            parse_adb_devices("List of devices attached\n\n"),
+            [] as [AdbDevice; 0]
+        );
+        assert_eq!(parse_adb_devices("adb: not found\n"), [] as [AdbDevice; 0]);
+        assert_eq!(
+            parse_adb_devices("error: cannot connect to daemon\n"),
+            [] as [AdbDevice; 0]
+        );
         let parsed = parse_adb_devices("SER\tdevice\nSER\tdevice\n");
         assert_eq!(parsed.len(), 2);
         assert_eq!(ready_adb_serials("SER\tdevice\nSER\tdevice\n").len(), 2);
@@ -1540,7 +1546,7 @@ mod tests {
         let err = read_bounded_pipe(Some(std::io::Cursor::new(vec![0u8; 9])), 8).unwrap_err();
         assert!(matches!(err, TransportError::OutputTooLarge { limit: 8 }));
         let missing = read_bounded_pipe::<std::io::Cursor<Vec<u8>>>(None, 8).expect("none is ok");
-        assert!(missing.is_empty());
+        assert_eq!(missing, [] as [u8; 0]);
     }
 
     #[derive(Default)]
@@ -1698,7 +1704,7 @@ mod tests {
             }]
         );
         assert_eq!(report.peers_merged, vec![uid]);
-        assert!(report.removed.is_empty());
+        assert_eq!(report.removed, [] as [TrackedAdbDevice; 0]);
         assert_eq!(
             fake.commands(),
             vec![
@@ -1742,10 +1748,10 @@ mod tests {
         // A second identical poll does not create forwards or refetch.
         let before = fake.commands();
         let second = watcher.poll(&mut peers, now);
-        assert!(second.errors.is_empty());
-        assert!(second.added.is_empty());
-        assert!(second.removed.is_empty());
-        assert!(second.peers_merged.is_empty());
+        assert_eq!(second.errors, [] as [String; 0]);
+        assert_eq!(second.added, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(second.removed, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(second.peers_merged, [] as [Uid; 0]);
         assert_eq!(fake.fetch_count(), 1);
         assert_eq!(&fake.commands()[..before.len()], before.as_slice());
         assert_eq!(fake.commands().len(), before.len() + 1); // only the new `devices` call
@@ -1753,7 +1759,7 @@ mod tests {
 
         // Shutdown removes exactly SER-A's two forwards and clears the peer.
         let shutdown = watcher.shutdown(&mut peers);
-        assert!(shutdown.errors.is_empty());
+        assert_eq!(shutdown.errors, [] as [String; 0]);
         assert_eq!(
             shutdown.removed,
             vec![TrackedAdbDevice {
@@ -1780,8 +1786,8 @@ mod tests {
         // Shutdown is idempotent: no further commands and no errors.
         let count_before = fake.commands().len();
         let again = watcher.shutdown(&mut peers);
-        assert!(again.removed.is_empty());
-        assert!(again.errors.is_empty());
+        assert_eq!(again.removed, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(again.errors, [] as [String; 0]);
         assert_eq!(fake.commands().len(), count_before);
     }
 
@@ -1834,7 +1840,7 @@ mod tests {
 
         let report = watcher.poll(&mut peers, now);
         assert_eq!(report.errors.len(), 1);
-        assert!(report.added.is_empty());
+        assert_eq!(report.added, [] as [TrackedAdbDevice; 0]);
         assert_eq!(watcher.tracked().count(), 0);
         assert!(peers.is_empty());
         assert_eq!(fake.fetch_count(), 0);
@@ -1887,7 +1893,7 @@ mod tests {
         let first = watcher.poll(&mut peers, now);
         assert_eq!(first.added.len(), 1);
         assert_eq!(first.errors.len(), 1);
-        assert!(first.peers_merged.is_empty());
+        assert_eq!(first.peers_merged, [] as [Uid; 0]);
         assert!(peers.is_empty());
         assert_eq!(fake.fetch_count(), 1);
         let after_first = fake.commands().len();
@@ -1897,7 +1903,7 @@ mod tests {
         fake.set_block(Some(DeviceBlock::new(uid.0, 2, 2, "Recovered Phone")));
         let second = watcher.poll(&mut peers, now);
         assert!(second.errors.is_empty(), "{:?}", second.errors);
-        assert!(second.added.is_empty());
+        assert_eq!(second.added, [] as [TrackedAdbDevice; 0]);
         assert_eq!(second.peers_merged, vec![uid]);
         assert_eq!(fake.fetch_count(), 2);
         let new_commands = fake.commands()[after_first..].to_vec();
@@ -1906,7 +1912,7 @@ mod tests {
 
         // Third poll does not fetch again once the UID is known.
         let third = watcher.poll(&mut peers, now);
-        assert!(third.errors.is_empty());
+        assert_eq!(third.errors, [] as [String; 0]);
         assert_eq!(fake.fetch_count(), 2);
     }
 
@@ -1926,8 +1932,8 @@ mod tests {
         let before = fake.commands().len();
         let report = watcher.poll(&mut peers, now);
         assert_eq!(report.errors.len(), 1);
-        assert!(report.ready_serials.is_empty());
-        assert!(report.removed.is_empty());
+        assert_eq!(report.ready_serials, [] as [String; 0]);
+        assert_eq!(report.removed, [] as [TrackedAdbDevice; 0]);
         assert_eq!(watcher.tracked().count(), 1);
         assert_eq!(peers.get(&uid).unwrap().adb_port, Some(4601));
         let new_commands = fake.commands()[before..].to_vec();
@@ -1936,9 +1942,9 @@ mod tests {
         // Recovery: device still present, so no new forwards or removals occur.
         fake.set_devices_error(false);
         let recovered = watcher.poll(&mut peers, now);
-        assert!(recovered.errors.is_empty());
-        assert!(recovered.added.is_empty());
-        assert!(recovered.removed.is_empty());
+        assert_eq!(recovered.errors, [] as [String; 0]);
+        assert_eq!(recovered.added, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(recovered.removed, [] as [TrackedAdbDevice; 0]);
         assert_eq!(watcher.tracked().count(), 1);
         assert_eq!(peers.get(&uid).unwrap().adb_port, Some(4601));
     }
@@ -2031,21 +2037,22 @@ mod tests {
         let mut peers = PeerTable::new();
         let t0 = Instant::now();
         let first = watcher.poll(&mut peers, t0);
-        assert!(first.errors.is_empty());
+        assert_eq!(first.errors, [] as [String; 0]);
         assert_eq!(fake.fetch_count(), 1);
         assert_eq!(peers.get(&uid).unwrap().last_seen, Some(t0));
 
         // A later poll refreshes last_seen without re-fetching or forwarding.
         let t1 = t0 + Duration::from_secs(4);
         let second = watcher.poll(&mut peers, t1);
-        assert!(second.errors.is_empty());
-        assert!(second.peers_merged.is_empty());
+        assert_eq!(second.errors, [] as [String; 0]);
+        assert_eq!(second.peers_merged, [] as [Uid; 0]);
         assert_eq!(fake.fetch_count(), 1);
         assert_eq!(peers.get(&uid).unwrap().last_seen, Some(t1));
         // With last_seen refreshed, pruning at t1+4s (age 4s < 5s) keeps it.
-        assert!(peers
-            .prune(t1 + Duration::from_secs(4), Duration::from_secs(5))
-            .is_empty());
+        assert_eq!(
+            peers.prune(t1 + Duration::from_secs(4), Duration::from_secs(5)),
+            [] as [crate::Peer; 0]
+        );
 
         // If the peer is removed externally (e.g. pruned after a long stall),
         // the next poll re-merges it from the cached block.
@@ -2059,9 +2066,9 @@ mod tests {
         let t2 = t1 + Duration::from_secs(10);
         let third = watcher.poll(&mut peers, t2);
         assert!(third.errors.is_empty(), "{:?}", third.errors);
-        assert!(third.added.is_empty());
-        assert!(third.removed.is_empty());
-        assert!(third.peers_merged.is_empty());
+        assert_eq!(third.added, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(third.removed, [] as [TrackedAdbDevice; 0]);
+        assert_eq!(third.peers_merged, [] as [Uid; 0]);
         assert_eq!(fake.fetch_count(), 1);
         let peer = peers.get(&uid).expect("peer recreated from cached block");
         assert_eq!(peer.name, "Cached Phone");

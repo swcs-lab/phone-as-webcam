@@ -12,7 +12,13 @@ workspace = true
 cpal = "0.18"
 fs2 = "0.4"
 phone-as-webcam-media = { path = "../media" }
-shared_memory = "0.12"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Memory",
+] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -621,7 +621,7 @@ fn write_frame_to<W: Write>(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+    #![allow(clippy::too_many_lines)]
 
     use std::{
         io::{
@@ -950,7 +950,7 @@ mod tests {
             attempts += 1;
             assert!(attempts < 50);
             match reader.read_frames(64) {
-                Ok(frames) => assert!(frames.is_empty()),
+                Ok(frames) => assert_eq!(frames, [] as [phone_as_webcam_proto::Frame; 0]),
                 Err(TransportError::Proto(ProtoError::Truncated { actual, .. })) => {
                     assert_eq!(actual, 6);
                     break;
@@ -1156,7 +1156,7 @@ mod tests {
             TransportError::Proto(ProtoError::FrameTooLong { .. })
         ));
         assert_eq!(written, 0);
-        assert!(writer.written.is_empty());
+        assert_eq!(writer.written, [] as [u8; 0]);
         assert!(!tainted);
     }
 }

@@ -35,13 +35,9 @@ use phone_as_webcam_winmedia::{
 };
 
 #[derive(Default, Clone)]
-#[allow(clippy::struct_excessive_bools)]
 struct Scan {
     has_vcl: bool,
     has_idr: bool,
-    has_vps: bool,
-    has_sps: bool,
-    has_pps: bool,
     vps: Option<Vec<u8>>,
     sps: Option<Vec<u8>>,
     pps: Option<Vec<u8>>,
@@ -61,7 +57,7 @@ impl Scan {
     }
 
     fn has_param_sets(&self) -> bool {
-        self.has_vps || self.has_sps || self.has_pps
+        self.vps.is_some() || self.sps.is_some() || self.pps.is_some()
     }
 }
 
@@ -116,15 +112,12 @@ fn scan_unit(codec: VideoCodec, data: &[u8]) -> Scan {
         };
         match (codec, kind) {
             (VideoCodec::H264, 7) | (VideoCodec::Hevc, 33) => {
-                scan.has_sps = true;
                 scan.sps = Some(normalized());
             }
             (VideoCodec::H264, 8) | (VideoCodec::Hevc, 34) => {
-                scan.has_pps = true;
                 scan.pps = Some(normalized());
             }
             (VideoCodec::Hevc, 32) => {
-                scan.has_vps = true;
                 scan.vps = Some(normalized());
             }
             (VideoCodec::H264, 1..=5) => {
@@ -218,17 +211,17 @@ fn feed_units(
         }
         let mut unit_data = Vec::new();
         if scan.has_idr {
-            if matches!(codec, VideoCodec::Hevc) && !scan.has_vps {
+            if matches!(codec, VideoCodec::Hevc) && scan.vps.is_none() {
                 if let Some(vps) = &cached.vps {
                     unit_data.extend_from_slice(vps);
                 }
             }
-            if !scan.has_sps {
+            if scan.sps.is_none() {
                 if let Some(sps) = &cached.sps {
                     unit_data.extend_from_slice(sps);
                 }
             }
-            if !scan.has_pps {
+            if scan.pps.is_none() {
                 if let Some(pps) = &cached.pps {
                     unit_data.extend_from_slice(pps);
                 }

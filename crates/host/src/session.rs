@@ -770,8 +770,8 @@ fn start_media(
         match ShmFramePublisher::create(&config.shm_name, width, height) {
             Ok(publisher) => {
                 let frame_queue = Arc::new(DecodedFrameQueue::new(DECODED_FRAME_QUEUE_CAPACITY));
-                let sink_queue = frame_queue.clone();
-                let sink_stats = stats.clone();
+                let sink_queue = Arc::clone(&frame_queue);
+                let sink_stats = Arc::clone(&stats);
                 let sink_name = config.shm_name.clone();
                 let cross_dir = cross_session_shm_dir();
                 let preview_name = if config.stdin_control {
@@ -799,7 +799,7 @@ fn start_media(
                         #[cfg(target_os = "macos")]
                         let camera_feed = start_camera_feed(&config.shm_name);
                         video_sink_worker = Some(VideoSinkWorker {
-                            queue: frame_queue.clone(),
+                            queue: Arc::clone(&frame_queue),
                             join: Some(join),
                             #[cfg(target_os = "macos")]
                             camera_feed,
@@ -867,9 +867,9 @@ fn start_media(
         }
     }
 
-    let vq = queue.clone();
+    let vq = Arc::clone(&queue);
     let vtx = tx.clone();
-    let vstats = stats.clone();
+    let vstats = Arc::clone(&stats);
     let ack_mode = config.ack_mode;
     let video_join = match thread::Builder::new()
         .name("phone-webcam-video".to_owned())
@@ -1205,20 +1205,20 @@ fn control_loop(
                                 if let Ok(selection) =
                                     FormatSelect::new(audio_enable, codec, width, height, fps)
                                 {
-                                    ui::update_state(&state, |snapshot| {
+                                    ui::update_state(state.as_ref(), |snapshot| {
                                         snapshot.selected = Some(SelectedFormat { selection });
                                     });
                                 }
                             }
                         } else {
-                            ui::update_state(&state, |snapshot| {
+                            ui::update_state(state.as_ref(), |snapshot| {
                                 snapshot.last_error =
                                     Some(format!("failed to send {what} command"));
                             });
                         }
                     }
                     Err(error) => {
-                        ui::update_state(&state, |snapshot| {
+                        ui::update_state(state.as_ref(), |snapshot| {
                             snapshot.last_error = Some(error);
                         });
                     }
@@ -1630,7 +1630,7 @@ fn run_session_with_stdin_control(
         });
     let status_stop = Arc::new(AtomicBool::new(false));
     let status_handle = handle;
-    let status_stop_thread = status_stop.clone();
+    let status_stop_thread = Arc::clone(&status_stop);
     let status_thread = thread::Builder::new()
         .name("phone-webcam-status".to_owned())
         .spawn(move || {
@@ -1816,9 +1816,9 @@ pub fn run_session_ui_with_factory(
     let result = run_session_inner(config, factory, &mut ui_runtime);
     if let Err(err) = &result {
         if let Some(runtime) = ui_runtime.as_ref() {
-            let state = Some(runtime.state.clone());
+            let state = Some(Arc::clone(&runtime.state));
             let passcode_required = matches!(err, HostError::PasscodeRequired { .. });
-            ui::update_state(&state, |snapshot| {
+            ui::update_state(state.as_ref(), |snapshot| {
                 snapshot.phase = UiPhase::Error;
                 snapshot.last_error = Some(err.to_string());
                 snapshot.passcode_required = passcode_required;
@@ -1852,9 +1852,9 @@ fn run_session_inner(
     }
     let mut codec = Codec::from_raw(config.codec_raw)
         .ok_or_else(|| HostError::Args(format!("unsupported codec {}", config.codec_raw)))?;
-    let ui_state = ui::state_handle(ui_runtime);
-    let ui_preview = ui::preview_handle(ui_runtime);
-    ui::update_state(&ui_state, |snapshot| {
+    let ui_state = ui::state_handle(ui_runtime.as_ref());
+    let ui_preview = ui::preview_handle(ui_runtime.as_ref());
+    ui::update_state(ui_state.as_ref(), |snapshot| {
         snapshot.phase = UiPhase::Connecting;
         snapshot.endpoint.clone_from(&config.connect);
         snapshot.last_error = None;
@@ -2002,7 +2002,7 @@ fn run_session_inner(
                 .and_then(|w| w.audio_open_error.as_ref())
                 .cloned();
             let stats_snapshot = stats.snapshot();
-            ui::update_state(&ui_state, |snapshot| {
+            ui::update_state(ui_state.as_ref(), |snapshot| {
                 // Keep stats fresh even when video pauses while audio flows.
                 snapshot.stats = stats_snapshot;
                 if let Some(audio_status) = audio_status {
@@ -2051,7 +2051,7 @@ fn run_session_inner(
                                         name, uid_hex, dev.category, dev.constant
                                     );
                                     peer_name = Some(name.clone());
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.peer_name = Some(name);
                                         snapshot.peer_uid = Some(uid_hex);
                                         snapshot.stats = stats.snapshot();
@@ -2143,7 +2143,7 @@ fn run_session_inner(
                                         list.formats.len(),
                                         format_list_string(&list)
                                     );
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.formats.clone_from(&list.formats);
                                         snapshot.format_audio_available =
                                             Some(list.audio_available());
@@ -2237,7 +2237,7 @@ fn run_session_inner(
                                     }
                                     selected = Some(SelectedFormat { selection: select });
                                     handshake_sent = true;
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.selected.clone_from(&selected);
                                         snapshot.phase = UiPhase::Connected;
                                         snapshot.stats = stats.snapshot();
@@ -2258,18 +2258,19 @@ fn run_session_inner(
                                         media_dumps,
                                         ui_preview.clone(),
                                         &tx,
-                                        stats.clone(),
-                                        stop.clone(),
+                                        Arc::clone(&stats),
+                                        Arc::clone(&stop),
                                     ) {
                                         Ok(w) => {
                                             if let Some(runtime) = ui_runtime.as_mut() {
                                                 if let Some(command_rx) = runtime.command_rx.take()
                                                 {
                                                     let ctrl_tx = tx.clone();
-                                                    let ctrl_queue = w.queue.clone();
-                                                    let ctrl_state = Some(runtime.state.clone());
-                                                    let ctrl_stop = stop.clone();
-                                                    let ctrl_user_stop = user_stop.clone();
+                                                    let ctrl_queue = Arc::clone(&w.queue);
+                                                    let ctrl_state =
+                                                        Some(Arc::clone(&runtime.state));
+                                                    let ctrl_stop = Arc::clone(&stop);
+                                                    let ctrl_user_stop = Arc::clone(&user_stop);
                                                     let ctrl_audio = config.audio;
                                                     match thread::Builder::new()
                                                         .name("phone-webcam-control".to_owned())
@@ -2341,7 +2342,7 @@ fn run_session_inner(
                                             received_at,
                                         };
                                         let _ = w.queue.push(chunk);
-                                        ui::update_state(&ui_state, |snapshot| {
+                                        ui::update_state(ui_state.as_ref(), |snapshot| {
                                             if snapshot.phase == UiPhase::Connected {
                                                 snapshot.phase = UiPhase::Streaming;
                                             }
@@ -2402,7 +2403,7 @@ fn run_session_inner(
                                     }
                                     let rejected_battery =
                                         button.button == BUTTON_BATTERY && parsed_battery.is_none();
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         if !rejected_battery {
                                             snapshot.last_button =
                                                 Some((button.button, button.value_bits));
@@ -2424,7 +2425,7 @@ fn run_session_inner(
                                         list.current_index,
                                         list.cameras.join(", ")
                                     );
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.cameras.clone_from(&list.cameras);
                                         snapshot.camera_index = list.current_index;
                                         snapshot.stats = stats.snapshot();
@@ -2631,7 +2632,7 @@ fn run_session_inner(
         phone_battery_last: battery_last,
     };
 
-    ui::update_state(&ui_state, |snapshot| {
+    ui::update_state(ui_state.as_ref(), |snapshot| {
         snapshot.phase = if summary.stop_reason == StopReason::Error {
             UiPhase::Error
         } else {
@@ -3366,7 +3367,7 @@ mod tests {
                 return Err(error.clone());
             }
             Ok(Box::new(MockVideoDecoder {
-                state: self.state.clone(),
+                state: Arc::clone(&self.state),
             }))
         }
 
@@ -3375,7 +3376,7 @@ mod tests {
                 return Err(error.clone());
             }
             Ok(Box::new(MockAudioDecoder {
-                state: self.state.clone(),
+                state: Arc::clone(&self.state),
             }))
         }
     }
@@ -3406,7 +3407,7 @@ mod tests {
             assert_eq!(acks.len(), 2);
         });
         let state = Arc::new(Mutex::new(MockState::default()));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.codec_raw = 2;
@@ -3455,7 +3456,7 @@ mod tests {
 
             let state = Arc::new(Mutex::new(MockState::default()));
             let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory {
-                state: state.clone(),
+                state: Arc::clone(&state),
                 video_error: video_error.map(str::to_owned),
                 audio_error: audio_error.map(str::to_owned),
             });
@@ -3518,7 +3519,7 @@ mod tests {
             flush_frames: 1,
             ..MockState::default()
         }));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.seconds = Some(5);
@@ -3562,7 +3563,7 @@ mod tests {
             flush_error: true,
             ..MockState::default()
         }));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.seconds = Some(5);
@@ -3602,7 +3603,7 @@ mod tests {
             flush_frames: 3,
             ..MockState::default()
         }));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.seconds = Some(5);
@@ -3658,11 +3659,11 @@ mod tests {
 
         let state = Arc::new(Mutex::new(MockState::default()));
         let decoder: Box<dyn VideoDecoder> = Box::new(MockVideoDecoder {
-            state: state.clone(),
+            state: Arc::clone(&state),
         });
         let shared_stats = Arc::new(Stats::default());
-        let worker_queue = queue.clone();
-        let worker_stats = shared_stats.clone();
+        let worker_queue = Arc::clone(&queue);
+        let worker_stats = Arc::clone(&shared_stats);
         let worker = thread::spawn(move || {
             video_worker(
                 worker_queue,
@@ -3835,8 +3836,8 @@ mod tests {
         let mut reader = ShmFrameReader::open(&name).unwrap();
         let queue = Arc::new(DecodedFrameQueue::new(3));
         let stats = Arc::new(Stats::default());
-        let sink_queue = queue.clone();
-        let sink_stats = stats.clone();
+        let sink_queue = Arc::clone(&queue);
+        let sink_stats = Arc::clone(&stats);
         let sink_name = name.clone();
         let worker = thread::spawn(move || {
             video_sink_loop(sink_queue, publisher, sink_name, sink_stats, None, None);
@@ -3918,7 +3919,7 @@ mod tests {
         let mut reader = CrossSessionShmReader::open(&dir, &name).unwrap();
         let queue = Arc::new(DecodedFrameQueue::new(3));
         let stats = Arc::new(Stats::default());
-        let sink_queue = queue.clone();
+        let sink_queue = Arc::clone(&queue);
         let sink_stats = stats;
         let sink_name = name;
         let sink_dir = dir.clone();
@@ -3997,7 +3998,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let shm_name = unique_shm_name("loopback");
         let reader_seen = Arc::new(AtomicBool::new(false));
-        let reader_flag = reader_seen.clone();
+        let reader_flag = Arc::clone(&reader_seen);
         let reader_name = shm_name.clone();
         let reader = thread::spawn(move || -> Result<(), String> {
             let deadline = Instant::now() + Duration::from_secs(3);
@@ -4234,7 +4235,7 @@ mod tests {
             );
         });
         let state = Arc::new(Mutex::new(MockState::default()));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.seconds = Some(5);
@@ -4298,7 +4299,7 @@ mod tests {
             );
         });
         let state = Arc::new(Mutex::new(MockState::default()));
-        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state.clone()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
         let mut cfg = base_cfg();
         cfg.connect = addr.to_string();
         cfg.seconds = Some(5);
@@ -4575,11 +4576,11 @@ mod tests {
         let stats = Arc::new(Stats::default());
         let mock_state = Arc::new(Mutex::new(MockState::default()));
         let decoder: Box<dyn AudioDecoder> = Box::new(MockAudioDecoder {
-            state: mock_state.clone(),
+            state: Arc::clone(&mock_state),
         });
         let worker_queue = queue.clone();
-        let worker_stats = stats.clone();
-        let worker_stop = stop.clone();
+        let worker_stats = Arc::clone(&stats);
+        let worker_stop = Arc::clone(&stop);
         let join = thread::spawn(move || {
             audio_worker(
                 rx,

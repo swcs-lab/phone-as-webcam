@@ -515,7 +515,7 @@ mod tests {
         }
         assert_eq!(count, 3);
 
-        let q2 = q.clone();
+        let q2 = std::sync::Arc::clone(&q);
         let handle = std::thread::spawn(move || {
             let start = Instant::now();
             let r = q2.pop(Duration::from_secs(5));

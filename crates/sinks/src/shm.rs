@@ -85,10 +85,6 @@ use std::{
 
 use fs2::FileExt;
 use phone_as_webcam_media::PixelFormat;
-use shared_memory::{
-    Shmem,
-    ShmemConf,
-};
 
 use crate::error::SinkError;
 
@@ -303,129 +299,487 @@ impl ShmLayout {
 /// Thin wrapper over the OS shared-memory mapping. Raw-pointer access is
 /// confined to the scoped `#[allow(unsafe_code)]` helper methods.
 struct Mapping {
-    shmem: Shmem,
+    ptr: *mut u8,
+    len: usize,
+    #[cfg(windows)]
+    section_handle: windows_sys::Win32::Foundation::HANDLE,
+    #[cfg(windows)]
+    file_handle: Option<windows_sys::Win32::Foundation::HANDLE>,
+    #[cfg(unix)]
+    unlink_name: Option<std::ffi::CString>,
 }
 
-// SAFETY: `Mapping` exclusively owns the shared-memory handle; raw pointer
-// access is confined to its methods and cross-process/thread data exchange
-// uses the atomic triple-buffer protocol and slot ownership rules. Moving
-// ownership of a mapping (and its `&mut`-gated publisher/reader) to another
-// thread does not create aliasing.
+// SAFETY: `Mapping` exclusively owns the shared-memory handle and view; raw
+// pointer access is confined to its methods and cross-process/thread data
+// exchange uses the atomic triple-buffer protocol and slot ownership rules.
+// Moving ownership of a mapping (and its `&mut`-gated publisher/reader) to
+// another thread does not create aliasing.
 #[allow(unsafe_code)]
 unsafe impl Send for Mapping {}
 
-/// POSIX `shm_open` requires a leading slash; the public name is kept free of
-/// it so Windows and Unix share the same CLI flag and validation rules.
-fn os_shm_id(name: &str) -> String {
-    #[cfg(unix)]
-    {
-        if name.starts_with('/') {
-            name.to_owned()
-        } else {
-            format!("/{name}")
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod os_shm {
+    use std::{
+        ffi::OsStr,
+        fs,
+        io,
+        os::windows::ffi::OsStrExt,
+        path::PathBuf,
+        ptr,
+    };
+
+    use windows_sys::Win32::{
+        Foundation::{
+            CloseHandle,
+            GetLastError,
+            ERROR_ALREADY_EXISTS,
+            GENERIC_READ,
+            GENERIC_WRITE,
+            HANDLE,
+            INVALID_HANDLE_VALUE,
+        },
+        Storage::FileSystem::{
+            CreateFileW,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_TEMPORARY,
+            FILE_FLAG_DELETE_ON_CLOSE,
+            FILE_SHARE_DELETE,
+            FILE_SHARE_READ,
+            FILE_SHARE_WRITE,
+        },
+        System::Memory::{
+            CreateFileMappingW,
+            MapViewOfFile,
+            OpenFileMappingW,
+            UnmapViewOfFile,
+            VirtualQuery,
+            FILE_MAP_READ,
+            FILE_MAP_WRITE,
+            MEMORY_BASIC_INFORMATION,
+            MEMORY_MAPPED_VIEW_ADDRESS,
+            PAGE_READWRITE,
+        },
+    };
+
+    use super::Mapping;
+    use crate::error::SinkError;
+
+    fn wide_null(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn backing_path(name: &str) -> Result<PathBuf, SinkError> {
+        // Keep the `%TEMP%\shared_memory-rs\<name>` path so existing Windows
+        // virtual-camera readers (`sinks/win-vcam/src/vcam_shm.cpp`) continue
+        // to find the backing file identity unchanged.
+        let dir = std::env::temp_dir().join("shared_memory-rs");
+        fs::create_dir_all(&dir).map_err(|e| {
+            SinkError::SharedMemory(format!("create SHM dir '{}': {e}", dir.display()))
+        })?;
+        Ok(dir.join(name))
+    }
+
+    fn map_and_query(mapping_handle: HANDLE, name: &str) -> Result<(*mut u8, usize), SinkError> {
+        // SAFETY: `mapping_handle` is a valid, open file-mapping handle owned
+        // by the caller; `MapViewOfFile` returns a null `Value` on failure.
+        let view =
+            unsafe { MapViewOfFile(mapping_handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0) };
+        if view.Value.is_null() {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!(
+                "MapViewOfFile '{name}': {err}"
+            )));
+        }
+        let mut mbi = std::mem::MaybeUninit::<MEMORY_BASIC_INFORMATION>::zeroed();
+        let mbi_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
+        // SAFETY: `view.Value` is a freshly mapped base pointer and `mbi` is
+        // valid writable storage of size `mbi_size`.
+        let queried = unsafe { VirtualQuery(view.Value, mbi.as_mut_ptr(), mbi_size) };
+        if queried == 0 {
+            let err = io::Error::last_os_error();
+            // SAFETY: `view` was successfully mapped above and is not used after unmap.
+            unsafe {
+                let _ = UnmapViewOfFile(view);
+            }
+            return Err(SinkError::SharedMemory(format!(
+                "VirtualQuery '{name}': {err}"
+            )));
+        }
+        // SAFETY: `VirtualQuery` succeeded and initialized `mbi`.
+        let mbi = unsafe { mbi.assume_init() };
+        Ok((view.Value.cast::<u8>(), mbi.RegionSize))
+    }
+
+    pub fn create(name: &str, size: usize) -> Result<Mapping, SinkError> {
+        let path = backing_path(name)?;
+        let wide_path = wide_null(path.as_os_str());
+        let wide_name = wide_null(OsStr::new(name));
+        let size_u64 = u64::try_from(size)
+            .map_err(|_| SinkError::SharedMemory(format!("size overflow for '{name}'")))?;
+        let size_high = u32::try_from(size_u64 >> 32).unwrap_or(0);
+        let size_low = u32::try_from(size_u64 & u64::from(u32::MAX)).unwrap_or(0);
+
+        // SAFETY: `wide_path` is NUL-terminated UTF-16; `CREATE_NEW` ensures we
+        // do not overwrite an existing live host's backing file, and
+        // `FILE_FLAG_DELETE_ON_CLOSE` cleans it up when the host exits.
+        let file_handle = unsafe {
+            CreateFileW(
+                wide_path.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                ptr::null(),
+                CREATE_NEW,
+                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
+                ptr::null_mut(),
+            )
+        };
+        if file_handle == INVALID_HANDLE_VALUE {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!("create '{name}': {err}")));
+        }
+
+        // SAFETY: `file_handle` is valid and `wide_name` is NUL-terminated UTF-16.
+        let mapping_handle = unsafe {
+            CreateFileMappingW(
+                file_handle,
+                ptr::null(),
+                PAGE_READWRITE,
+                size_high,
+                size_low,
+                wide_name.as_ptr(),
+            )
+        };
+        if mapping_handle.is_null() {
+            let err = io::Error::last_os_error();
+            // SAFETY: `file_handle` is valid and not used afterwards.
+            unsafe {
+                let _ = CloseHandle(file_handle);
+            }
+            return Err(SinkError::SharedMemory(format!("create '{name}': {err}")));
+        }
+        // SAFETY: reads the thread-local Win32 error set by `CreateFileMappingW`.
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            // SAFETY: both handles are valid and owned by this function.
+            unsafe {
+                let _ = CloseHandle(mapping_handle);
+                let _ = CloseHandle(file_handle);
+            }
+            return Err(SinkError::SharedMemory(format!(
+                "create '{name}': mapping already exists"
+            )));
+        }
+
+        match map_and_query(mapping_handle, name) {
+            Ok((ptr, len)) => Ok(Mapping {
+                ptr,
+                len,
+                section_handle: mapping_handle,
+                file_handle: Some(file_handle),
+            }),
+            Err(err) => {
+                // SAFETY: both handles are valid and owned by this function.
+                unsafe {
+                    let _ = CloseHandle(mapping_handle);
+                    let _ = CloseHandle(file_handle);
+                }
+                Err(err)
+            }
         }
     }
-    #[cfg(not(unix))]
-    {
-        name.to_owned()
+
+    pub fn open(name: &str) -> Result<Mapping, SinkError> {
+        let wide_name = wide_null(OsStr::new(name));
+        // SAFETY: `wide_name` is NUL-terminated UTF-16. `OpenFileMappingW`
+        // never creates a mapping if the host is absent.
+        let mapping_handle =
+            unsafe { OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, 0, wide_name.as_ptr()) };
+        if mapping_handle.is_null() {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!("open '{name}': {err}")));
+        }
+        match map_and_query(mapping_handle, name) {
+            Ok((ptr, len)) => Ok(Mapping {
+                ptr,
+                len,
+                section_handle: mapping_handle,
+                file_handle: None,
+            }),
+            Err(err) => {
+                // SAFETY: `mapping_handle` is valid and owned by this function.
+                unsafe {
+                    let _ = CloseHandle(mapping_handle);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    pub fn drop_mapping(mapping: &mut Mapping) {
+        if !mapping.ptr.is_null() {
+            let addr = MEMORY_MAPPED_VIEW_ADDRESS {
+                Value: mapping.ptr.cast(),
+            };
+            // SAFETY: `mapping.ptr` was returned by `MapViewOfFile` and is
+            // nulled out so it cannot be unmapped twice.
+            unsafe {
+                let _ = UnmapViewOfFile(addr);
+            }
+            mapping.ptr = ptr::null_mut();
+        }
+        if !mapping.section_handle.is_null() {
+            // SAFETY: `section_handle` is valid and cleared afterwards.
+            unsafe {
+                let _ = CloseHandle(mapping.section_handle);
+            }
+            mapping.section_handle = ptr::null_mut();
+        }
+        if let Some(file_handle) = mapping.file_handle.take() {
+            // SAFETY: `file_handle` is valid and removed via `take()`.
+            unsafe {
+                let _ = CloseHandle(file_handle);
+            }
+        }
     }
 }
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
-fn unlink_posix_shm(os_id: &str) {
-    if let Ok(c_name) = std::ffi::CString::new(os_id) {
-        // SAFETY: `c_name` is a valid NUL-terminated string for the duration
-        // of the call; `shm_unlink` only reads it.
+mod os_shm {
+    use std::{
+        ffi::CString,
+        io,
+        ptr,
+    };
+
+    use super::Mapping;
+    use crate::error::SinkError;
+
+    fn shm_c_name(name: &str) -> Result<CString, SinkError> {
+        CString::new(format!("/{name}"))
+            .map_err(|_| SinkError::SharedMemory(format!("invalid NUL in SHM name '{name}'")))
+    }
+
+    fn mapping_is_live(name: &str) -> bool {
+        let Ok(existing) = open(name) else {
+            return false;
+        };
+        if existing.len() < super::SHM_HEADER_SIZE {
+            return false;
+        }
+        // SAFETY: the mapping is valid for at least the 64-byte header (checked
+        // above); both reads are 4-byte aligned offsets inside it.
+        let (magic, owner_pid) = unsafe {
+            let base = existing.ptr;
+            (
+                base.cast::<u32>().read_unaligned(),
+                base.add(super::OFF_OWNER_PID)
+                    .cast::<u32>()
+                    .read_unaligned(),
+            )
+        };
+        if magic != super::SHM_MAGIC || owner_pid == 0 {
+            return false;
+        }
+        // SAFETY: signal 0 only checks whether the PID exists and is ours; it
+        // delivers no signal.
+        unsafe { libc::kill(i32::try_from(owner_pid).unwrap_or(i32::MAX), 0) == 0 }
+    }
+
+    fn create_exclusive(c_name: &CString, name: &str, size: usize) -> Result<Mapping, SinkError> {
+        let size_off = libc::off_t::try_from(size)
+            .map_err(|_| SinkError::SharedMemory(format!("size overflow for '{name}'")))?;
+
+        // SAFETY: `c_name` is a valid NUL-terminated ASCII string.
+        let fd = unsafe {
+            libc::shm_open(
+                c_name.as_ptr(),
+                libc::O_CREAT | libc::O_EXCL | libc::O_RDWR,
+                0o600,
+            )
+        };
+        if fd < 0 {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!("create '{name}': {err}")));
+        }
+
+        // SAFETY: `fd` is an open shared-memory descriptor owned here.
+        if unsafe { libc::ftruncate(fd, size_off) } != 0 {
+            let err = io::Error::last_os_error();
+            // SAFETY: cleanup on failure path.
+            unsafe {
+                libc::close(fd);
+                libc::shm_unlink(c_name.as_ptr());
+            }
+            return Err(SinkError::SharedMemory(format!(
+                "ftruncate '{name}': {err}"
+            )));
+        }
+
+        // SAFETY: `fd` is open and sized to `size` bytes.
+        let ptr = unsafe {
+            libc::mmap(
+                ptr::null_mut(),
+                size,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd,
+                0,
+            )
+        };
+        // SAFETY: POSIX allows closing `fd` immediately after `mmap`.
         unsafe {
-            libc::shm_unlink(c_name.as_ptr());
+            libc::close(fd);
+        }
+        if ptr == libc::MAP_FAILED {
+            let err = io::Error::last_os_error();
+            // SAFETY: unlink the newly created object since mapping failed.
+            unsafe {
+                libc::shm_unlink(c_name.as_ptr());
+            }
+            return Err(SinkError::SharedMemory(format!("mmap '{name}': {err}")));
+        }
+        Ok(Mapping {
+            ptr: ptr.cast::<u8>(),
+            len: size,
+            unlink_name: Some(c_name.clone()),
+        })
+    }
+
+    pub fn create(name: &str, size: usize) -> Result<Mapping, SinkError> {
+        let c_name = shm_c_name(name)?;
+        match create_exclusive(&c_name, name, size) {
+            Ok(mapping) => Ok(mapping),
+            Err(first_error) => {
+                // On POSIX a hard-killed process leaves its shm object behind.
+                // Remove a stale segment and retry once; keep failing if a live
+                // host still owns a valid mapping.
+                if mapping_is_live(name) {
+                    return Err(first_error);
+                }
+                // SAFETY: `c_name` is a valid NUL-terminated ASCII string.
+                unsafe {
+                    libc::shm_unlink(c_name.as_ptr());
+                }
+                create_exclusive(&c_name, name, size)
+            }
+        }
+    }
+
+    pub fn open(name: &str) -> Result<Mapping, SinkError> {
+        let c_name = shm_c_name(name)?;
+        // SAFETY: `c_name` is a valid NUL-terminated ASCII string.
+        let fd = unsafe { libc::shm_open(c_name.as_ptr(), libc::O_RDWR, 0) };
+        if fd < 0 {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!("open '{name}': {err}")));
+        }
+
+        let mut stat = std::mem::MaybeUninit::<libc::stat>::zeroed();
+        // SAFETY: `fd` is open and `stat` is valid writable storage.
+        if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } != 0 {
+            let err = io::Error::last_os_error();
+            // SAFETY: cleanup on failure path.
+            unsafe {
+                libc::close(fd);
+            }
+            return Err(SinkError::SharedMemory(format!("fstat '{name}': {err}")));
+        }
+        // SAFETY: `fstat` succeeded and initialized `stat`.
+        let stat = unsafe { stat.assume_init() };
+        let Ok(len) = usize::try_from(stat.st_size) else {
+            // SAFETY: cleanup on failure path.
+            unsafe {
+                libc::close(fd);
+            }
+            return Err(SinkError::SharedMemory(format!(
+                "invalid mapping size for '{name}'"
+            )));
+        };
+        if len == 0 {
+            // SAFETY: cleanup on failure path.
+            unsafe {
+                libc::close(fd);
+            }
+            return Err(SinkError::SharedMemory(format!(
+                "mapping '{name}' is empty"
+            )));
+        }
+
+        // SAFETY: `fd` is open and `len > 0`.
+        let ptr = unsafe {
+            libc::mmap(
+                ptr::null_mut(),
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd,
+                0,
+            )
+        };
+        // SAFETY: POSIX allows closing `fd` immediately after `mmap`.
+        unsafe {
+            libc::close(fd);
+        }
+        if ptr == libc::MAP_FAILED {
+            let err = io::Error::last_os_error();
+            return Err(SinkError::SharedMemory(format!("mmap '{name}': {err}")));
+        }
+        Ok(Mapping {
+            ptr: ptr.cast::<u8>(),
+            len,
+            unlink_name: None,
+        })
+    }
+
+    pub fn drop_mapping(mapping: &mut Mapping) {
+        if !mapping.ptr.is_null() {
+            // SAFETY: `mapping.ptr` was returned by `mmap` with length `mapping.len`.
+            unsafe {
+                libc::munmap(mapping.ptr.cast(), mapping.len);
+            }
+            mapping.ptr = ptr::null_mut();
+        }
+        if let Some(c_name) = mapping.unlink_name.take() {
+            // SAFETY: `c_name` is a valid NUL-terminated ASCII string owned by creator.
+            unsafe {
+                libc::shm_unlink(c_name.as_ptr());
+            }
         }
     }
 }
 
-#[cfg(unix)]
-#[allow(unsafe_code)]
-fn mapping_is_live(os_id: &str) -> bool {
-    let Ok(existing) = ShmemConf::new().os_id(os_id).open() else {
-        return false;
-    };
-    if existing.len() < SHM_HEADER_SIZE {
-        return false;
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        os_shm::drop_mapping(self);
     }
-    // SAFETY: the mapping is valid for at least the 64-byte header (checked
-    // above); both reads are 4-byte aligned offsets inside it.
-    let (magic, owner_pid) = unsafe {
-        let base = existing.as_ptr();
-        (
-            base.cast::<u32>().read_unaligned(),
-            base.add(OFF_OWNER_PID).cast::<u32>().read_unaligned(),
-        )
-    };
-    if magic != SHM_MAGIC || owner_pid == 0 {
-        return false;
-    }
-    // SAFETY: signal 0 only checks whether the PID exists and is ours; it
-    // delivers no signal.
-    unsafe { libc::kill(i32::try_from(owner_pid).unwrap_or(i32::MAX), 0) == 0 }
 }
 
 impl Mapping {
     fn create(name: &str, size: usize) -> Result<Self, SinkError> {
-        let os_id = os_shm_id(name);
-        let shmem = match ShmemConf::new().size(size).os_id(&os_id).create() {
-            Ok(shmem) => shmem,
-            Err(first_error) => {
-                // On POSIX a hard-killed process leaves its shm object behind.
-                // Remove a stale (invalid-magic) segment and retry once; keep
-                // failing if a live host still owns a valid mapping.
-                #[cfg(unix)]
-                {
-                    if mapping_is_live(&os_id) {
-                        return Err(SinkError::SharedMemory(format!(
-                            "create '{name}': mapping already exists: {first_error}"
-                        )));
-                    }
-                    unlink_posix_shm(&os_id);
-                    ShmemConf::new()
-                        .size(size)
-                        .os_id(&os_id)
-                        .create()
-                        .map_err(|e| SinkError::SharedMemory(format!("create '{name}': {e}")))?
-                }
-                #[cfg(not(unix))]
-                {
-                    return Err(SinkError::SharedMemory(format!(
-                        "create '{name}': {first_error}"
-                    )));
-                }
-            }
-        };
-        if shmem.len() < size {
+        let mapping = os_shm::create(name, size)?;
+        if mapping.len() < size {
             return Err(SinkError::SharedMemory(format!(
                 "mapping '{name}' is {} bytes, expected at least {size}",
-                shmem.len()
+                mapping.len()
             )));
         }
-        Ok(Self { shmem })
+        Ok(mapping)
     }
 
     fn open(name: &str) -> Result<Self, SinkError> {
-        let os_id = os_shm_id(name);
-        let shmem = ShmemConf::new()
-            .os_id(&os_id)
-            .open()
-            .map_err(|e| SinkError::SharedMemory(format!("open '{name}': {e}")))?;
-        if shmem.len() < SHM_HEADER_SIZE {
+        let mapping = os_shm::open(name)?;
+        if mapping.len() < SHM_HEADER_SIZE {
             return Err(SinkError::SharedMemory(format!(
                 "mapping '{name}' is too small ({} bytes)",
-                shmem.len()
+                mapping.len()
             )));
         }
-        Ok(Self { shmem })
+        Ok(mapping)
     }
 
-    fn len(&self) -> usize {
-        self.shmem.len()
+    const fn len(&self) -> usize {
+        self.len
     }
 
     /// Safety: `offset` must be 4-byte aligned and within the mapping; the
@@ -437,7 +791,7 @@ impl Mapping {
         // the lifetime of `self`; `offset` is a 4-aligned header constant
         // checked by the caller/debug assert. Atomics allow concurrent access
         // from the writer and reader processes.
-        unsafe { &*self.shmem.as_ptr().add(offset).cast::<AtomicU32>() }
+        unsafe { &*self.ptr.add(offset).cast::<AtomicU32>() }
     }
 
     /// Safety: caller must guarantee no reader is accessing the destination
@@ -451,11 +805,7 @@ impl Mapping {
         // by layout); source and destination are distinct allocations; the
         // protocol guarantees this slot is the writer's exclusive `write_slot`.
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                data.as_ptr(),
-                self.shmem.as_ptr().add(offset),
-                data.len(),
-            );
+            std::ptr::copy_nonoverlapping(data.as_ptr(), self.ptr.add(offset), data.len());
         }
     }
 
@@ -470,11 +820,7 @@ impl Mapping {
         // owned buffer; the protocol guarantees this slot is the reader's
         // exclusive `read_slot` (writer's slot always differs).
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                self.shmem.as_ptr().add(offset),
-                out.as_mut_ptr(),
-                out.len(),
-            );
+            std::ptr::copy_nonoverlapping(self.ptr.add(offset), out.as_mut_ptr(), out.len());
         }
     }
 }
@@ -1847,7 +2193,7 @@ mod tests {
         let publisher = ShmFramePublisher::create(&name, width, height).unwrap();
         let reader = ShmFrameReader::open(&name).unwrap();
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let writer_done = done.clone();
+        let writer_done = Arc::clone(&done);
         let total_frames: u32 = 300;
         let writer = std::thread::spawn(move || {
             let mut publisher = publisher;

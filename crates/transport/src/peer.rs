@@ -699,8 +699,6 @@ impl PeerTable {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::assert_is_empty)]
-
     use std::{
         net::{
             IpAddr,

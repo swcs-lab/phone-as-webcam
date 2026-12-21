@@ -473,7 +473,7 @@ impl AudioOutput {
         let (pipeline, monitor) = AudioPipeline::new(queue.clone(), sample_rate, drift)
             .map_err(|e| SinkError::AudioPipeline(e.to_string()))?;
         let errors = Arc::new(StreamErrorState::default());
-        let stream = build_stream_for_format(&device, &supported, pipeline, errors.clone())?;
+        let stream = build_stream_for_format(&device, &supported, pipeline, Arc::clone(&errors))?;
         stream
             .play()
             .map_err(|e| SinkError::AudioStream(e.to_string()))?;
@@ -550,7 +550,7 @@ impl AudioOutput {
     #[must_use]
     pub fn error_monitor(&self) -> AudioStreamErrorMonitor {
         AudioStreamErrorMonitor {
-            state: self.errors.clone(),
+            state: Arc::clone(&self.errors),
         }
     }
 
@@ -780,7 +780,7 @@ mod tests {
     fn audio_stream_error_monitor_snapshot_reports_count_and_last() {
         let state = Arc::new(StreamErrorState::default());
         let monitor = AudioStreamErrorMonitor {
-            state: state.clone(),
+            state: Arc::clone(&state),
         };
         assert_eq!(monitor.snapshot(), AudioStreamErrors::default());
         {

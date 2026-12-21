@@ -268,7 +268,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::items_after_statements)]
     fn rejects_bad_dimensions_and_short_planes() {
         struct Bad;
         impl YUVSource for Bad {
@@ -288,8 +287,6 @@ mod tests {
                 &[]
             }
         }
-        assert!(convert_yuv_to_nv12(&Bad).is_err());
-
         struct Short;
         impl YUVSource for Short {
             fn dimensions(&self) -> (usize, usize) {
@@ -308,6 +305,8 @@ mod tests {
                 &[0]
             }
         }
+
+        assert!(convert_yuv_to_nv12(&Bad).is_err());
         assert!(convert_yuv_to_nv12(&Short).is_err());
     }
 
@@ -467,7 +466,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::assert_is_empty)]
     fn split_config_idr_and_p_frame_decode() {
         let mut encoder = Encoder::new().expect("openh264 encoder init");
         let yuv1 = YUVBuffer::new(64, 64);
@@ -518,7 +516,7 @@ mod tests {
                 p_only.extend_from_slice(nal);
             }
         }
-        assert!(!p_only.is_empty());
+        assert_ne!(p_only, [] as [u8; 0]);
         assert!(!matches!(decoder.decode(&p_only), Ok(Some(_))));
     }
 }
