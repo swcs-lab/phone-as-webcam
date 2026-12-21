@@ -391,8 +391,6 @@ impl Drop for DnsSdBrowser {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::assert_is_empty)]
-
     use std::{
         net::{
             IpAddr,

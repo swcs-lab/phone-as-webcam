@@ -235,9 +235,8 @@ pub fn new_ui_session(endpoint: impl Into<String>) -> (UiHandle, UiRuntime) {
     (handle, runtime)
 }
 
-#[allow(clippy::ref_option)]
 pub(crate) fn update_state(
-    state: &Option<Arc<Mutex<UiSnapshot>>>,
+    state: Option<&Arc<Mutex<UiSnapshot>>>,
     f: impl FnOnce(&mut UiSnapshot),
 ) {
     if let Some(state) = state {
@@ -246,14 +245,12 @@ pub(crate) fn update_state(
     }
 }
 
-#[allow(clippy::ref_option)]
-pub(crate) fn state_handle(runtime: &Option<UiRuntime>) -> Option<Arc<Mutex<UiSnapshot>>> {
-    runtime.as_ref().map(|ui| ui.state.clone())
+pub(crate) fn state_handle(runtime: Option<&UiRuntime>) -> Option<Arc<Mutex<UiSnapshot>>> {
+    runtime.map(|ui| ui.state.clone())
 }
 
-#[allow(clippy::ref_option)]
-pub(crate) fn preview_handle(runtime: &Option<UiRuntime>) -> Option<PreviewHub> {
-    runtime.as_ref().map(|ui| ui.preview.clone())
+pub(crate) fn preview_handle(runtime: Option<&UiRuntime>) -> Option<PreviewHub> {
+    runtime.map(|ui| ui.preview.clone())
 }
 
 /// Turn one control command into an outbound frame plus a short label.

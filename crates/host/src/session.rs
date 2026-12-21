@@ -1205,20 +1205,20 @@ fn control_loop(
                                 if let Ok(selection) =
                                     FormatSelect::new(audio_enable, codec, width, height, fps)
                                 {
-                                    ui::update_state(&state, |snapshot| {
+                                    ui::update_state(state.as_ref(), |snapshot| {
                                         snapshot.selected = Some(SelectedFormat { selection });
                                     });
                                 }
                             }
                         } else {
-                            ui::update_state(&state, |snapshot| {
+                            ui::update_state(state.as_ref(), |snapshot| {
                                 snapshot.last_error =
                                     Some(format!("failed to send {what} command"));
                             });
                         }
                     }
                     Err(error) => {
-                        ui::update_state(&state, |snapshot| {
+                        ui::update_state(state.as_ref(), |snapshot| {
                             snapshot.last_error = Some(error);
                         });
                     }
@@ -1818,7 +1818,7 @@ pub fn run_session_ui_with_factory(
         if let Some(runtime) = ui_runtime.as_ref() {
             let state = Some(runtime.state.clone());
             let passcode_required = matches!(err, HostError::PasscodeRequired { .. });
-            ui::update_state(&state, |snapshot| {
+            ui::update_state(state.as_ref(), |snapshot| {
                 snapshot.phase = UiPhase::Error;
                 snapshot.last_error = Some(err.to_string());
                 snapshot.passcode_required = passcode_required;
@@ -1852,9 +1852,9 @@ fn run_session_inner(
     }
     let mut codec = Codec::from_raw(config.codec_raw)
         .ok_or_else(|| HostError::Args(format!("unsupported codec {}", config.codec_raw)))?;
-    let ui_state = ui::state_handle(ui_runtime);
-    let ui_preview = ui::preview_handle(ui_runtime);
-    ui::update_state(&ui_state, |snapshot| {
+    let ui_state = ui::state_handle(ui_runtime.as_ref());
+    let ui_preview = ui::preview_handle(ui_runtime.as_ref());
+    ui::update_state(ui_state.as_ref(), |snapshot| {
         snapshot.phase = UiPhase::Connecting;
         snapshot.endpoint.clone_from(&config.connect);
         snapshot.last_error = None;
@@ -2002,7 +2002,7 @@ fn run_session_inner(
                 .and_then(|w| w.audio_open_error.as_ref())
                 .cloned();
             let stats_snapshot = stats.snapshot();
-            ui::update_state(&ui_state, |snapshot| {
+            ui::update_state(ui_state.as_ref(), |snapshot| {
                 // Keep stats fresh even when video pauses while audio flows.
                 snapshot.stats = stats_snapshot;
                 if let Some(audio_status) = audio_status {
@@ -2051,7 +2051,7 @@ fn run_session_inner(
                                         name, uid_hex, dev.category, dev.constant
                                     );
                                     peer_name = Some(name.clone());
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.peer_name = Some(name);
                                         snapshot.peer_uid = Some(uid_hex);
                                         snapshot.stats = stats.snapshot();
@@ -2143,7 +2143,7 @@ fn run_session_inner(
                                         list.formats.len(),
                                         format_list_string(&list)
                                     );
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.formats.clone_from(&list.formats);
                                         snapshot.format_audio_available =
                                             Some(list.audio_available());
@@ -2237,7 +2237,7 @@ fn run_session_inner(
                                     }
                                     selected = Some(SelectedFormat { selection: select });
                                     handshake_sent = true;
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.selected.clone_from(&selected);
                                         snapshot.phase = UiPhase::Connected;
                                         snapshot.stats = stats.snapshot();
@@ -2341,7 +2341,7 @@ fn run_session_inner(
                                             received_at,
                                         };
                                         let _ = w.queue.push(chunk);
-                                        ui::update_state(&ui_state, |snapshot| {
+                                        ui::update_state(ui_state.as_ref(), |snapshot| {
                                             if snapshot.phase == UiPhase::Connected {
                                                 snapshot.phase = UiPhase::Streaming;
                                             }
@@ -2402,7 +2402,7 @@ fn run_session_inner(
                                     }
                                     let rejected_battery =
                                         button.button == BUTTON_BATTERY && parsed_battery.is_none();
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         if !rejected_battery {
                                             snapshot.last_button =
                                                 Some((button.button, button.value_bits));
@@ -2424,7 +2424,7 @@ fn run_session_inner(
                                         list.current_index,
                                         list.cameras.join(", ")
                                     );
-                                    ui::update_state(&ui_state, |snapshot| {
+                                    ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.cameras.clone_from(&list.cameras);
                                         snapshot.camera_index = list.current_index;
                                         snapshot.stats = stats.snapshot();
@@ -2631,7 +2631,7 @@ fn run_session_inner(
         phone_battery_last: battery_last,
     };
 
-    ui::update_state(&ui_state, |snapshot| {
+    ui::update_state(ui_state.as_ref(), |snapshot| {
         snapshot.phase = if summary.stop_reason == StopReason::Error {
             UiPhase::Error
         } else {

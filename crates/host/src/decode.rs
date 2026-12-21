@@ -1195,7 +1195,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::assert_is_empty)]
     fn null_decoders_basic() {
         let mut v = NullVideoDecoder::new(1280, 720);
         let unit = EncodedVideoUnit {
@@ -1208,7 +1207,7 @@ mod tests {
         assert_eq!(frames[0].width, 1280);
         assert_eq!(frames[0].height, 720);
         assert_eq!(frames[0].format, PixelFormat::Nv12);
-        assert!(frames[0].data.is_empty());
+        assert_eq!(frames[0].data, [] as [u8; 0]);
         assert_eq!(frames[0].received_at, unit.received_at);
         v.reset();
         assert_eq!(v.flush().unwrap().len(), 0);
@@ -1741,7 +1740,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::assert_is_empty)]
     fn h264_native_decoders_decode_multi_frame_synthetic_stream() {
         use openh264::{
             encoder::Encoder,
@@ -1762,7 +1760,7 @@ mod tests {
                     .encode(&YUVBuffer::new(64, 64))
                     .unwrap()
                     .write_vec(&mut bytes);
-                assert!(!bytes.is_empty());
+                assert_ne!(bytes, [] as [u8; 0]);
                 units.push(bytes);
             }
             let mut decoder = MediaDecoderFactory::new(mode)

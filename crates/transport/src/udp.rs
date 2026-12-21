@@ -702,7 +702,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+    #![allow(clippy::too_many_lines)]
 
     #[test]
     fn macos_interface_filter_matches_reference_groups() {
@@ -1056,7 +1056,7 @@ mod tests {
         .expect("bind discovery sockets");
         assert!(!called);
         assert!(report.bound_v4 || report.bound_v6);
-        assert!(report.joined.is_empty());
+        assert_eq!(report.joined, [] as [super::JoinedInterface; 0]);
     }
 
     #[test]
