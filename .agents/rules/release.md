@@ -10,17 +10,46 @@ Releases are cut exclusively from `main` and triggered automatically by pushing 
 
 ## SemVer tag format
 
-- Tags must follow `vMAJOR.MINOR.PATCH` for stable releases or `vMAJOR.MINOR.PATCH-<prerelease>` for prereleases (for example `v0.1.0`, `v0.2.0`, `v0.2.0-rc.1`).
+- Tags must follow `vMAJOR.MINOR.PATCH` for stable releases or `vMAJOR.MINOR.PATCH-<prerelease>` for prereleases (only `-beta.N` and `-rc.N` are used — do **not** use `-alpha.N`).
 - Prerelease tags containing `-` are published as GitHub prereleases automatically by `.github/workflows/release.yml`.
-- Pre-1.0 (`0.x.y`) conventions:
-  - `PATCH` (`0.1.x`): bug fixes, docs/CI/packaging adjustments with no new features or breaking changes.
-  - `MINOR` (`0.x.0`): new features, protocol/UI/behavior additions, or breaking changes while pre-1.0.
-- Post-1.0 (`x.y.z`):
-  - `MAJOR`: incompatible breaking changes.
-  - `MINOR`: backward-compatible new features.
-  - `PATCH`: backward-compatible bug fixes.
-- Base the next version on Conventional Commits since the previous `v*` tag (see [`commit-message.md`](commit-message.md)).
 - Always use annotated tags whose message is **strictly** `Release v<tag ver>` (exact case, no extra text, body, or trailers): e.g. `git tag -a v0.2.0 -m "Release v0.2.0"` or `git tag -a v0.2.0-rc.1 -m "Release v0.2.0-rc.1"`. Never move, force-push or reuse a published release tag; cut a new patch or prerelease tag instead.
+
+## How to determine the next version (Conventional Commits)
+
+Inspect commits since the previous `v*` tag (`git log <last-tag>..HEAD --oneline`) and pick the **highest bump** that applies (see [`commit-message.md`](commit-message.md)):
+
+| Commit since last tag | Pre-1.0 (`0.x.y`) | Post-1.0 (`x.y.z`) | Notes |
+|---|---|---|---|
+| Any `!:` or `BREAKING CHANGE:` | **MINOR** (`0.(x+1).0`) | **MAJOR** (`(x+1).0.0`) | Breaking wire/CLI/config/API/packaging change, or incompatible protocol update |
+| `feat` | **MINOR** (`0.(x+1).0`) | **MINOR** (`x.(y+1).0`) | New user-visible feature or capability |
+| `fix` | **PATCH** (`0.x.(y+1)`) | **PATCH** (`x.y.(z+1)`) | Bug fix or regression fix |
+| `perf` | **PATCH** (`0.x.(y+1)`) | **PATCH** (`x.y.(z+1)`) | Performance improvement without breaking behavior |
+| `refactor` (user-visible or runtime impact) | **PATCH** (`0.x.(y+1)`) | **PATCH** (`x.y.(z+1)`) | If purely internal with no shipped behavior change, skip cutting a release |
+| `build` / `chore` / `packaging` affecting shipped binaries or installer | **PATCH** (`0.x.(y+1)`) | **PATCH** (`x.y.(z+1)`) | Dependency/SDK/packaging/driver changes that affect release artifacts |
+| `docs`, `test`, `style`, `ci`, internal `chore` only | **No release** | **No release** | Batch with the next release unless explicitly requested |
+
+**Additional bump rules:**
+
+- **Highest bump wins:** if a range contains both `fix` and `feat`, bump `MINOR`; if it also contains a breaking change (`!:`), bump `MAJOR` (or `MINOR` while pre-1.0).
+- **Reset lower counters:** bumping `MAJOR` resets `MINOR` and `PATCH` to `0`; bumping `MINOR` resets `PATCH` to `0`.
+- **Wire protocol check:** any breaking wire change incompatible with existing peers counts as breaking (`MINOR` pre-1.0, `MAJOR` post-1.0) and must include updated specs and migration/compatibility notes.
+- **When to promote to `1.0.0`:** only by explicit maintainer decision once the core wire contract, desktop host/GUI, Android sender, virtual camera path, and packaging are considered stable enough for backward-compatibility guarantees. Never auto-promote `0.x.y` to `1.0.0`.
+- **Agent recommendation:** when asked to prepare a release without an explicit version, inspect `git log <last-tag>..HEAD` and propose the calculated version with a one-line rationale before bumping or tagging.
+
+## Prerelease rules (`-beta.N` and `-rc.N` only)
+
+Do **not** create `-alpha.N` tags. Use only:
+
+- **`-beta.N`** (`vX.Y.Z-beta.1`, `vX.Y.Z-beta.2`, ...): feature-incomplete or early-testing builds for an upcoming `X.Y.Z` release where new `feat` or adjustments are still expected.
+- **`-rc.N`** (`vX.Y.Z-rc.1`, `vX.Y.Z-rc.2`, ...): release candidate — feature-frozen build intended to become stable `vX.Y.Z` unless testing finds a bug.
+
+**Progression & numbering:**
+
+- Start counters at `1` (`-beta.1`, `-rc.1`) and increment monotonically (`-beta.2`, `-rc.2`).
+- Typical flow: `vX.Y.Z-beta.1` → `vX.Y.Z-rc.1` → `vX.Y.Z` (never go backward from `-rc.N` to `-beta.N` for the same `X.Y.Z`).
+- During `-rc.N`, allow only `fix`, critical `perf`, and release/doc fixes. If a new `feat` or breaking change must ship, cut a new `-beta.1` for the next target version or defer it to after `vX.Y.Z`.
+- When promoting `vX.Y.Z-rc.N` to stable `vX.Y.Z`, drop the `-rc.N` suffix (do not bump `PATCH`).
+- Keep `Cargo.toml` / `tools/wire-probe/Cargo.toml` / `android/app/build.gradle.kts` aligned with `X.Y.Z` (or `X.Y.Z-<pre>` where supported; Windows INF `DriverVer` always uses numeric `X.Y.Z.0`).
 
 ## Version parity before tagging
 
