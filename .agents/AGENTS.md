@@ -28,7 +28,7 @@
 
 ## 2. Hard rules (do not break these)
 
-> Each rule has a focused detail file in [`rules/`](rules/) (clean-room, wire compatibility, memory safety, privacy/local-first, brand, commit messages); [`SECURITY.md`](../SECURITY.md) covers the security policy and private reporting. This section is the quick list.
+> Each rule has a focused detail file in [`rules/`](rules/) (clean-room, wire compatibility, memory safety, privacy/local-first, brand, commit messages, releases); [`SECURITY.md`](../SECURITY.md) covers the security policy and private reporting. This section is the quick list.
 
 1. **Clean-room only.** Code and assets come from the behavioral specs in `docs/` and public OS/API documentation. Never copy from decompiled binaries, leaked sources or the reference app's assets. Do not paste vendor captures, disassembly or extracted resources into code, tests, issues or fixtures.
 2. **Keep the wire compatible.** Framing, message IDs, offsets, button semantics, ports and discovery records are a contract with Android v2.9.7 / desktop peers. Any wire change needs both specs updated, tests in `phone-as-webcam-proto`, and a compatibility story. Prefer tolerant decoding (ignore unknown/trailing bytes where the reference does) over tightening the wire.
@@ -39,7 +39,7 @@
 7. **Local-first.** No accounts, telemetry, cloud relay or "phone home" calls in product code. No new dependency without a reason and a licence compatible with `MIT OR Apache-2.0`.
 8. **Brand discipline.** Use `brand/` assets and `brand/guidelines.md`; never recolour the paw separately, stretch lockups, replace the owner-supplied paw with stock art, or use vendor names/marks as branding. Third-party wire identifiers (e.g. `_iriunwebcam._tcp.`) exist only for compatibility and are not marketing.
 9. **Focused changes, honest reporting.** One concern per PR, Conventional Commits with scopes, docs updated with behavior. Say exactly what you ran and on which device/OS; never claim a hardware test you did not perform.
-10. **Release changes start on `main`.** Anything intended to ship in a release — including workflow, packaging, versioning and release docs — must be committed and pushed on `main` first. If the working tree is on another branch (`feature`, `release` or `stable`), check out `main` before committing or pushing. Promote only through pull requests: `main → release` (release) and `release → stable` (stable); never push release changes directly to `release` or `stable`.
+10. **Releases are cut from `main` via SemVer tags.** Do not use separate `release` or `stable` branches. All release prep (version bumps, workflow, packaging, release docs) lands on `main` first; after checks pass, a developer or agent manually creates and pushes an annotated SemVer tag (`vX.Y.Z` or `vX.Y.Z-<pre>`) to trigger `.github/workflows/release.yml` automatically. See [`rules/release.md`](rules/release.md).
 
 ---
 
