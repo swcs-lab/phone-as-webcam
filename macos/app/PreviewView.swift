@@ -3,7 +3,7 @@ import CoreGraphics
 import QuartzCore
 
 /// Brand palette values used by the UI (see brand/guidelines.md).
-enum OutpawTheme {
+enum PhoneAsWebcamTheme {
     /// Signal #FF4F1F - accent for live/streaming states and small marks only.
     static let signal = NSColor(srgbRed: 1.0, green: 79.0 / 255.0, blue: 31.0 / 255.0, alpha: 1.0)
     /// Ink #111111 - preview letterbox background in both appearances.
@@ -22,7 +22,7 @@ final class PreviewView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(OutpawTheme.ink.cgColor)
+        context.setFillColor(PhoneAsWebcamTheme.ink.cgColor)
         context.fill(bounds)
 
         guard let image = frameImage, image.width > 0, image.height > 0,

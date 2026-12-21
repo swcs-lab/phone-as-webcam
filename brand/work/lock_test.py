@@ -2,7 +2,7 @@ import sys, json
 from pathlib import Path
 sys.path.insert(0, "brand/work")
 from textpath import text_path
-OUT = Path("brand/work/outpaw")
+OUT = Path("brand/work/paw-final")
 paw = json.loads(Path("brand/work/paw/paw-meta.json").read_text())
 TL = "M 35 104 A 13 13 0 0 0 61 104 V 74 A 11 11 0 0 1 72 63 H 104 A 13 13 0 0 0 104 37 H 72 A 37 37 0 0 0 35 74 Z"
 TR = "M 221 104 A 13 13 0 0 1 195 104 V 74 A 11 11 0 0 0 184 63 H 152 A 13 13 0 0 1 152 37 H 184 A 37 37 0 0 1 221 74 Z"

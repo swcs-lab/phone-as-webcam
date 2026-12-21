@@ -27,7 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Native Android UI, styled with the Outpaw brand (brand/guidelines.md):
+ * Native Android UI, styled with the P.A.W. brand (brand/guidelines.md):
  * Paper background, Ink type, Signal accent, Space Grotesk + JetBrains Mono.
  *
  * Behaviour is unchanged from the earlier minimal UI: start/stop service,

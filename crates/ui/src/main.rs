@@ -5,7 +5,7 @@
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 
-/// Outpaw theme tokens, fonts and window icon for the nsh runtime.
+/// P.A.W. theme tokens, fonts and window icon for the nsh runtime.
 const BRAND_THEME: &str = include_str!("../assets/brand-theme.json");
 const FONT_SPACE_GROTESK_MEDIUM: &[u8] =
     include_bytes!("../../../brand/fonts/SpaceGrotesk-Medium.ttf");
@@ -62,7 +62,7 @@ fn local_log_path() -> Option<std::path::PathBuf> {
 }
 
 /// nsh takes the window/taskbar icon as an `.ico` path; write the embedded
-/// Outpaw icon into the app data folder so window, taskbar and notifications
+/// P.A.W. icon into the app data folder so window, taskbar and notifications
 /// carry the brand mark even when the executable itself has no embedded icon.
 #[cfg(target_os = "windows")]
 fn materialize_app_icon() -> Option<std::path::PathBuf> {

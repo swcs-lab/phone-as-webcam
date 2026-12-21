@@ -61,7 +61,7 @@ Tone guardrail: the paw is a wink, not a cartoon. No cat faces, whiskers, ears o
 
 ## Outcome — v1.0 (2026-12-20)
 
-- **Chosen direction:** **C · Outpaw** — three viewfinder corners in place, the fourth released as the owner-supplied paw print.
+- **Chosen direction:** **C · P.A.W.** — three viewfinder corners in place, the fourth released as the owner-supplied paw print.
 - **Paw:** the owner rejected the geometric heart-pad sketch and supplied a reference paw image; it was traced with potrace, cleaned to 5 subpaths / 39 segments, and is stored at `work/paw/paw-meta.json`.
 - **Colour:** Signal `#FF4F1F` + Ink `#111111` + Paper `#F7F7F4` (warm, non-blue, category-breaking; Signal reserved for the paw and live moments).
 - **Type:** Space Grotesk Bold wordmark (outlined) + Space Grotesk Medium body + JetBrains Mono for labels/code; both SIL OFL 1.1.

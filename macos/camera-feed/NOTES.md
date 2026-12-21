@@ -1,7 +1,7 @@
 # paw-camera-feed (macOS host-side camera feeder)
 
 Small command-line Swift binary that reads the Rust host's triple-buffered NV12
-POSIX shared memory and pushes BGRA frames into the Outpaw Camera Extension's
+POSIX shared memory and pushes BGRA frames into the P.A.W. Camera Extension's
 sink stream through the legacy CoreMediaIO client API. The extension relays
 those frames to its source stream, so camera apps see the phone's video.
 
@@ -60,10 +60,10 @@ paw-camera-feed [options]
 
   --shm-name <name>      POSIX shared-memory name without the leading '/'
                          (default: phone_as_webcam_nv12_v1)
-  --device-uid <uuid>    Outpaw camera device UUID, matched case-insensitively
+  --device-uid <uuid>    P.A.W. camera device UUID, matched case-insensitively
                          (default: 7E57A001-0A7B-4C5D-9E8F-1A2B3C4D5E50)
   --sink-stream <name>   Stream name to prefer as the sink
-                         (default: OutpawVideoSink)
+                         (default: PhoneAsWebcamVideoSink)
   --fps <n>              Output frame rate, 1...120 (default: 30)
   -h, --help             Show help and exit
 ```
@@ -72,7 +72,7 @@ Typical session (the Rust host publishes to the default shm name):
 
 ```bash
 cargo run -p phone-as-webcam-host -- --connect <phone>:4699 --video-sink shm
-./build/paw-camera-feed                       # feeds "Outpaw Camera" (UUID ...5E50)
+./build/paw-camera-feed                       # feeds "P.A.W. Camera" (UUID ...5E50)
 ./build/paw-camera-feed --device-uid 7E57A001-0A7B-4C5D-9E8F-1A2B3C4D5E51   # "#2"
 ```
 
@@ -137,7 +137,7 @@ mapping is reopened.
 - Enumerates `kCMIODevicePropertyStreams`; for each stream logs name
   (`kCMIOObjectPropertyName`), `kCMIOStreamPropertyDirection` and whether
   `kCMIOStreamPropertyFormatDescription` has media type `'vide'`.
-- Selects the sink stream by **name** (`OutpawVideoSink`, then any name
+- Selects the sink stream by **name** (`PhoneAsWebcamVideoSink`, then any name
   containing "sink"), then by direction 0 on video streams, then any output
   stream, then any video stream. See the direction note below.
 - Calls `CMIOStreamCopyBufferQueue(stream, alteredProc, nil, &queue)` with a

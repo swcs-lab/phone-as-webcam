@@ -199,7 +199,7 @@ pub enum CliCommand {
 
 pub const HELP: &str = "\
 phone-as-webcam - clean-room webcam desktop receiver (direct TCP + discovery/USB)
-Outpaw · Nothing in between.
+P.A.W. · Nothing in between.
 
 USAGE:
   phone-as-webcam --connect <host:port> [OPTIONS]
@@ -316,9 +316,9 @@ HEVC Video Extensions, and on macOS an unavailable HEVC decoder falls back to
 an H.264 handshake) and libopus for Opus audio. Decoded video frames are
 delivered through a small bounded frame queue to a triple-buffered NV12
 shared-memory publisher (video-sink=shm) that consumer shims can read; on macOS
-this feeds the Outpaw camera system extension through paw-camera-feed. Decoded
+this feeds the P.A.W. camera system extension through paw-camera-feed. Decoded
 Opus audio is resampled with watermark/clock-drift control and played through
-cpal (audio-output); on macOS it is also published to the OutpawMic HAL plug-in
+cpal (audio-output); on macOS it is also published to the PhoneAsWebcamMic HAL plug-in
 shared-memory ring. Raw media can still be dumped for offline verification.
 Decode/sink implementations plug in via crates/host/src/decode.rs and
 crates/sinks.

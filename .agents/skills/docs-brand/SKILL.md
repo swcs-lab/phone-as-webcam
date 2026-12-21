@@ -1,6 +1,6 @@
 ---
 name: docs-brand
-description: Update phone-as-webcam documentation, specs, feature requests or Outpaw brand assets under docs/ and brand/. Use for docs-only fixes, READMEs, protocol spec clarifications, FR proposals and brand kit changes that follow brand/guidelines.md.
+description: Update phone-as-webcam documentation, specs, feature requests or P.A.W. brand assets under docs/ and brand/. Use for docs-only fixes, READMEs, protocol spec clarifications, FR proposals and brand kit changes that follow brand/guidelines.md.
 ---
 
 # Skill: docs and brand
@@ -8,7 +8,7 @@ description: Update phone-as-webcam documentation, specs, feature requests or Ou
 ## Use when
 
 - You are editing Markdown in `docs/`, component READMEs, `CONTRIBUTING.md`, `.agents/` or `SECURITY.md`; or
-- You are touching Outpaw assets under `brand/` (logo, icon, web, social, applications, system).
+- You are touching P.A.W. assets under `brand/` (logo, icon, web, social, applications, system).
 
 ## Read first
 

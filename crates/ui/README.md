@@ -26,16 +26,16 @@ Diagnostics go to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam-ui.log` (appen
 created it falls back to `phone-as-webcam-ui.log` in the working directory, and to stderr if no file can be opened.
 The GUI currently targets Windows only (`nsh-platform-windows` 0.10 with the `shader` feature).
 
-## Brand (Outpaw)
+## Brand (P.A.W.)
 
 The GUI wears the `phone-as-webcam` identity from `brand/guidelines.md`:
 
 - `assets/brand-theme.json` supplies the nsh light/dark design tokens (Paper background, Ink text, Signal primary, warm borders).
 - Space Grotesk (Medium/Bold) and JetBrains Mono (Medium/SemiBold) are registered from `brand/fonts/` at startup; section headers and field labels use tracked uppercase JetBrains Mono, body text uses Space Grotesk.
-- The header shows the Outpaw horizontal lockup plus the “Nothing in between.” tagline; the status pill stays neutral with a Signal dot when streaming.
-- `assets/app.ico` (window, taskbar, notifications) and `assets/tray-paw.rgba` (tray) are the Outpaw tile/paw icons; `assets/outpaw-horizontal.rgba` is the header lockup. They are generated from the brand kit by `brand/work/build_app_assets.py`.
+- The header shows the P.A.W. horizontal lockup plus the “Nothing in between.” tagline; the status pill stays neutral with a Signal dot when streaming.
+- `assets/app.ico` (window, taskbar, notifications) and `assets/tray-paw.rgba` (tray) are the P.A.W. tile/paw icons; `assets/brand-horizontal.rgba` is the header lockup. They are generated from the brand kit by `brand/work/build_app_assets.py`.
 - The window icon is materialised to `%LOCALAPPDATA%\phone-as-webcam\phone-as-webcam.ico` at startup because nsh takes the icon as a path.
-- `build.rs` compiles `assets/app.ico` (identical to `brand/icon/app.ico`) and version metadata (`ProductName`, `FileDescription`, `CompanyName`, `OriginalFilename`, `LegalCopyright`) into the executable's Windows PE resources via the `winresource` build-dependency. This is what gives the installed `.exe` the Outpaw tile in Windows Search, Start, Explorer, shortcuts and "Apps & features"; runtime `AppOptions.icon` only covers the live window/taskbar. Building requires `rc.exe` from the Windows SDK (included with the normal VS Build Tools setup and on `windows-latest` CI).
+- `build.rs` compiles `assets/app.ico` (identical to `brand/icon/app.ico`) and version metadata (`ProductName`, `FileDescription`, `CompanyName`, `OriginalFilename`, `LegalCopyright`) into the executable's Windows PE resources via the `winresource` build-dependency. This is what gives the installed `.exe` the P.A.W. tile in Windows Search, Start, Explorer, shortcuts and "Apps & features"; runtime `AppOptions.icon` only covers the live window/taskbar. Building requires `rc.exe` from the Windows SDK (included with the normal VS Build Tools setup and on `windows-latest` CI).
 
 Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windows-ui.png).
 

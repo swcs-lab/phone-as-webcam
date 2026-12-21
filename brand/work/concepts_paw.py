@@ -1,4 +1,4 @@
-"""Round 5 final concept files: paw-infused directions A (Openpaw), B (P.A.W.), C (Outpaw)."""
+"""Round 5 final concept files: paw-infused directions A (Openpaw), B (P.A.W.), C (P.A.W.)."""
 from pathlib import Path
 import re, sys
 sys.path.insert(0, str(Path(__file__).parent))
@@ -80,18 +80,18 @@ b_lock = (f'<g id="symbol" transform="translate({tile_x} {tile_y}) scale({tile_s
 write("paw-lockup.svg", b_lock, (0, 0, 1000, 256), "phone-as-webcam — P.A.W. horizontal lockup")
 reframe("paw-lockup.svg", pad=44, pad_y=44, title="phone-as-webcam — P.A.W. horizontal lockup")
 
-# ================= C · Outpaw =================
+# ================= C · P.A.W. =================
 BRACKETS = (f'<g id="brackets" fill="none" stroke="{BLACK}" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">'
             f'<path id="corner-tl" d="M 48 104 V 76 Q 48 50 74 50 H 104"/>'
             f'<path id="corner-tr" d="M 152 50 H 182 Q 208 50 208 76 V 104"/>'
             f'<path id="corner-bl" d="M 48 152 V 180 Q 48 206 74 206 H 104"/></g>')
 C_SYM = BRACKETS + f'\n<g id="paw">{paw(182, 179, 62)}</g>'
-write("outpaw-symbol.svg", C_SYM, (0, 0, 256, 256), "phone-as-webcam — Outpaw symbol")
+write("paw-concept-symbol.svg", C_SYM, (0, 0, 256, 256), "phone-as-webcam — P.A.W. symbol")
 
 dC, wC = text_path("phone-as-webcam", FONT, W_BOLD, 92, -0.01, 0, 0)
 c_lock = (f'<g id="symbol" transform="translate(0 0)">\n{C_SYM}\n</g>\n'
           f'<g id="wordmark" transform="translate({word_x} {base_y})"><path d="{dC}" fill="{BLACK}"/></g>')
-write("outpaw-lockup.svg", c_lock, (0, 0, round(word_x + wC + 30), 256), "phone-as-webcam — Outpaw horizontal lockup")
-reframe("outpaw-lockup.svg", pad=48, pad_y=54, title="phone-as-webcam — Outpaw horizontal lockup")
+write("paw-concept-lockup.svg", c_lock, (0, 0, round(word_x + wC + 30), 256), "phone-as-webcam — P.A.W. horizontal lockup")
+reframe("paw-concept-lockup.svg", pad=48, pad_y=54, title="phone-as-webcam — P.A.W. horizontal lockup")
 
 print("A w", round(wA, 1), "B w", round(ww, 1), "C w", round(wC, 1))

@@ -2,7 +2,7 @@ import Foundation
 import CoreMedia
 import CoreMediaIO
 
-/// Legacy CoreMediaIO C-API client for the Outpaw camera extension's sink
+/// Legacy CoreMediaIO C-API client for the P.A.W. camera extension's sink
 /// stream. Finds the device by UID, selects the sink stream, obtains its buffer
 /// queue with `CMIOStreamCopyBufferQueue`, starts it with `CMIODeviceStartStream`
 /// and enqueues host-clock-stamped CMSampleBuffers into the CMSimpleQueue.

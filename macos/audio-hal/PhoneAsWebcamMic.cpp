@@ -1,8 +1,8 @@
-// Outpaw Microphone - clean-room macOS CoreAudio Audio Server Plug-in (HAL plug-in).
+// P.A.W. Microphone - clean-room macOS CoreAudio Audio Server Plug-in (HAL plug-in).
 //
-// Exposes a single input-only virtual audio device named "Outpaw Microphone" that
+// Exposes a single input-only virtual audio device named "P.A.W. Microphone" that
 // reads 48 kHz mono float32 PCM from the POSIX shared-memory ring "/pawaudio0",
-// written by the Outpaw host, and presents it to macOS clients as a 48 kHz,
+// written by the P.A.W. host, and presents it to macOS clients as a 48 kHz,
 // 2-channel, interleaved float32 LPCM microphone.
 //
 // Implemented from the public <CoreAudio/AudioServerPlugIn.h> API contract only.
@@ -30,15 +30,15 @@
 #endif
 
 // ---------------------------------------------------------------------------
-// Identity (Outpaw-owned identifiers only)
+// Identity (P.A.W.-owned identifiers only)
 // ---------------------------------------------------------------------------
 
-#define OUTPAW_BUNDLE_ID     "dev.phoneaswebcam.mic"
-#define OUTPAW_DEVICE_NAME   "Outpaw Microphone"
-#define OUTPAW_MANUFACTURER  "Outpaw"
-#define OUTPAW_DEVICE_UID    "dev.phoneaswebcam.mic.device0"
-#define OUTPAW_MODEL_UID     "dev.phoneaswebcam.mic.device0"
-#define OUTPAW_SHM_NAME      "/pawaudio0"
+#define PAW_BUNDLE_ID     "dev.phoneaswebcam.mic"
+#define PAW_DEVICE_NAME   "P.A.W. Microphone"
+#define PAW_MANUFACTURER  "P.A.W."
+#define PAW_DEVICE_UID    "dev.phoneaswebcam.mic.device0"
+#define PAW_MODEL_UID     "dev.phoneaswebcam.mic.device0"
+#define PAW_SHM_NAME      "/pawaudio0"
 
 namespace {
 
@@ -54,7 +54,7 @@ constexpr AudioObjectPropertyElement kElementMain = 0;
 
 // Custom software volume property on the device (Float32, 0.0 .. 1.0).
 // FourCC 'pvol' as a numeric literal to avoid multi-character-constant warnings.
-constexpr AudioObjectPropertySelector kOutpawPropertyVolume = 0x70766F6Cu;
+constexpr AudioObjectPropertySelector kPawPropertyVolume = 0x70766F6Cu;
 
 // ---------------------------------------------------------------------------
 // Shared-memory contract with the Rust host
@@ -74,7 +74,7 @@ constexpr AudioObjectPropertySelector kOutpawPropertyVolume = 0x70766F6Cu;
 //
 // Mapping size = 64 + 48000 * 4 = 192064 bytes.
 
-constexpr char     kPawaShmName[]        = OUTPAW_SHM_NAME;
+constexpr char     kPawaShmName[]        = PAW_SHM_NAME;
 constexpr uint32_t kPawaMagic            = 0x50415741u;
 constexpr uint32_t kPawaVersion          = 2u;
 constexpr uint32_t kPawaSampleRate       = 48000u;
@@ -87,7 +87,7 @@ constexpr size_t   kPawaMappingBytes     = kPawaHeaderBytes + static_cast<size_t
 // Latency bound for the jitter buffer: 12000 frames = 250 ms at 48 kHz.
 constexpr uint32_t kMaxBufferedFrames = kPawaCapacityFrames / 4u;
 
-struct OutpawAudioHeader {
+struct PhoneAsWebcamAudioHeader {
     uint32_t magic;
     uint32_t version;
     uint32_t sample_rate;
@@ -98,13 +98,13 @@ struct OutpawAudioHeader {
     uint32_t reserved[9];
 };
 
-static_assert(sizeof(OutpawAudioHeader) == kPawaHeaderBytes, "shared-memory header must be 64 bytes");
-static_assert(offsetof(OutpawAudioHeader, flags) == 20, "flags must live at byte offset 20");
-static_assert(offsetof(OutpawAudioHeader, write_pos) == 24, "write_pos must live at byte offset 24");
+static_assert(sizeof(PhoneAsWebcamAudioHeader) == kPawaHeaderBytes, "shared-memory header must be 64 bytes");
+static_assert(offsetof(PhoneAsWebcamAudioHeader, flags) == 20, "flags must live at byte offset 20");
+static_assert(offsetof(PhoneAsWebcamAudioHeader, write_pos) == 24, "write_pos must live at byte offset 24");
 static_assert(kPawaMappingBytes == 192064u, "mapping size must be 192064 bytes");
 
 struct AudioRing {
-    OutpawAudioHeader* header;
+    PhoneAsWebcamAudioHeader* header;
     uint32_t*          samples;  // ring buffer viewed as raw 32-bit float words
 };
 
@@ -347,7 +347,7 @@ static bool AttachSharedRing()
         return false;
     }
 
-    OutpawAudioHeader* const header = static_cast<OutpawAudioHeader*>(base);
+    PhoneAsWebcamAudioHeader* const header = static_cast<PhoneAsWebcamAudioHeader*>(base);
 
     bool needsReset = false;
     if (__atomic_load_n(&header->magic, __ATOMIC_ACQUIRE) != kPawaMagic) {
@@ -404,7 +404,7 @@ static void RenderInputAudio(float* out, UInt32 frames)
         return;
     }
 
-    OutpawAudioHeader* const header = ring->header;
+    PhoneAsWebcamAudioHeader* const header = ring->header;
     const uint32_t writePos = __atomic_load_n(&header->write_pos, __ATOMIC_ACQUIRE);
     const uint32_t flags    = __atomic_load_n(&header->flags, __ATOMIC_ACQUIRE);
 
@@ -551,10 +551,10 @@ static OSStatus PlugInGetPropertyData(const AudioObjectPropertyAddress* address,
             return WriteScalar<AudioObjectID>(outData, inDataSize, outDataSize, kAudioObjectUnknown);
 
         case kAudioObjectPropertyName:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_DEVICE_NAME));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_DEVICE_NAME));
 
         case kAudioObjectPropertyManufacturer:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_MANUFACTURER));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_MANUFACTURER));
 
         case kAudioObjectPropertyOwnedObjects: {
             const UInt32 count = PlugInOwnedDeviceCount(address, qualifierData, qualifierSize);
@@ -563,7 +563,7 @@ static OSStatus PlugInGetPropertyData(const AudioObjectPropertyAddress* address,
         }
 
         case kAudioPlugInPropertyBundleID:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_BUNDLE_ID));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_BUNDLE_ID));
 
         case kAudioPlugInPropertyDeviceList: {
             const AudioObjectID ids[1] = {kObjectID_Device};
@@ -581,7 +581,7 @@ static OSStatus PlugInGetPropertyData(const AudioObjectPropertyAddress* address,
             std::memcpy(&requested, qualifierData, sizeof(requested));
             AudioObjectID result = kAudioObjectUnknown;
             if (requested != nullptr &&
-                CFStringCompare(requested, CFSTR(OUTPAW_DEVICE_UID), 0) == kCFCompareEqualTo) {
+                CFStringCompare(requested, CFSTR(PAW_DEVICE_UID), 0) == kCFCompareEqualTo) {
                 result = kObjectID_Device;
             }
             std::memcpy(outData, &result, sizeof(result));
@@ -638,7 +638,7 @@ static Boolean DeviceHasProperty(const AudioObjectPropertyAddress* address)
         case kAudioDevicePropertyPreferredChannelsForStereo:
         case kAudioDevicePropertyPreferredChannelLayout:
         case kAudioDevicePropertyZeroTimeStampPeriod:
-        case kOutpawPropertyVolume:
+        case kPawPropertyVolume:
             return true;
         default:
             return false;
@@ -687,7 +687,7 @@ static OSStatus DeviceGetPropertyDataSize(const AudioObjectPropertyAddress* addr
             *outDataSize = sizeof(UInt32);
             return kAudioHardwareNoError;
 
-        case kOutpawPropertyVolume:
+        case kPawPropertyVolume:
             *outDataSize = sizeof(Float32);
             return kAudioHardwareNoError;
 
@@ -753,13 +753,13 @@ static OSStatus DeviceGetPropertyData(const AudioObjectPropertyAddress* address,
             return WriteScalar<AudioObjectID>(outData, inDataSize, outDataSize, kObjectID_PlugIn);
 
         case kAudioObjectPropertyName:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_DEVICE_NAME));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_DEVICE_NAME));
 
         case kAudioObjectPropertyModelName:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_DEVICE_NAME));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_DEVICE_NAME));
 
         case kAudioObjectPropertyManufacturer:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_MANUFACTURER));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_MANUFACTURER));
 
         case kAudioObjectPropertyOwnedObjects: {
             const UInt32 count = DeviceOwnedStreamCount(address, qualifierData, qualifierSize);
@@ -768,10 +768,10 @@ static OSStatus DeviceGetPropertyData(const AudioObjectPropertyAddress* address,
         }
 
         case kAudioDevicePropertyDeviceUID:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_DEVICE_UID));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_DEVICE_UID));
 
         case kAudioDevicePropertyModelUID:
-            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(OUTPAW_MODEL_UID));
+            return WriteScalar<CFStringRef>(outData, inDataSize, outDataSize, CFSTR(PAW_MODEL_UID));
 
         case kAudioDevicePropertyTransportType:
             return WriteScalar<UInt32>(outData, inDataSize, outDataSize,
@@ -863,7 +863,7 @@ static OSStatus DeviceGetPropertyData(const AudioObjectPropertyAddress* address,
         case kAudioDevicePropertyZeroTimeStampPeriod:
             return WriteScalar<UInt32>(outData, inDataSize, outDataSize, kDeviceZeroTimeStampPeriod);
 
-        case kOutpawPropertyVolume:
+        case kPawPropertyVolume:
             return WriteScalar<Float32>(outData, inDataSize, outDataSize, LoadVolume());
 
         default:
@@ -875,7 +875,7 @@ static OSStatus DeviceIsPropertySettable(const AudioObjectPropertyAddress* addre
 {
     switch (address->mSelector) {
         case kAudioDevicePropertyNominalSampleRate:
-        case kOutpawPropertyVolume:
+        case kPawPropertyVolume:
             *outIsSettable = true;
             return kAudioHardwareNoError;
 
@@ -933,7 +933,7 @@ static OSStatus DeviceSetPropertyData(const AudioObjectPropertyAddress* address,
             return kAudioHardwareNoError;
         }
 
-        case kOutpawPropertyVolume: {
+        case kPawPropertyVolume: {
             if (inData == nullptr || inDataSize != sizeof(Float32)) {
                 return kAudioHardwareBadPropertySizeError;
             }
@@ -949,7 +949,7 @@ static OSStatus DeviceSetPropertyData(const AudioObjectPropertyAddress* address,
             }
             StoreVolume(requested);
             *outNumberPropertiesChanged = 1;
-            outChangedAddresses[0].mSelector = kOutpawPropertyVolume;
+            outChangedAddresses[0].mSelector = kPawPropertyVolume;
             outChangedAddresses[0].mScope    = kAudioObjectPropertyScopeGlobal;
             outChangedAddresses[0].mElement  = kElementMain;
             return kAudioHardwareNoError;
@@ -1171,7 +1171,7 @@ static OSStatus StreamSetPropertyData(const AudioObjectPropertyAddress* address,
 // AudioServerPlugInDriverInterface implementation
 // ---------------------------------------------------------------------------
 
-static HRESULT Outpaw_QueryInterface(void* inDriver, REFIID inUUID, LPVOID* outInterface)
+static HRESULT Paw_QueryInterface(void* inDriver, REFIID inUUID, LPVOID* outInterface)
 {
     if (inDriver != static_cast<void*>(gDriverRef)) {
         return kAudioHardwareBadObjectError;
@@ -1196,7 +1196,7 @@ static HRESULT Outpaw_QueryInterface(void* inDriver, REFIID inUUID, LPVOID* outI
     return result;
 }
 
-static ULONG Outpaw_AddRef(void* inDriver)
+static ULONG Paw_AddRef(void* inDriver)
 {
     if (inDriver != static_cast<void*>(gDriverRef)) {
         return 0;
@@ -1204,7 +1204,7 @@ static ULONG Outpaw_AddRef(void* inDriver)
     return __atomic_add_fetch(&gRefCount, 1UL, __ATOMIC_RELAXED);
 }
 
-static ULONG Outpaw_Release(void* inDriver)
+static ULONG Paw_Release(void* inDriver)
 {
     if (inDriver != static_cast<void*>(gDriverRef)) {
         return 0;
@@ -1215,7 +1215,7 @@ static ULONG Outpaw_Release(void* inDriver)
     return __atomic_sub_fetch(&gRefCount, 1UL, __ATOMIC_RELAXED);
 }
 
-static OSStatus Outpaw_Initialize(AudioServerPlugInDriverRef inDriver, AudioServerPlugInHostRef inHost)
+static OSStatus Paw_Initialize(AudioServerPlugInDriverRef inDriver, AudioServerPlugInHostRef inHost)
 {
     if (inDriver != gDriverRef) {
         return kAudioHardwareBadObjectError;
@@ -1252,7 +1252,7 @@ static OSStatus Outpaw_Initialize(AudioServerPlugInDriverRef inDriver, AudioServ
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_CreateDevice(AudioServerPlugInDriverRef inDriver, CFDictionaryRef inDescription,
+static OSStatus Paw_CreateDevice(AudioServerPlugInDriverRef inDriver, CFDictionaryRef inDescription,
                                     const AudioServerPlugInClientInfo* inClientInfo,
                                     AudioObjectID* outDeviceObjectID)
 {
@@ -1266,7 +1266,7 @@ static OSStatus Outpaw_CreateDevice(AudioServerPlugInDriverRef inDriver, CFDicti
     return kAudioHardwareUnsupportedOperationError;
 }
 
-static OSStatus Outpaw_DestroyDevice(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID)
+static OSStatus Paw_DestroyDevice(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID)
 {
     (void)inDeviceObjectID;
     if (inDriver != gDriverRef) {
@@ -1275,7 +1275,7 @@ static OSStatus Outpaw_DestroyDevice(AudioServerPlugInDriverRef inDriver, AudioO
     return kAudioHardwareUnsupportedOperationError;
 }
 
-static OSStatus Outpaw_AddDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_AddDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                        const AudioServerPlugInClientInfo* inClientInfo)
 {
     (void)inClientInfo;
@@ -1288,7 +1288,7 @@ static OSStatus Outpaw_AddDeviceClient(AudioServerPlugInDriverRef inDriver, Audi
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                           const AudioServerPlugInClientInfo* inClientInfo)
 {
     (void)inClientInfo;
@@ -1301,7 +1301,7 @@ static OSStatus Outpaw_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver, A
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver,
+static OSStatus Paw_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver,
                                                         AudioObjectID inDeviceObjectID,
                                                         UInt64 inChangeAction, void* inChangeInfo)
 {
@@ -1317,7 +1317,7 @@ static OSStatus Outpaw_PerformDeviceConfigurationChange(AudioServerPlugInDriverR
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver,
+static OSStatus Paw_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver,
                                                       AudioObjectID inDeviceObjectID,
                                                       UInt64 inChangeAction, void* inChangeInfo)
 {
@@ -1332,7 +1332,7 @@ static OSStatus Outpaw_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef
     return kAudioHardwareNoError;
 }
 
-static Boolean Outpaw_HasProperty(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
+static Boolean Paw_HasProperty(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
                                   pid_t inClientProcessID, const AudioObjectPropertyAddress* inAddress)
 {
     (void)inClientProcessID;
@@ -1351,7 +1351,7 @@ static Boolean Outpaw_HasProperty(AudioServerPlugInDriverRef inDriver, AudioObje
     }
 }
 
-static OSStatus Outpaw_IsPropertySettable(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
+static OSStatus Paw_IsPropertySettable(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
                                           pid_t inClientProcessID, const AudioObjectPropertyAddress* inAddress,
                                           Boolean* outIsSettable)
 {
@@ -1378,7 +1378,7 @@ static OSStatus Outpaw_IsPropertySettable(AudioServerPlugInDriverRef inDriver, A
     }
 }
 
-static OSStatus Outpaw_GetPropertyDataSize(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
+static OSStatus Paw_GetPropertyDataSize(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
                                            pid_t inClientProcessID,
                                            const AudioObjectPropertyAddress* inAddress,
                                            UInt32 inQualifierDataSize, const void* inQualifierData,
@@ -1403,7 +1403,7 @@ static OSStatus Outpaw_GetPropertyDataSize(AudioServerPlugInDriverRef inDriver, 
     }
 }
 
-static OSStatus Outpaw_GetPropertyData(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
+static OSStatus Paw_GetPropertyData(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
                                        pid_t inClientProcessID,
                                        const AudioObjectPropertyAddress* inAddress,
                                        UInt32 inQualifierDataSize, const void* inQualifierData,
@@ -1430,7 +1430,7 @@ static OSStatus Outpaw_GetPropertyData(AudioServerPlugInDriverRef inDriver, Audi
     }
 }
 
-static OSStatus Outpaw_SetPropertyData(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
+static OSStatus Paw_SetPropertyData(AudioServerPlugInDriverRef inDriver, AudioObjectID inObjectID,
                                        pid_t inClientProcessID,
                                        const AudioObjectPropertyAddress* inAddress,
                                        UInt32 inQualifierDataSize, const void* inQualifierData,
@@ -1475,7 +1475,7 @@ static OSStatus Outpaw_SetPropertyData(AudioServerPlugInDriverRef inDriver, Audi
     return result;
 }
 
-static OSStatus Outpaw_StartIO(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_StartIO(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                UInt32 inClientID)
 {
     (void)inClientID;
@@ -1508,7 +1508,7 @@ static OSStatus Outpaw_StartIO(AudioServerPlugInDriverRef inDriver, AudioObjectI
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                               UInt32 inClientID)
 {
     (void)inClientID;
@@ -1529,7 +1529,7 @@ static OSStatus Outpaw_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjectID
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                         UInt32 inClientID, Float64* outSampleTime, UInt64* outHostTime,
                                         UInt64* outSeed)
 {
@@ -1560,7 +1560,7 @@ static OSStatus Outpaw_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, Aud
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_WillDoIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_WillDoIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                          UInt32 inClientID, UInt32 inOperationID, Boolean* outWillDo,
                                          Boolean* outWillDoInPlace)
 {
@@ -1587,7 +1587,7 @@ static OSStatus Outpaw_WillDoIOOperation(AudioServerPlugInDriverRef inDriver, Au
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_BeginIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_BeginIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                         UInt32 inClientID, UInt32 inOperationID, UInt32 inIOBufferFrameSize,
                                         const AudioServerPlugInIOCycleInfo* inIOCycleInfo)
 {
@@ -1604,7 +1604,7 @@ static OSStatus Outpaw_BeginIOOperation(AudioServerPlugInDriverRef inDriver, Aud
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_DoIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_DoIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                      AudioObjectID inStreamObjectID, UInt32 inClientID, UInt32 inOperationID,
                                      UInt32 inIOBufferFrameSize, const AudioServerPlugInIOCycleInfo* inIOCycleInfo,
                                      void* ioMainBuffer, void* ioSecondaryBuffer)
@@ -1640,7 +1640,7 @@ static OSStatus Outpaw_DoIOOperation(AudioServerPlugInDriverRef inDriver, AudioO
     return kAudioHardwareNoError;
 }
 
-static OSStatus Outpaw_EndIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
+static OSStatus Paw_EndIOOperation(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID,
                                       UInt32 inClientID, UInt32 inOperationID, UInt32 inIOBufferFrameSize,
                                       const AudioServerPlugInIOCycleInfo* inIOCycleInfo)
 {
@@ -1667,33 +1667,33 @@ static OSStatus Outpaw_EndIOOperation(AudioServerPlugInDriverRef inDriver, Audio
 // AudioServerPlugInDriverInterface in <CoreAudio/AudioServerPlugIn.h>.
 static AudioServerPlugInDriverInterface gDriverInterface = {
     nullptr,                              // _reserved
-    Outpaw_QueryInterface,                // QueryInterface
-    Outpaw_AddRef,                        // AddRef
-    Outpaw_Release,                       // Release
-    Outpaw_Initialize,                    // Initialize
-    Outpaw_CreateDevice,                  // CreateDevice
-    Outpaw_DestroyDevice,                 // DestroyDevice
-    Outpaw_AddDeviceClient,               // AddDeviceClient
-    Outpaw_RemoveDeviceClient,            // RemoveDeviceClient
-    Outpaw_PerformDeviceConfigurationChange,  // PerformDeviceConfigurationChange
-    Outpaw_AbortDeviceConfigurationChange,    // AbortDeviceConfigurationChange
-    Outpaw_HasProperty,                   // HasProperty
-    Outpaw_IsPropertySettable,            // IsPropertySettable
-    Outpaw_GetPropertyDataSize,           // GetPropertyDataSize
-    Outpaw_GetPropertyData,               // GetPropertyData
-    Outpaw_SetPropertyData,               // SetPropertyData
-    Outpaw_StartIO,                       // StartIO
-    Outpaw_StopIO,                        // StopIO
-    Outpaw_GetZeroTimeStamp,              // GetZeroTimeStamp
-    Outpaw_WillDoIOOperation,             // WillDoIOOperation
-    Outpaw_BeginIOOperation,              // BeginIOOperation
-    Outpaw_DoIOOperation,                 // DoIOOperation
-    Outpaw_EndIOOperation                 // EndIOOperation
+    Paw_QueryInterface,                // QueryInterface
+    Paw_AddRef,                        // AddRef
+    Paw_Release,                       // Release
+    Paw_Initialize,                    // Initialize
+    Paw_CreateDevice,                  // CreateDevice
+    Paw_DestroyDevice,                 // DestroyDevice
+    Paw_AddDeviceClient,               // AddDeviceClient
+    Paw_RemoveDeviceClient,            // RemoveDeviceClient
+    Paw_PerformDeviceConfigurationChange,  // PerformDeviceConfigurationChange
+    Paw_AbortDeviceConfigurationChange,    // AbortDeviceConfigurationChange
+    Paw_HasProperty,                   // HasProperty
+    Paw_IsPropertySettable,            // IsPropertySettable
+    Paw_GetPropertyDataSize,           // GetPropertyDataSize
+    Paw_GetPropertyData,               // GetPropertyData
+    Paw_SetPropertyData,               // SetPropertyData
+    Paw_StartIO,                       // StartIO
+    Paw_StopIO,                        // StopIO
+    Paw_GetZeroTimeStamp,              // GetZeroTimeStamp
+    Paw_WillDoIOOperation,             // WillDoIOOperation
+    Paw_BeginIOOperation,              // BeginIOOperation
+    Paw_DoIOOperation,                 // DoIOOperation
+    Paw_EndIOOperation                 // EndIOOperation
 };
 
 // CFPlugIn factory referenced by Info.plist (CFPlugInFactories).
 extern "C" __attribute__((visibility("default")))
-void* OutpawMic_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID)
+void* PhoneAsWebcamMic_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID)
 {
     (void)inAllocator;
     if (inRequestedTypeUUID == nullptr) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build all macOS Outpaw Webcam components and assemble the app bundle.
+# Build all macOS phone-as-webcam components and assemble the app bundle.
 #
 # Requirements (on macOS 12.3+ with Xcode Command Line Tools + Rust):
 #   - xcrun/swiftc, clang++, lipo, codesign, plutil, sips/iconutil (optional)
@@ -126,7 +126,7 @@ else
     CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
     bash "$SCRIPT_DIR/audio-hal/build.sh"
 fi
-HAL_BUNDLE="$SCRIPT_DIR/audio-hal/OutpawMic.driver"
+HAL_BUNDLE="$SCRIPT_DIR/audio-hal/PhoneAsWebcamMic.driver"
 if [[ ! -d "$HAL_BUNDLE" ]]; then
   echo "error: HAL plug-in missing at $HAL_BUNDLE" >&2
   exit 1
@@ -135,7 +135,7 @@ fi
 # ---------------------------------------------------------------------------
 # 5. Native AppKit app bundle and component assembly
 # ---------------------------------------------------------------------------
-APP_OUT="$BUILD_DIR/Outpaw Webcam.app"
+APP_OUT="$BUILD_DIR/phone-as-webcam.app"
 APP_SCRATCH="$BUILD_DIR/app-scratch"
 # app/build.sh writes to APP_OUT; pass host binary and scratch dir.
 if [[ -n "$CODESIGN_IDENTITY" ]]; then

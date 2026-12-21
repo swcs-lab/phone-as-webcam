@@ -6,7 +6,7 @@ import CoreVideo
 /// Draws the idle placeholder frame directly into an IOSurface-backed BGRA
 /// pixel buffer: a dark background with centered text and a faint mirrored
 /// copy of the text underneath.
-enum OutpawPlaceholderRenderer {
+enum PhoneAsWebcamPlaceholderRenderer {
     private static let backgroundColor = CGColor(red: 0.055, green: 0.065, blue: 0.085, alpha: 1.0)
     private static let textColor = CGColor(red: 0.92, green: 0.93, blue: 0.95, alpha: 1.0)
     private static let reflectedTextColor = CGColor(red: 0.92, green: 0.93, blue: 0.95, alpha: 0.22)

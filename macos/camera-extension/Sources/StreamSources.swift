@@ -3,21 +3,21 @@ import CoreMedia
 import CoreMediaIO
 import os.log
 
-/// Source stream (`OutpawVideoSource`, direction `.source`): extension -> camera apps.
+/// Source stream (`PhoneAsWebcamVideoSource`, direction `.source`): extension -> camera apps.
 /// Camera apps read frames the device source sends with `stream.send(...)`.
-final class OutpawSourceStream: NSObject, CMIOExtensionStreamSource {
+final class PhoneAsWebcamSourceStream: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
-    private unowned let deviceSource: OutpawDeviceSource
+    private unowned let deviceSource: PhoneAsWebcamDeviceSource
     private let streamFormats: [CMIOExtensionStreamFormat]
     private let queue: DispatchQueue
 
-    init(deviceSource: OutpawDeviceSource, streamID: UUID, formats: [CMIOExtensionStreamFormat], queue: DispatchQueue) {
+    init(deviceSource: PhoneAsWebcamDeviceSource, streamID: UUID, formats: [CMIOExtensionStreamFormat], queue: DispatchQueue) {
         self.deviceSource = deviceSource
         self.streamFormats = formats
         self.queue = queue
         super.init()
         self.stream = CMIOExtensionStream(
-            localizedName: OutpawIdentifiers.sourceStreamName,
+            localizedName: PhoneAsWebcamIdentifiers.sourceStreamName,
             streamID: streamID,
             direction: .source,
             clockType: .hostTime,
@@ -73,24 +73,24 @@ final class OutpawSourceStream: NSObject, CMIOExtensionStreamSource {
     }
 }
 
-/// Sink stream (`OutpawVideoSink`, direction `.sink`): feeder client -> extension.
+/// Sink stream (`PhoneAsWebcamVideoSink`, direction `.sink`): feeder client -> extension.
 /// A producer client enqueues sample buffers into the sink's `CMSimpleQueue`; the
 /// device source pulls them with `consumeSampleBuffer(from:completionHandler:)`.
-final class OutpawSinkStream: NSObject, CMIOExtensionStreamSource {
+final class PhoneAsWebcamSinkStream: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
-    private unowned let deviceSource: OutpawDeviceSource
+    private unowned let deviceSource: PhoneAsWebcamDeviceSource
     private let streamFormats: [CMIOExtensionStreamFormat]
     private let queue: DispatchQueue
     /// The client that was authorized to start the sink; guarded by `queue`.
     private var authorizedClient: CMIOExtensionClient?
 
-    init(deviceSource: OutpawDeviceSource, streamID: UUID, formats: [CMIOExtensionStreamFormat], queue: DispatchQueue) {
+    init(deviceSource: PhoneAsWebcamDeviceSource, streamID: UUID, formats: [CMIOExtensionStreamFormat], queue: DispatchQueue) {
         self.deviceSource = deviceSource
         self.streamFormats = formats
         self.queue = queue
         super.init()
         self.stream = CMIOExtensionStream(
-            localizedName: OutpawIdentifiers.sinkStreamName,
+            localizedName: PhoneAsWebcamIdentifiers.sinkStreamName,
             streamID: streamID,
             direction: .sink,
             clockType: .hostTime,
@@ -108,8 +108,8 @@ final class OutpawSinkStream: NSObject, CMIOExtensionStreamSource {
             .streamSinkBuffersRequiredForStartup,
             .streamSinkBufferUnderrunCount,
             .streamSinkEndOfData,
-            OutpawCustomProperties.sinkRate,
-            OutpawCustomProperties.sinkRunning,
+            PhoneAsWebcamCustomProperties.sinkRate,
+            PhoneAsWebcamCustomProperties.sinkRunning,
         ]
     }
 
@@ -124,23 +124,23 @@ final class OutpawSinkStream: NSObject, CMIOExtensionStreamSource {
                 streamProperties.frameDuration = state.frameDuration
             }
             if properties.contains(.streamSinkBufferQueueSize) {
-                streamProperties.sinkBufferQueueSize = OutpawVideo.sinkQueueDepth
+                streamProperties.sinkBufferQueueSize = PhoneAsWebcamVideo.sinkQueueDepth
             }
             if properties.contains(.streamSinkBuffersRequiredForStartup) {
                 streamProperties.sinkBuffersRequiredForStartup = 1
             }
-            if properties.contains(OutpawCustomProperties.sinkRate) {
+            if properties.contains(PhoneAsWebcamCustomProperties.sinkRate) {
                 let seconds = CMTimeGetSeconds(state.frameDuration)
                 let rate = (seconds.isFinite && seconds > 0) ? Float(1.0 / seconds) : 30.0
                 streamProperties.setPropertyState(
                     CMIOExtensionPropertyState(value: NSNumber(value: rate)),
-                    forProperty: OutpawCustomProperties.sinkRate
+                    forProperty: PhoneAsWebcamCustomProperties.sinkRate
                 )
             }
-            if properties.contains(OutpawCustomProperties.sinkRunning) {
+            if properties.contains(PhoneAsWebcamCustomProperties.sinkRunning) {
                 streamProperties.setPropertyState(
                     CMIOExtensionPropertyState(value: NSNumber(value: state.sinkStarted)),
-                    forProperty: OutpawCustomProperties.sinkRunning
+                    forProperty: PhoneAsWebcamCustomProperties.sinkRunning
                 )
             }
             return streamProperties

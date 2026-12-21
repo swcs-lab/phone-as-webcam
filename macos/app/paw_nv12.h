@@ -1,5 +1,5 @@
 /*
- * paw_nv12.h - tight NV12 -> packed BGRA conversion for the Outpaw Webcam
+ * paw_nv12.h - tight NV12 -> packed BGRA conversion for the phone-as-webcam
  * macOS front-end preview.
  *
  * The Rust host publishes tightly packed NV12 frames (w*h Y bytes followed by

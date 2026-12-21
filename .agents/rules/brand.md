@@ -1,6 +1,6 @@
 # Rule: brand discipline
 
-The project's visual identity is **Outpaw** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = Phone As Webcam), tagline *Nothing in between.* Assets live in [`brand/`](../../brand/) and the rules in [`brand/guidelines.md`](../../brand/guidelines.md).
+The project's visual identity is **P.A.W.** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = Phone As Webcam), tagline *Nothing in between.* Assets live in [`brand/`](../../brand/) and the rules in [`brand/guidelines.md`](../../brand/guidelines.md).
 
 ## Do
 

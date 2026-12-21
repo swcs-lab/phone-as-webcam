@@ -8,10 +8,10 @@ import os.log
 /// `_cmiodalassistants` role user; read them with `sudo log show ...`.
 let log = Logger(subsystem: "dev.phoneaswebcam.camera-extension", category: "camera-extension")
 
-/// Clean-room Outpaw identifiers shared with the Rust host, the macOS app and
+/// Clean-room P.A.W. identifiers shared with the Rust host, the macOS app and
 /// the `paw-camera-feed` helper. Keep these in sync with `NOTES.md` and with
 /// the host-side defaults.
-enum OutpawIdentifiers {
+enum PhoneAsWebcamIdentifiers {
     static let appBundleID = "dev.phoneaswebcam.app"
     static let extensionBundleID = "dev.phoneaswebcam.camera-extension"
 
@@ -24,15 +24,15 @@ enum OutpawIdentifiers {
     static let defaultsSuiteName = "dev.phoneaswebcam.shared"
     static let cameraCountKey = "cameraCount"
 
-    static let manufacturer = "Outpaw"
-    static let sourceStreamName = "OutpawVideoSource"
-    static let sinkStreamName = "OutpawVideoSink"
+    static let manufacturer = "P.A.W."
+    static let sourceStreamName = "PhoneAsWebcamVideoSource"
+    static let sinkStreamName = "PhoneAsWebcamVideoSink"
 
     static let deviceNames = [
-        "Outpaw Camera",
-        "Outpaw Camera #2",
-        "Outpaw Camera #3",
-        "Outpaw Camera #4",
+        "P.A.W. Camera",
+        "P.A.W. Camera #2",
+        "P.A.W. Camera #3",
+        "P.A.W. Camera #4",
     ]
 
     /// Device UUIDs. These exact values are also the defaults used by the
@@ -63,7 +63,7 @@ enum OutpawIdentifiers {
 
 /// Custom properties bridged to the legacy CoreMediaIO C property interface.
 /// CMIOExtension spells custom property names `4cc_<selector>_<scope>_<element>`.
-enum OutpawCustomProperties {
+enum PhoneAsWebcamCustomProperties {
     /// Device property (NSNumber): requested camera count, clamped to 1...4.
     static let cameraCount = CMIOExtensionProperty(rawValue: "4cc_coun_glob_0000")
     /// Sink stream property (float NSNumber): current frame rate (1 / duration).
@@ -72,21 +72,21 @@ enum OutpawCustomProperties {
     static let sinkRunning = CMIOExtensionProperty(rawValue: "4cc_runn_glob_0000")
 }
 
-struct OutpawVideoFormat {
+struct PhoneAsWebcamVideoFormat {
     let width: Int32
     let height: Int32
 }
 
-enum OutpawVideo {
+enum PhoneAsWebcamVideo {
     /// Advertised formats, in the exact order used for the active format index.
-    static let formats: [OutpawVideoFormat] = [
-        OutpawVideoFormat(width: 1280, height: 720),
-        OutpawVideoFormat(width: 640, height: 360),
-        OutpawVideoFormat(width: 640, height: 480),
-        OutpawVideoFormat(width: 1920, height: 1080),
-        OutpawVideoFormat(width: 3840, height: 2160),
-        OutpawVideoFormat(width: 720, height: 1280),
-        OutpawVideoFormat(width: 1080, height: 1920),
+    static let formats: [PhoneAsWebcamVideoFormat] = [
+        PhoneAsWebcamVideoFormat(width: 1280, height: 720),
+        PhoneAsWebcamVideoFormat(width: 640, height: 360),
+        PhoneAsWebcamVideoFormat(width: 640, height: 480),
+        PhoneAsWebcamVideoFormat(width: 1920, height: 1080),
+        PhoneAsWebcamVideoFormat(width: 3840, height: 2160),
+        PhoneAsWebcamVideoFormat(width: 720, height: 1280),
+        PhoneAsWebcamVideoFormat(width: 1080, height: 1920),
     ]
 
     static let pixelFormat: OSType = kCVPixelFormatType_32BGRA
@@ -101,7 +101,7 @@ enum OutpawVideo {
     static let defaultFormatIndex = 0
     static let defaultFrameDuration = CMTime(value: 1, timescale: 30)
 
-    static let placeholderText = "Please start Outpaw Webcam"
+    static let placeholderText = "Please start phone-as-webcam"
     static let placeholderFrameIntervalNs: UInt64 = 33_333_333
 
     /// If no sink frame arrived for this long while the source is streaming, the

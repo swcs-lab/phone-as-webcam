@@ -60,7 +60,7 @@ def footer(n, dark=False):
 cover = f"""
 <div class="page dark">
   <div style="position:absolute;inset:0;background-image:linear-gradient(#1A1A17 1px, transparent 1px), linear-gradient(90deg, #1A1A17 1px, transparent 1px);background-size:64px 64px;opacity:.55"></div>
-  <div style="position:absolute;right:-150px;top:274px;width:690px;opacity:.95">{img(ROOT/'work'/'outpaw'/'cover-paw.svg','width:690px;opacity:.13;filter:brightness(0) invert(1);')}</div>
+  <div style="position:absolute;right:-150px;top:274px;width:690px;opacity:.95">{img(ROOT/'work'/'paw-final'/'cover-paw.svg','width:690px;opacity:.13;filter:brightness(0) invert(1);')}</div>
   <div class="pad">
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div class="kicker">Brand guidelines · v1.0</div>
@@ -90,7 +90,7 @@ mark = f"""
 <div class="page">
   <div class="pad">
     <div style="display:flex;justify-content:space-between;align-items:flex-end">
-      <div><div class="kicker">01 · The mark</div><h1>Outpaw</h1></div>
+      <div><div class="kicker">01 · The mark</div><h1>P.A.W.</h1></div>
       <div class="lead" style="width:610px;margin-bottom:3px">Three corners of a viewfinder hold their place. The fourth slips out as a paw print. Your phone doesn't have to become new hardware — it just steps out of its frame and into the camera's.</div>
     </div>
     <div style="display:grid;grid-template-columns:440px 1fr;gap:36px;margin-top:24px">
@@ -255,7 +255,7 @@ inuse = f"""
           <div style="flex:1;background:#191917;border:1px solid #2B2B28;border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:space-around">
             {img(ROOT/'icon'/'app-icon-signal.svg','width:80px;display:block')}{img(ROOT/'icon'/'app-icon-dark.svg','width:80px;display:block')}{img(ROOT/'icon'/'app-icon-paw.svg','width:80px;display:block')}
           </div>
-          <div style="width:140px;background:#191917;border:1px solid #2B2B28;border-radius:18px;padding:12px;display:flex;align-items:center;justify-content:center">{img(ROOT/'applications'/'sticker-outpaw.png','width:92px;display:block;transform:rotate(-8deg)')}</div>
+          <div style="width:140px;background:#191917;border:1px solid #2B2B28;border-radius:18px;padding:12px;display:flex;align-items:center;justify-content:center">{img(ROOT/'applications'/'sticker-round-paw.png','width:92px;display:block;transform:rotate(-8deg)')}</div>
           <div style="width:140px;background:#F7F7F4;border-radius:18px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--ink)"><div style="display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #DEDED6;border-radius:7px 7px 0 0;padding:6px 8px;font-size:9px;font-weight:700;white-space:nowrap">{img(ROOT/'web'/'favicon-16.png','width:14px;height:14px')} phone-as-webcam</div><div style="width:100%;height:26px;background:#fff;border:1px solid #DEDED6;border-top:0;border-radius:0 0 7px 7px;display:flex;align-items:center;padding:0 7px" class="tag">https://…</div></div>
         </div>
         <div style="display:flex;justify-content:space-between;margin-top:7px"><div class="tiny" style="letter-spacing:.10em">App tiles · round sticker · browser tab</div><div class="tiny dim" style="letter-spacing:.08em">Signal, Ink, paw-simple</div></div>

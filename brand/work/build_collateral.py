@@ -94,11 +94,11 @@ parts.append(icon_tile(1000, 394, 144, rotate=7, tile=SIGNAL, bc=INK, pc=INK))
 svg_file(SOCIAL / "social-card.svg", W, H, "\n".join(parts), "phone-as-webcam — social card")
 
 # ======================= Stickers =======================
-# round Outpaw sticker
+# round P.A.W. sticker
 body = (f'<circle cx="256" cy="256" r="246" fill="#FFFFFF"/>'
         f'<circle cx="256" cy="256" r="224" fill="{SIGNAL}"/>'
         f'<g transform="translate(0 0)">{sym(102, 110, 1.22, INK, INK)}</g>')
-svg_file(APPS / "sticker-outpaw.svg", 512, 512, body, "phone-as-webcam — Outpaw round sticker")
+svg_file(APPS / "sticker-round-paw.svg", 512, 512, body, "phone-as-webcam — P.A.W. round sticker")
 # paw badge sticker
 body = (f'<circle cx="256" cy="256" r="246" fill="{SIGNAL}"/>'
         f'<circle cx="256" cy="256" r="208" fill="{INK}"/>')

@@ -1,4 +1,4 @@
-"""Build the Outpaw logo masters (SVG) for phone-as-webcam.
+"""Build the P.A.W. logo masters (SVG) for phone-as-webcam.
 
 Outputs:
   brand/logo/*.svg   symbol / wordmark / horizontal / stacked, in the approved colour variants
@@ -62,13 +62,13 @@ def reframe_markup(inner, margin_x, margin_y):
 
 # ---- 1. symbols ----
 symbol_variants = {
-    "color": (INK, SIGNAL, "phone-as-webcam — Outpaw symbol, colour"),
-    "dark": (PAPER, SIGNAL, "phone-as-webcam — Outpaw symbol, for dark backgrounds"),
-    "ink": (INK, INK, "phone-as-webcam — Outpaw symbol, Ink"),
-    "signal": (SIGNAL, SIGNAL, "phone-as-webcam — Outpaw symbol, Signal one-colour"),
-    "paper": (PAPER, PAPER, "phone-as-webcam — Outpaw symbol, Paper"),
-    "black": (BLACK, BLACK, "phone-as-webcam — Outpaw symbol, black"),
-    "white": (WHITE, WHITE, "phone-as-webcam — Outpaw symbol, white"),
+    "color": (INK, SIGNAL, "phone-as-webcam — P.A.W. symbol, colour"),
+    "dark": (PAPER, SIGNAL, "phone-as-webcam — P.A.W. symbol, for dark backgrounds"),
+    "ink": (INK, INK, "phone-as-webcam — P.A.W. symbol, Ink"),
+    "signal": (SIGNAL, SIGNAL, "phone-as-webcam — P.A.W. symbol, Signal one-colour"),
+    "paper": (PAPER, PAPER, "phone-as-webcam — P.A.W. symbol, Paper"),
+    "black": (BLACK, BLACK, "phone-as-webcam — P.A.W. symbol, black"),
+    "white": (WHITE, WHITE, "phone-as-webcam — P.A.W. symbol, white"),
 }
 for key, (bc, pc, title) in symbol_variants.items():
     write(LOGO / f"phone-as-webcam-symbol-{key}.svg", symbol_markup(bc, pc), (0, 0, 256, 256), title)

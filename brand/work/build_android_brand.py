@@ -24,7 +24,7 @@ def write(rel, text):
 # ---- colours ----
 write("values/colors.xml", """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- phone-as-webcam — Outpaw palette (brand/colors.json) -->
+    <!-- phone-as-webcam — P.A.W. palette (brand/colors.json) -->
     <color name="pw_signal">#FF4F1F</color>
     <color name="pw_ink">#111111</color>
     <color name="pw_paper">#F7F7F4</color>
@@ -38,7 +38,7 @@ write("values/colors.xml", """<?xml version="1.0" encoding="utf-8"?>
 """)
 
 # ---- adaptive launcher foreground + monochrome + notification icon ----
-# 108dp adaptive canvas; the 256-unit Outpaw grid is scaled to 72dp and centred (18dp margins).
+# 108dp adaptive canvas; the 256-unit P.A.W. grid is scaled to 72dp and centred (18dp margins).
 outer_t = 18.0
 outer_s = 72.0 / 256.0
 foreground = f"""<?xml version="1.0" encoding="utf-8"?>

@@ -456,7 +456,7 @@ fn find_bundled_adb() -> Option<PathBuf> {
         }
     }
     candidates.push(PathBuf::from(
-        "/Applications/Outpaw Webcam.app/Contents/MacOS/adb",
+        "/Applications/phone-as-webcam.app/Contents/MacOS/adb",
     ));
     candidates
         .into_iter()

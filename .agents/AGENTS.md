@@ -15,11 +15,11 @@
 - **Virtual cameras** (`sinks/win-vcam-mf`, `sinks/win-vcam`): C++ components that read the host's shared-memory frames and expose them to Windows apps as a camera. Media Foundation is the Windows 11 22H2+ path; DirectShow is the no-admin fallback.
 - **Virtual microphone**: the primary path is FR-002 Option A — route `cpal` audio into a Windows-signed virtual audio cable (VB-Cable/VoiceMeeter/Virtual Audio Cable) and choose its capture endpoint in the meeting app; works with Secure Boot on. The experimental clean-room driver (`sinks/win-vmic`, Option B) reads `AudioShmPublisher`'s cross-session PCM ring; compiles with the NuGet WDK, INF passes `inf2cat`, test-signed package built, but **not installed/hardware-verified** and cannot load with Secure Boot on without Microsoft attestation/WHQL signing.
 - **Protocol**: wire-compatible with Android v2.9.7 (see the two specs in `docs/`). The phone is the TCP **server** on 4699; the PC connects to it. There is a separate device-info server on 4697 and UDP discovery on 4698.
-- **Brand**: **Outpaw** — a viewfinder with three corners in place and the fourth set free as a cat paw (P.A.W. = Phone As Webcam). Tagline: *Nothing in between.* Assets in `brand/`.
+- **Brand**: **P.A.W.** — a viewfinder with three corners in place and the fourth set free as a cat paw (P.A.W. = Phone As Webcam). Tagline: *Nothing in between.* Assets in `brand/`.
 
 ### Status snapshot (December 2026)
 
-- Core stack is implemented and verified on a real device: H.264/HEVC encode and decode, Opus audio, ADB and DNS-SD discovery, passcode gate (`0x17`), mid-stream format change (`0x0b`), controls, desktop GUI, the Signal/Ink/Paper Outpaw brand kit, and both Media Foundation and DirectShow virtual cameras.
+- Core stack is implemented and verified on a real device: H.264/HEVC encode and decode, Opus audio, ADB and DNS-SD discovery, passcode gate (`0x17`), mid-stream format change (`0x0b`), controls, desktop GUI, the Signal/Ink/Paper P.A.W. brand kit, and both Media Foundation and DirectShow virtual cameras.
 - **Feature requests (FR-001, FR-002 Option A and FR-003 implemented):** `docs/FEATURE_REQUESTS.md` - battery percentage readout (FR-001), microphone routing (FR-002 Option A primary via a signed virtual audio cable; Option B native driver experimental/unsigned for retail Secure Boot), and landscape/portrait detection from sensors (FR-003). Check the FR status before starting new work.
 - **Known limitations:** UDP multicast is best-effort on some APs; the phone-as-microphone path requires a Windows-signed virtual audio cable (e.g. VB-Cable) installed by the user — Secure Boot stays on, and the experimental `sinks/win-vmic` driver is not installable on retail Secure Boot machines until Microsoft attestation/WHQL signed; HEVC requires an installed HEVC decoder MFT; the MF virtual camera needs Windows 11 22000+ and a one-time admin registration. Full lists live in `README.md`, `android/README.md` and the sinks' READMEs.
 - **No CI pipeline (yet).** Verification is the author's commands plus a reviewer's checks. There is no checked-in Gradle wrapper either; `CONTRIBUTING.md` explains the drill.
@@ -66,7 +66,7 @@ phone-as-webcam/
 │  ├─ fixtures/                Sanitized fixtures; raw/ and personal/ are gitignored
 │  └─ ask-antigravity.ps1      External verifier helper, not part of the product
 ├─ docs/                       Protocol specs, implementation plans, feature requests
-├─ brand/                      Outpaw identity kit: logo masters, icons, web, social, guidelines, generators (work/)
+├─ brand/                      P.A.W. identity kit: logo masters, icons, web, social, guidelines, generators (work/)
 ├─ .agents/
 │  ├─ AGENTS.md                This onboarding guide (master map)
 │  ├─ rules/                   Hard rules in detail (clean-room, wire, memory safety, privacy, brand, commit messages)

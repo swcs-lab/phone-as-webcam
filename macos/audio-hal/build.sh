@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Outpaw Microphone CoreAudio HAL plug-in bundle.
+# Build the P.A.W. Microphone CoreAudio HAL plug-in bundle.
 #
 # Requirements: macOS 12.3+ with Xcode Command Line Tools (clang++, xcrun,
 # codesign). Run from anywhere:
@@ -15,18 +15,18 @@
 #   CODESIGN_IDENTITY  Optional Developer ID/Apple identity; when unset the
 #                      bundle is ad-hoc signed.
 #
-# Output: macos/audio-hal/OutpawMic.driver (bundle).
+# Output: macos/audio-hal/PhoneAsWebcamMic.driver (bundle).
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 
-DRIVER_NAME="OutpawMic.driver"
+DRIVER_NAME="PhoneAsWebcamMic.driver"
 BUNDLE_DIR="${SCRIPT_DIR}/${DRIVER_NAME}"
 CONTENTS_DIR="${BUNDLE_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
-EXECUTABLE="${MACOS_DIR}/OutpawMic"
+EXECUTABLE="${MACOS_DIR}/PhoneAsWebcamMic"
 
 CXX="${CXX:-clang++}"
 ARCHS="${ARCHS:--arch arm64 -arch x86_64}"
@@ -62,7 +62,7 @@ mkdir -p "${MACOS_DIR}"
   -framework AudioToolbox \
   -framework CoreFoundation \
   -o "${EXECUTABLE}" \
-  OutpawMic.cpp
+  PhoneAsWebcamMic.cpp
 
 cp Info.plist "${CONTENTS_DIR}/Info.plist"
 plutil -replace CFBundleShortVersionString -string "${VERSION}" "${CONTENTS_DIR}/Info.plist"

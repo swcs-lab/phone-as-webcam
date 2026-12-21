@@ -1,5 +1,5 @@
 /*
- * paw_atomic.h - Swift bridging header for the Outpaw Webcam macOS front-end.
+ * paw_atomic.h - Swift bridging header for the phone-as-webcam macOS front-end.
  *
  * Inline helpers around Clang's __atomic builtins for the handful of 32-bit
  * header words shared with the Rust host process (see

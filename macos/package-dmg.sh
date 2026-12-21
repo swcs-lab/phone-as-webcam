@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the assembled Outpaw Webcam.app and OutpawMic.driver into a DMG.
+# Package the assembled phone-as-webcam.app and PhoneAsWebcamMic.driver into a DMG.
 #
 # Requirements: macOS with hdiutil/lipo.
 #
@@ -17,8 +17,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="${PAW_BUILD_DIR:-$SCRIPT_DIR/build}"
-APP="$BUILD_DIR/Outpaw Webcam.app"
-HAL="$SCRIPT_DIR/audio-hal/OutpawMic.driver"
+APP="$BUILD_DIR/phone-as-webcam.app"
+HAL="$SCRIPT_DIR/audio-hal/PhoneAsWebcamMic.driver"
 VERSION="${PAW_MARKETING_VERSION:-0.0.0}"
 OUT="${1:-$ROOT/dist/phone-as-webcam-${VERSION}-macos-universal.dmg}"
 
@@ -31,11 +31,11 @@ done
 
 if [[ "${PAW_REQUIRE_UNIVERSAL:-0}" == "1" ]]; then
   for binary in \
-    "$APP/Contents/MacOS/OutpawWebcam" \
+    "$APP/Contents/MacOS/PhoneAsWebcam" \
     "$APP/Contents/MacOS/phone-as-webcam" \
     "$APP/Contents/MacOS/paw-camera-feed" \
-    "$APP/Contents/Library/SystemExtensions/dev.phoneaswebcam.camera-extension.systemextension/Contents/MacOS/OutpawCameraExtension" \
-    "$HAL/Contents/MacOS/OutpawMic"; do
+    "$APP/Contents/Library/SystemExtensions/dev.phoneaswebcam.camera-extension.systemextension/Contents/MacOS/PhoneAsWebcamCameraExtension" \
+    "$HAL/Contents/MacOS/PhoneAsWebcamMic"; do
     if [[ ! -f "$binary" ]]; then
       echo "error: expected universal binary missing: $binary" >&2
       exit 1
@@ -60,17 +60,17 @@ fi
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/paw-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
-cp -R "$APP" "$STAGE/Outpaw Webcam.app"
-cp -R "$HAL" "$STAGE/OutpawMic.driver"
-cp "$SCRIPT_DIR/install-from-dmg.command" "$STAGE/Install Outpaw Webcam.command"
-chmod +x "$STAGE/Install Outpaw Webcam.command"
+cp -R "$APP" "$STAGE/phone-as-webcam.app"
+cp -R "$HAL" "$STAGE/PhoneAsWebcamMic.driver"
+cp "$SCRIPT_DIR/install-from-dmg.command" "$STAGE/Install phone-as-webcam.command"
+chmod +x "$STAGE/Install phone-as-webcam.command"
 cp "$ROOT/LICENSE" "$ROOT/README.md" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
 hdiutil create \
-  -volname "Outpaw Webcam $VERSION" \
+  -volname "phone-as-webcam $VERSION" \
   -srcfolder "$STAGE" \
   -ov \
   -format UDZO \

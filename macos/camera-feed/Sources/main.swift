@@ -43,7 +43,7 @@ func logStateIfChanged(_ message: String, slot: inout String) {
 }
 
 // paw-camera-feed: read NV12 frames from the Rust host's POSIX shared memory,
-// convert them to BGRA and push them into the Outpaw camera extension's sink
+// convert them to BGRA and push them into the P.A.W. camera extension's sink
 // stream through the CoreMediaIO client API.
 
 let options = Options.parse(Array(CommandLine.arguments.dropFirst()))

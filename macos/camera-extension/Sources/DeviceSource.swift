@@ -6,14 +6,14 @@ import CoreVideo
 import IOKit.audio
 import os.log
 
-/// One Outpaw virtual camera device with a source stream (extension -> camera
+/// One P.A.W. virtual camera device with a source stream (extension -> camera
 /// apps) and a sink stream (feeder -> extension).
 ///
 /// All mutable state is confined to the private serial `queue`. Methods called
 /// by CoreMediaIO from arbitrary threads hop onto it with `queue.sync`, and all
 /// stream sends, timers and consume re-arming happen on it, so stream state and
 /// the relay are serialized without locks.
-final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
+final class PhoneAsWebcamDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private(set) var device: CMIOExtensionDevice!
     let index: Int
     let localizedName: String
@@ -24,15 +24,15 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private let bufferPools: [CVPixelBufferPool?]
     private let streamFormats: [CMIOExtensionStreamFormat]
     private let bufferAuxAttributes: CFDictionary
-    private var sourceStream: OutpawSourceStream!
-    private var sinkStream: OutpawSinkStream!
+    private var sourceStream: PhoneAsWebcamSourceStream!
+    private var sinkStream: PhoneAsWebcamSinkStream!
 
     // MARK: State confined to `queue`
 
-    private var sourceFormatIndex = OutpawVideo.defaultFormatIndex
-    private var sourceFrameDuration = OutpawVideo.defaultFrameDuration
-    private var sinkFormatIndex = OutpawVideo.defaultFormatIndex
-    private var sinkFrameDuration = OutpawVideo.defaultFrameDuration
+    private var sourceFormatIndex = PhoneAsWebcamVideo.defaultFormatIndex
+    private var sourceFrameDuration = PhoneAsWebcamVideo.defaultFrameDuration
+    private var sinkFormatIndex = PhoneAsWebcamVideo.defaultFormatIndex
+    private var sinkFrameDuration = PhoneAsWebcamVideo.defaultFrameDuration
     private var cameraCountPropertyValue: Int
     private var sourceClientCount = 0
     private var sinkStarted = false
@@ -50,22 +50,22 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: Init
 
     init?(index: Int, cameraCount: Int) {
-        guard OutpawIdentifiers.deviceUUIDs.indices.contains(index),
-              let deviceUUID = UUID(uuidString: OutpawIdentifiers.deviceUUIDs[index]),
-              let sourceUUID = UUID(uuidString: OutpawIdentifiers.sourceStreamUUIDs[index]),
-              let sinkUUID = UUID(uuidString: OutpawIdentifiers.sinkStreamUUIDs[index]) else {
+        guard PhoneAsWebcamIdentifiers.deviceUUIDs.indices.contains(index),
+              let deviceUUID = UUID(uuidString: PhoneAsWebcamIdentifiers.deviceUUIDs[index]),
+              let sourceUUID = UUID(uuidString: PhoneAsWebcamIdentifiers.sourceStreamUUIDs[index]),
+              let sinkUUID = UUID(uuidString: PhoneAsWebcamIdentifiers.sinkStreamUUIDs[index]) else {
             return nil
         }
 
         var descriptions: [CMFormatDescription] = []
         var pools: [CVPixelBufferPool?] = []
         var formats: [CMIOExtensionStreamFormat] = []
-        for format in OutpawVideo.formats {
-            guard let description = OutpawDeviceSource.makeFormatDescription(width: format.width, height: format.height) else {
+        for format in PhoneAsWebcamVideo.formats {
+            guard let description = PhoneAsWebcamDeviceSource.makeFormatDescription(width: format.width, height: format.height) else {
                 log.error("device \(index): failed to create format description \(format.width)x\(format.height)")
                 return nil
             }
-            let pool = OutpawDeviceSource.makeBufferPool(width: format.width, height: format.height)
+            let pool = PhoneAsWebcamDeviceSource.makeBufferPool(width: format.width, height: format.height)
             if pool == nil {
                 log.error("device \(index): failed to create buffer pool \(format.width)x\(format.height)")
             }
@@ -73,14 +73,14 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
             pools.append(pool)
             formats.append(CMIOExtensionStreamFormat(
                 formatDescription: description,
-                maxFrameDuration: OutpawVideo.maxFrameDuration,
-                minFrameDuration: OutpawVideo.minFrameDuration,
-                validFrameDurations: OutpawVideo.validFrameDurations
+                maxFrameDuration: PhoneAsWebcamVideo.maxFrameDuration,
+                minFrameDuration: PhoneAsWebcamVideo.minFrameDuration,
+                validFrameDurations: PhoneAsWebcamVideo.validFrameDurations
             ))
         }
 
         self.index = index
-        self.localizedName = OutpawIdentifiers.deviceNames[min(index, OutpawIdentifiers.deviceNames.count - 1)]
+        self.localizedName = PhoneAsWebcamIdentifiers.deviceNames[min(index, PhoneAsWebcamIdentifiers.deviceNames.count - 1)]
         self.cameraCount = cameraCount
         self.cameraCountPropertyValue = cameraCount
         self.queue = DispatchQueue(
@@ -91,7 +91,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         self.bufferPools = pools
         self.streamFormats = formats
         let auxAttributes: [String: Any] = [
-            kCVPixelBufferPoolAllocationThresholdKey as String: OutpawVideo.bufferPoolAllocationThreshold,
+            kCVPixelBufferPoolAllocationThresholdKey as String: PhoneAsWebcamVideo.bufferPoolAllocationThreshold,
         ]
         self.bufferAuxAttributes = auxAttributes as CFDictionary
         super.init()
@@ -102,13 +102,13 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
             legacyDeviceID: deviceUUID.uuidString,
             source: self
         )
-        self.sourceStream = OutpawSourceStream(
+        self.sourceStream = PhoneAsWebcamSourceStream(
             deviceSource: self,
             streamID: sourceUUID,
             formats: formats,
             queue: queue
         )
-        self.sinkStream = OutpawSinkStream(
+        self.sinkStream = PhoneAsWebcamSinkStream(
             deviceSource: self,
             streamID: sinkUUID,
             formats: formats,
@@ -130,7 +130,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         var description: CMFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
-            codecType: OutpawVideo.pixelFormat,
+            codecType: PhoneAsWebcamVideo.pixelFormat,
             width: width,
             height: height,
             extensions: nil,
@@ -145,7 +145,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         let attributes: [String: Any] = [
             kCVPixelBufferWidthKey as String: Int(width),
             kCVPixelBufferHeightKey as String: Int(height),
-            kCVPixelBufferPixelFormatTypeKey as String: OutpawVideo.pixelFormat,
+            kCVPixelBufferPixelFormatTypeKey as String: PhoneAsWebcamVideo.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: ioSurfaceProperties,
         ]
         var pool: CVPixelBufferPool?
@@ -171,7 +171,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: Device source
 
     var availableProperties: Set<CMIOExtensionProperty> {
-        [.deviceTransportType, .deviceModel, OutpawCustomProperties.cameraCount]
+        [.deviceTransportType, .deviceModel, PhoneAsWebcamCustomProperties.cameraCount]
     }
 
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionDeviceProperties {
@@ -182,20 +182,20 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         if properties.contains(.deviceModel) {
             deviceProperties.model = localizedName
         }
-        if properties.contains(OutpawCustomProperties.cameraCount) {
+        if properties.contains(PhoneAsWebcamCustomProperties.cameraCount) {
             let count = queue.sync { cameraCountPropertyValue }
             deviceProperties.setPropertyState(
                 CMIOExtensionPropertyState(value: NSNumber(value: count)),
-                forProperty: OutpawCustomProperties.cameraCount
+                forProperty: PhoneAsWebcamCustomProperties.cameraCount
             )
         }
         return deviceProperties
     }
 
     func setDeviceProperties(_ deviceProperties: CMIOExtensionDeviceProperties) throws {
-        if let state = deviceProperties.propertiesDictionary[OutpawCustomProperties.cameraCount],
+        if let state = deviceProperties.propertiesDictionary[PhoneAsWebcamCustomProperties.cameraCount],
            let number = state.value as? NSNumber {
-            let clamped = max(1, min(OutpawIdentifiers.deviceNames.count, number.intValue))
+            let clamped = max(1, min(PhoneAsWebcamIdentifiers.deviceNames.count, number.intValue))
             queue.sync {
                 cameraCountPropertyValue = clamped
             }
@@ -213,19 +213,19 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
     }
 
     func setSourceStreamPropertiesLocked(activeFormatIndex: Int?, frameDuration: CMTime?) {
-        if let activeFormatIndex, OutpawVideo.formatIndexRange.contains(activeFormatIndex) {
+        if let activeFormatIndex, PhoneAsWebcamVideo.formatIndexRange.contains(activeFormatIndex) {
             sourceFormatIndex = activeFormatIndex
         }
-        if let frameDuration, OutpawDeviceSource.isSupportedFrameDuration(frameDuration) {
+        if let frameDuration, PhoneAsWebcamDeviceSource.isSupportedFrameDuration(frameDuration) {
             sourceFrameDuration = frameDuration
         }
     }
 
     func setSinkStreamPropertiesLocked(activeFormatIndex: Int?, frameDuration: CMTime?) {
-        if let activeFormatIndex, OutpawVideo.formatIndexRange.contains(activeFormatIndex) {
+        if let activeFormatIndex, PhoneAsWebcamVideo.formatIndexRange.contains(activeFormatIndex) {
             sinkFormatIndex = activeFormatIndex
         }
-        if let frameDuration, OutpawDeviceSource.isSupportedFrameDuration(frameDuration) {
+        if let frameDuration, PhoneAsWebcamDeviceSource.isSupportedFrameDuration(frameDuration) {
             sinkFrameDuration = frameDuration
         }
     }
@@ -253,7 +253,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         let timer = DispatchSource.makeTimerSource(flags: [.strict], queue: queue)
         timer.schedule(
             deadline: .now(),
-            repeating: .nanoseconds(Int(OutpawVideo.placeholderFrameIntervalNs)),
+            repeating: .nanoseconds(Int(PhoneAsWebcamVideo.placeholderFrameIntervalNs)),
             leeway: .milliseconds(1)
         )
         timer.setEventHandler { [weak self] in
@@ -270,9 +270,9 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     private func placeholderTickLocked() {
         guard sourceClientCount > 0, let sourceStream = sourceStream, sourceStream.stream != nil else { return }
-        let now = OutpawDeviceSource.hostTimeNanoseconds()
+        let now = PhoneAsWebcamDeviceSource.hostTimeNanoseconds()
         if sinkStarted, lastSinkHostTimeNs != 0, now >= lastSinkHostTimeNs,
-           now - lastSinkHostTimeNs < OutpawVideo.sinkFrameFreshnessNs {
+           now - lastSinkHostTimeNs < PhoneAsWebcamVideo.sinkFrameFreshnessNs {
             // Live sink frames are flowing; they are forwarded on arrival.
             return
         }
@@ -293,7 +293,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
             return
         }
 
-        OutpawPlaceholderRenderer.draw(into: buffer, text: OutpawVideo.placeholderText)
+        PhoneAsWebcamPlaceholderRenderer.draw(into: buffer, text: PhoneAsWebcamVideo.placeholderText)
         sendPixelBufferLocked(buffer, formatIndex: formatIndex, hostTimeNs: now, on: sourceStream.stream)
     }
 
@@ -354,7 +354,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
             logConsumeErrorThrottledLocked("sink consume failed: \(error.localizedDescription)")
         }
         // Empty result (or error): pause briefly before re-arming instead of spinning.
-        let delayMs = hasMoreSampleBuffers ? OutpawVideo.moreBuffersRetryMs : OutpawVideo.emptyConsumeRetryMs
+        let delayMs = hasMoreSampleBuffers ? PhoneAsWebcamVideo.moreBuffersRetryMs : PhoneAsWebcamVideo.emptyConsumeRetryMs
         queue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
             guard let self else { return }
             self.armConsumeLocked(client: client, generation: generation)
@@ -365,7 +365,7 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         _ sampleBuffer: CMSampleBuffer,
         sequenceNumber: UInt64
     ) {
-        let now = OutpawDeviceSource.hostTimeNanoseconds()
+        let now = PhoneAsWebcamDeviceSource.hostTimeNanoseconds()
         lastSinkHostTimeNs = now
         receivedFrames &+= 1
         guard let sink = sinkStream else { return }
@@ -376,11 +376,11 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
                 let sourceHeight = CVPixelBufferGetHeight(imageBuffer)
                 let sourcePixelFormat = CVPixelBufferGetPixelFormatType(imageBuffer)
                 let targetIndex = sourceFormatIndex
-                let target = OutpawVideo.formats[targetIndex]
+                let target = PhoneAsWebcamVideo.formats[targetIndex]
 
                 if sourceWidth == Int(target.width),
                    sourceHeight == Int(target.height),
-                   sourcePixelFormat == OutpawVideo.pixelFormat {
+                   sourcePixelFormat == PhoneAsWebcamVideo.pixelFormat {
                     // Same geometry and pixel format: pass the sample buffer through unchanged.
                     source.send(sampleBuffer, discontinuity: [], hostTimeInNanoseconds: now)
                     forwardedFrames &+= 1
@@ -428,13 +428,13 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
         hostTimeNs: UInt64
     ) -> CMSampleBuffer? {
         // vImage only handles the BGRA input contract here; anything else is dropped.
-        guard sourcePixelFormat == OutpawVideo.pixelFormat,
+        guard sourcePixelFormat == PhoneAsWebcamVideo.pixelFormat,
               sourceWidth > 0, sourceHeight > 0,
-              OutpawVideo.formats.indices.contains(targetIndex),
+              PhoneAsWebcamVideo.formats.indices.contains(targetIndex),
               bufferPools.indices.contains(targetIndex),
               let pool = bufferPools[targetIndex] else { return nil }
 
-        let target = OutpawVideo.formats[targetIndex]
+        let target = PhoneAsWebcamVideo.formats[targetIndex]
         let destWidth = Int(target.width)
         let destHeight = Int(target.height)
 
@@ -566,21 +566,21 @@ final class OutpawDeviceSource: NSObject, CMIOExtensionDeviceSource {
     // MARK: Throttled logging
 
     private func logPoolErrorThrottledLocked(_ message: String) {
-        let now = OutpawDeviceSource.hostTimeNanoseconds()
+        let now = PhoneAsWebcamDeviceSource.hostTimeNanoseconds()
         if now >= lastPoolErrorLogNs, now - lastPoolErrorLogNs < 2_000_000_000 { return }
         lastPoolErrorLogNs = now
         log.error("device \(self.index): \(message)")
     }
 
     private func logConsumeErrorThrottledLocked(_ message: String) {
-        let now = OutpawDeviceSource.hostTimeNanoseconds()
+        let now = PhoneAsWebcamDeviceSource.hostTimeNanoseconds()
         if now >= lastConsumeErrorLogNs, now - lastConsumeErrorLogNs < 2_000_000_000 { return }
         lastConsumeErrorLogNs = now
         log.error("device \(self.index): \(message)")
     }
 
     private func logScaleErrorThrottledLocked(_ message: String) {
-        let now = OutpawDeviceSource.hostTimeNanoseconds()
+        let now = PhoneAsWebcamDeviceSource.hostTimeNanoseconds()
         if now >= lastScaleErrorLogNs, now - lastScaleErrorLogNs < 2_000_000_000 { return }
         lastScaleErrorLogNs = now
         log.error("device \(self.index): \(message)")

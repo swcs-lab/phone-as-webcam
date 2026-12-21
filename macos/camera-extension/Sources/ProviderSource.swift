@@ -2,46 +2,46 @@ import Foundation
 import CoreMediaIO
 import os.log
 
-final class OutpawProviderSource: NSObject, CMIOExtensionProviderSource {
+final class PhoneAsWebcamProviderSource: NSObject, CMIOExtensionProviderSource {
     private(set) var provider: CMIOExtensionProvider!
-    private(set) var deviceSources: [OutpawDeviceSource] = []
+    private(set) var deviceSources: [PhoneAsWebcamDeviceSource] = []
     let cameraCount: Int
 
     override init() {
-        let requestedCount = OutpawProviderSource.readCameraCount()
+        let requestedCount = PhoneAsWebcamProviderSource.readCameraCount()
         self.cameraCount = requestedCount
         super.init()
 
         self.provider = CMIOExtensionProvider(source: self, clientQueue: nil)
         for index in 0..<requestedCount {
-            guard let deviceSource = OutpawDeviceSource(index: index, cameraCount: requestedCount) else {
-                log.error("failed to create Outpaw device source \(index)")
+            guard let deviceSource = PhoneAsWebcamDeviceSource(index: index, cameraCount: requestedCount) else {
+                log.error("failed to create P.A.W. device source \(index)")
                 continue
             }
             do {
                 try provider.addDevice(deviceSource.device)
                 deviceSources.append(deviceSource)
             } catch {
-                log.error("failed to add Outpaw device \(index): \(error.localizedDescription)")
+                log.error("failed to add P.A.W. device \(index): \(error.localizedDescription)")
             }
         }
-        log.info("Outpaw Camera Extension ready: \(self.deviceSources.count) device(s), requested \(requestedCount)")
+        log.info("P.A.W. Camera Extension ready: \(self.deviceSources.count) device(s), requested \(requestedCount)")
     }
 
     /// Reads `cameraCount` from the shared preferences suite, falling back to
     /// the standard defaults, defaulting to 1 and clamping to 1...4.
     static func readCameraCount() -> Int {
         var count = 0
-        if let sharedDefaults = UserDefaults(suiteName: OutpawIdentifiers.defaultsSuiteName) {
-            count = sharedDefaults.integer(forKey: OutpawIdentifiers.cameraCountKey)
+        if let sharedDefaults = UserDefaults(suiteName: PhoneAsWebcamIdentifiers.defaultsSuiteName) {
+            count = sharedDefaults.integer(forKey: PhoneAsWebcamIdentifiers.cameraCountKey)
         }
         if count == 0 {
-            count = UserDefaults.standard.integer(forKey: OutpawIdentifiers.cameraCountKey)
+            count = UserDefaults.standard.integer(forKey: PhoneAsWebcamIdentifiers.cameraCountKey)
         }
         if count == 0 {
             count = 1
         }
-        return max(1, min(OutpawIdentifiers.deviceNames.count, count))
+        return max(1, min(PhoneAsWebcamIdentifiers.deviceNames.count, count))
     }
 
     // MARK: CMIOExtensionProviderSource
@@ -61,10 +61,10 @@ final class OutpawProviderSource: NSObject, CMIOExtensionProviderSource {
     func providerProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionProviderProperties {
         let providerProperties = CMIOExtensionProviderProperties(dictionary: [:])
         if properties.contains(.providerName) {
-            providerProperties.name = "Outpaw Camera"
+            providerProperties.name = "P.A.W. Camera"
         }
         if properties.contains(.providerManufacturer) {
-            providerProperties.manufacturer = OutpawIdentifiers.manufacturer
+            providerProperties.manufacturer = PhoneAsWebcamIdentifiers.manufacturer
         }
         return providerProperties
     }

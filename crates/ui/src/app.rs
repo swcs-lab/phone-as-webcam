@@ -50,11 +50,11 @@ use crate::{
     widgets::phase_color,
 };
 
-/// Outpaw horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
+/// P.A.W. horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
 /// as raw RGBA (480x120) by `brand/work/build_app_assets.py`.
 const LOGO_W: u32 = 480;
 const LOGO_H: u32 = 120;
-const LOGO_RGBA: &[u8] = include_bytes!("../assets/outpaw-horizontal.rgba");
+const LOGO_RGBA: &[u8] = include_bytes!("../assets/brand-horizontal.rgba");
 /// Paw-simple tray icon (64x64 raw RGBA) from `brand/icon/app-icon-paw.svg`.
 const TRAY_W: u32 = 64;
 const TRAY_H: u32 = 64;
@@ -163,7 +163,7 @@ fn build_left_column(ui: &Ui, slot: Arc<PreviewSlot>) -> View {
 fn build_header(ui: &Ui) -> View {
     let u_dot = ui.clone();
     let u_text = ui.clone();
-    // Outpaw horizontal lockup (Ink wordmark, Ink brackets, Signal paw) followed
+    // P.A.W. horizontal lockup (Ink wordmark, Ink brackets, Signal paw) followed
     // by the brand tagline. It replaces the old plain-text title/subtitle; the
     // product name is in the lockup, so AT still gets it via the image label
     // below if needed.

@@ -31,7 +31,7 @@ original application.
 - `crates/media` - OpenH264 H.264 software fallback → NV12 + `audiopus`/libopus 48 kHz mono PCM decoders; PCM ring queue, 48 kHz → device-rate resampler, watermark/clock-drift control
 - `crates/winmedia` - Windows Media Foundation hardware-accelerated H.264/HEVC decoder backend (D3D11 NV12 output, automatic software fallback; HEVC needs a registered HEVC decoder MFT such as HEVC Video Extensions)
 - `crates/macmedia` - macOS VideoToolbox hardware-accelerated H.264/HEVC decoder backend (NV12 output, OpenH264 software fallback for H.264; H.264 handshake fallback when HEVC is unavailable); compiles as a stub on other hosts
-- `macos/` - clean-room macOS host bundle: native AppKit app (`Outpaw Webcam.app`), CoreMediaIO camera system extension (`Outpaw Camera`) + `paw-camera-feed` helper, CoreAudio HAL plug-in (`OutpawMic.driver`), build/install scripts and documentation (see [`macos/README.md`](macos/README.md))
+- `macos/` - clean-room macOS host bundle: native AppKit app (`phone-as-webcam.app`), CoreMediaIO camera system extension (`P.A.W. Camera`) + `paw-camera-feed` helper, CoreAudio HAL plug-in (`PhoneAsWebcamMic.driver`), build/install scripts and documentation (see [`macos/README.md`](macos/README.md))
 - `crates/sinks` - OS-facing output sinks: `cpal` audio playback (mono→device channels) with virtual-cable/microphone-target classification and live peak level, cross-session PCM ring publisher (`AudioShmPublisher`) for the experimental virtual-microphone driver, triple-buffered NV12 named shared-memory publisher/reader (`shared_memory`), and a cross-session file-backed SHM mirror (`CrossSessionShmPublisher`/`CrossSessionShmReader`) for the Media Foundation virtual camera plus a synthetic `cross_shm_writer` example
 - `crates/transport` - UDP multicast / DNS-SD / ADB discovery + peer table + framed TCP transport
 - `crates/host` - direct-TCP session host, discovery CLI, bounded video/audio queues, decoded-frame queue to SHM sink, audio output wiring, mid-stream format/epoch resync, `0x09` timing feedback, raw dumps, native decoders, embeddable UI bridge
@@ -236,7 +236,7 @@ the screen is off, with display rotation as fallback.
 
 ## Brand
 
-The project's visual identity is **Outpaw** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = **P**hone **A**s **W**ebcam). Tagline: *Nothing in between.* The Windows GUI and Android sender both wear the identity: branded headers, Signal/Ink/Paper palettes, Space Grotesk + JetBrains Mono type, Outpaw launcher/app/tray icons and a paw notification icon.
+The project's visual identity is **P.A.W.** — a viewfinder with its fourth corner set free as a cat paw (P.A.W. = **P**hone **A**s **W**ebcam). Tagline: *Nothing in between.* The Windows GUI and Android sender both wear the identity: branded headers, Signal/Ink/Paper palettes, Space Grotesk + JetBrains Mono type, P.A.W. launcher/app/tray icons and a paw notification icon.
 
 - Applied in the apps: [`brand/applications/windows-ui.png`](brand/applications/windows-ui.png) · [`brand/applications/android-ui.png`](brand/applications/android-ui.png)
 

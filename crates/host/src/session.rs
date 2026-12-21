@@ -484,7 +484,7 @@ fn find_camera_feed_binary() -> Option<PathBuf> {
             }
         }
     }
-    let bundled = PathBuf::from("/Applications/Outpaw Webcam.app/Contents/MacOS/paw-camera-feed");
+    let bundled = PathBuf::from("/Applications/phone-as-webcam.app/Contents/MacOS/paw-camera-feed");
     bundled.is_file().then_some(bundled)
 }
 
@@ -917,7 +917,7 @@ fn start_media(
     }
 
     // macOS virtual microphone: publish decoded 48 kHz mono PCM into the
-    // OutpawMic HAL plug-in's shared-memory ring (attaches lazily when the
+    // PhoneAsWebcamMic HAL plug-in's shared-memory ring (attaches lazily when the
     // plug-in is installed and coreaudiod has created the segment).
     #[cfg(target_os = "macos")]
     let mac_audio = if sinks_enabled && audio_expected {

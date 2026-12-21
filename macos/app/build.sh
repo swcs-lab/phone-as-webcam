@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Build the native Outpaw Webcam.app (AppKit front-end) for macOS.
+# Build the native phone-as-webcam.app (AppKit front-end) for macOS.
 #
 # Usage:
-#   bash macos/app/build.sh [--output "/path/to/Outpaw Webcam.app"]
+#   bash macos/app/build.sh [--output "/path/to/phone-as-webcam.app"]
 #
-# Output (default): macos/build/Outpaw Webcam.app
+# Output (default): macos/build/phone-as-webcam.app
 #   Contents/Info.plist
-#   Contents/MacOS/OutpawWebcam          (Swift/AppKit front-end, this directory)
+#   Contents/MacOS/P.A.W.          (Swift/AppKit front-end, this directory)
 #   Contents/MacOS/phone-as-webcam       (Rust host CLI, copied when available)
-#   Contents/Resources/OutpawWebcam.icns (generated from brand/web/icon-512.png when possible)
+#   Contents/Resources/PhoneAsWebcam.icns (generated from brand/web/icon-512.png when possible)
 #
 # Environment:
-#   APP_OUT           Output .app path (default: $BUILD_DIR/Outpaw Webcam.app)
+#   APP_OUT           Output .app path (default: $BUILD_DIR/phone-as-webcam.app)
 #   BUILD_DIR         Scratch/build directory (default: macos/build)
 #   HOST_BINARY       Explicit path to a prebuilt `phone-as-webcam` host binary
 #                     to embed. When unset the script tries, in order:
@@ -39,7 +39,7 @@ MACOS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$MACOS_DIR/.." && pwd)"
 
 BUILD_DIR="${BUILD_DIR:-$MACOS_DIR/build}"
-APP_OUT="${APP_OUT:-$BUILD_DIR/Outpaw Webcam.app}"
+APP_OUT="${APP_OUT:-$BUILD_DIR/phone-as-webcam.app}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 
 MACOS_MIN="${MACOS_MIN:-12.3}"
-EXECUTABLE_NAME="OutpawWebcam"
+EXECUTABLE_NAME="PhoneAsWebcam"
 ARCHS="${PAW_ARCHS:-$(uname -m)}"
 
 if [ -n "${SWIFTC:-}" ]; then
@@ -147,10 +147,10 @@ if [ -n "${PAW_BUILD_NUMBER:-}" ]; then
 fi
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
-# ---- 3. App icon (best effort, from the Outpaw brand PNG master) -----------
+# ---- 3. App icon (best effort, from the P.A.W. brand PNG master) -----------
 ICON_SRC="$REPO_ROOT/brand/web/icon-512.png"
 if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1 && [ -f "$ICON_SRC" ]; then
-    ICONSET="$BUILD_DIR/OutpawWebcam.iconset"
+    ICONSET="$BUILD_DIR/PhoneAsWebcam.iconset"
     rm -rf "$ICONSET"
     mkdir -p "$ICONSET"
     icon_ok=1
@@ -165,11 +165,11 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1 && [ -
             break
         fi
     done
-    if [ "$icon_ok" = 1 ] && iconutil -c icns "$ICONSET" -o "$RESOURCES/OutpawWebcam.icns" >/dev/null 2>&1; then
-        echo "[app] generated OutpawWebcam.icns from brand/web/icon-512.png"
+    if [ "$icon_ok" = 1 ] && iconutil -c icns "$ICONSET" -o "$RESOURCES/PhoneAsWebcam.icns" >/dev/null 2>&1; then
+        echo "[app] generated PhoneAsWebcam.icns from brand/web/icon-512.png"
     else
-        echo "[app] note: could not generate OutpawWebcam.icns; the app will use the generic icon"
-        rm -f "$RESOURCES/OutpawWebcam.icns"
+        echo "[app] note: could not generate PhoneAsWebcam.icns; the app will use the generic icon"
+        rm -f "$RESOURCES/PhoneAsWebcam.icns"
     fi
     rm -rf "$ICONSET"
 fi
@@ -204,7 +204,7 @@ elif [ -x "$HOST_DST" ]; then
 else
     echo "[app] warning: host binary not found; Contents/MacOS/phone-as-webcam is missing." >&2
     echo "[app]          Build it (cargo build --release -p phone-as-webcam-host), copy it next to" >&2
-    echo "[app]          OutpawWebcam, set HOST_BINARY, or use the top-level macos/build.sh." >&2
+    echo "[app]          PhoneAsWebcam, set HOST_BINARY, or use the top-level macos/build.sh." >&2
 fi
 
 # ---- 5. Optional signing ----------------------------------------------------
@@ -218,14 +218,14 @@ if [ -n "${CODESIGN_IDENTITY:-}" ]; then
         codesign --force --sign "$CODESIGN_IDENTITY" "$HOST_DST"
     fi
     echo "[app] signing $APP_OUT with $CODESIGN_IDENTITY"
-    ENTITLEMENTS="$SCRIPT_DIR/OutpawWebcam.entitlements"
+    ENTITLEMENTS="$SCRIPT_DIR/PhoneAsWebcam.entitlements"
     if [ -f "$ENTITLEMENTS" ]; then
         # The template contains a TEAMID placeholder for the camera system
         # extension's application group. Substitute the real Team ID when one
         # is provided; otherwise sign without the template's literal value.
         if [ -n "${PAW_TEAM_ID:-}" ]; then
-            ENTITLEMENTS="$TMP_DIR/OutpawWebcam.entitlements"
-            sed "s/TEAMID/${PAW_TEAM_ID}/g" "$SCRIPT_DIR/OutpawWebcam.entitlements" > "$ENTITLEMENTS"
+            ENTITLEMENTS="$TMP_DIR/PhoneAsWebcam.entitlements"
+            sed "s/TEAMID/${PAW_TEAM_ID}/g" "$SCRIPT_DIR/PhoneAsWebcam.entitlements" > "$ENTITLEMENTS"
             plutil -lint "$ENTITLEMENTS" >/dev/null
             codesign --force --entitlements "$ENTITLEMENTS" --sign "$CODESIGN_IDENTITY" "$APP_OUT"
         else

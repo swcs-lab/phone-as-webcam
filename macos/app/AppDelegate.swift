@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import QuartzCore
 
-/// Main window controller and app delegate for Outpaw Webcam.
+/// Main window controller and app delegate for phone-as-webcam.
 ///
 /// Thin native front-end over the bundled Rust host binary:
 /// - starts `phone-as-webcam --connect ... --stdin-control` for a session,
@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Menu
 
     private func buildMenu() {
-        let appName = "Outpaw Webcam"
+        let appName = "phone-as-webcam"
         let mainMenu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -175,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered,
                               defer: false)
-        window.title = "Outpaw Webcam"
+        window.title = "phone-as-webcam"
         window.minSize = NSSize(width: 900, height: 660)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -184,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let contentView = window.contentView else { return }
 
         // ---- Header
-        let titleLabel = makeLabel("Outpaw Webcam", font: .systemFont(ofSize: 22, weight: .bold))
+        let titleLabel = makeLabel("phone-as-webcam", font: .systemFont(ofSize: 22, weight: .bold))
         let taglineLabel = makeLabel("Nothing in between.", font: .systemFont(ofSize: 13, weight: .medium), color: .secondaryLabelColor)
         let headerRow = makeRow([titleLabel, taglineLabel], spacing: 10)
 
@@ -299,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previewView.wantsLayer = true
         previewView.layer?.cornerRadius = 10
         previewView.layer?.masksToBounds = true
-        previewView.layer?.backgroundColor = OutpawTheme.ink.cgColor
+        previewView.layer?.backgroundColor = PhoneAsWebcamTheme.ink.cgColor
 
         noSignalLabel.font = .systemFont(ofSize: 15, weight: .medium)
         noSignalLabel.textColor = NSColor(calibratedWhite: 0.65, alpha: 1.0)
@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isStopping { return .systemGray }
         switch phase {
         case "connecting": return .systemOrange
-        case "connected", "streaming": return OutpawTheme.signal
+        case "connected", "streaming": return PhoneAsWebcamTheme.signal
         case "error": return .systemRed
         default: return .tertiaryLabelColor
         }
@@ -671,9 +671,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showMissingHostError() {
         var failure = HostStatus()
         failure.phase = "error"
-        failure.error = "Host binary not found. Expected it at Contents/MacOS/phone-as-webcam or Contents/Resources/phone-as-webcam inside Outpaw Webcam.app."
+        failure.error = "Host binary not found. Expected it at Contents/MacOS/phone-as-webcam or Contents/Resources/phone-as-webcam inside phone-as-webcam.app."
         status = failure
-        appendLogLine("[app] host binary not found (looked for Contents/MacOS/phone-as-webcam, Contents/Resources/phone-as-webcam, and $OUTPAW_HOST_BIN)")
+        appendLogLine("[app] host binary not found (looked for Contents/MacOS/phone-as-webcam, Contents/Resources/phone-as-webcam, and $PAW_HOST_BIN)")
         refreshUI()
     }
 

@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Outpaw Webcam</string>
+	<string>phone-as-webcam</string>
 	<key>CFBundleExecutable</key>
-	<string>OutpawWebcam</string>
+	<string>PhoneAsWebcam</string>
 	<key>CFBundleIconFile</key>
-	<string>OutpawWebcam</string>
+	<string>PhoneAsWebcam</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.phoneaswebcam.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Outpaw Webcam</string>
+	<string>phone-as-webcam</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -33,13 +33,13 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Outpaw Webcam. Local, direct, clean-room.</string>
+	<string>phone-as-webcam. Local, direct, clean-room.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Outpaw Webcam finds phones on your local network and connects to them directly. Video, audio and control messages stay on your network.</string>
+	<string>phone-as-webcam finds phones on your local network and connects to them directly. Video, audio and control messages stay on your network.</string>
 	<key>NSSystemExtensionUsageDescription</key>
-	<string>Outpaw Webcam installs the Outpaw Camera system extension so other apps can use your phone as a camera.</string>
+	<string>phone-as-webcam installs the P.A.W. Camera system extension so other apps can use your phone as a camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Outpaw Webcam plays audio received from your phone. It does not record from your Mac's microphone.</string>
+	<string>phone-as-webcam plays audio received from your phone. It does not record from your Mac's microphone.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

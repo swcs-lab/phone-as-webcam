@@ -1,8 +1,8 @@
 //! macOS virtual-microphone PCM publisher.
 //!
-//! The clean-room `OutpawMic.driver` Audio Server Plug-in creates a POSIX
+//! The clean-room `PhoneAsWebcamMic.driver` Audio Server Plug-in creates a POSIX
 //! shared-memory ring named `/pawaudio<index>` and exposes it as the
-//! `Outpaw Microphone` input device. The host only attaches to an existing
+//! `P.A.W. Microphone` input device. The host only attaches to an existing
 //! segment (retrying lazily) and publishes 48 kHz mono float32 samples. The
 //! layout is deliberately lock-free and single-writer/single-reader:
 //!

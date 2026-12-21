@@ -7,7 +7,7 @@ The visual guidelines also exist as a designed six-page PDF: [`board/phone-as-we
 
 ---
 
-## 1. The idea — Outpaw
+## 1. The idea — P.A.W.
 
 Three corners of a viewfinder hold their place. The fourth slips out as a paw print.
 
@@ -138,7 +138,7 @@ Name rules: always `phone-as-webcam`, lowercase and hyphenated. **P.A.W.** is an
 - **README banner** — [`applications/readme-banner.svg`](applications/readme-banner.svg) / `.png` (1600 × 420).
 - **Social card / Open Graph** — [`social/social-card.svg`](social/social-card.svg) / `.png` (1200 × 630).
 - **Avatars** — [`social/avatar-1024.png`](social/avatar-1024.png) (Signal), `avatar-dark-1024.png` (Ink), `avatar-paw-1024.png` (paw-simple).
-- **Stickers** — [`applications/sticker-outpaw.svg`](applications/sticker-outpaw.svg) and `sticker-paw.svg` (512 vector; die-cut circles).
+- **Stickers** — [`applications/sticker-round-paw.svg`](applications/sticker-round-paw.svg) and `sticker-paw.svg` (512 vector; die-cut circles).
 - **Icons** — see `icon/` and `web/`.
 
 ---

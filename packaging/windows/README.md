@@ -72,7 +72,7 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\rename-vbcable-endp
 
 Windows Search, Start, Explorer, shortcut targets and "Apps & features" read the icon embedded in the executable, not the runtime window icon. Both layers are branded:
 
-- `crates/ui/build.rs` embeds `crates/ui/assets/app.ico` (same bytes as `brand/icon/app.ico`, 16-256 px Outpaw tile) plus `ProductName` / `FileDescription` / `CompanyName` / `OriginalFilename` version info into `phone-as-webcam-ui.exe` with `winresource`. This runs automatically for every Windows build, including the CI release build; `rc.exe` from the Windows SDK must be available.
+- `crates/ui/build.rs` embeds `crates/ui/assets/app.ico` (same bytes as `brand/icon/app.ico`, 16-256 px P.A.W. tile) plus `ProductName` / `FileDescription` / `CompanyName` / `OriginalFilename` version info into `phone-as-webcam-ui.exe` with `winresource`. This runs automatically for every Windows build, including the CI release build; `rc.exe` from the Windows SDK must be available.
 - `phone-as-webcam.iss` uses `SetupIconFile={#SetupIcon}` (default `brand/icon/app.ico`, passed by `build-installer.ps1` via `/DSetupIcon`) for the setup executable and "Apps & features", sets `VersionInfo*` metadata, and gives the Start Menu shortcuts `IconFilename: "{app}\phone-as-webcam-ui.exe"`. The uninstaller display icon also points at the installed exe.
 
 If you installed an older build, rebuild/reinstall (and refresh the Windows icon cache or restart Explorer if the old generic shortcut icon is still cached). The icon is not part of the VB-CABLE component and works with or without the optional microphone tasks. Regenerate the ICO with `brand/work/build_app_assets.py` after changing the brand mark.

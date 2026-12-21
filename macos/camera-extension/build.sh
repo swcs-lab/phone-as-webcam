@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Outpaw CoreMediaIO camera system extension with swiftc (no Xcode
+# Builds the P.A.W. CoreMediaIO camera system extension with swiftc (no Xcode
 # project required). Run on macOS 12.3+ with the Command Line Tools installed:
 #
 #   bash build.sh
@@ -26,7 +26,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 BUNDLE_ID="dev.phoneaswebcam.camera-extension"
-EXECUTABLE_NAME="OutpawCameraExtension"
+EXECUTABLE_NAME="PhoneAsWebcamCameraExtension"
 APP_GROUP_BASE="dev.phoneaswebcam.camera"
 MIN_MACOS="12.3"
 

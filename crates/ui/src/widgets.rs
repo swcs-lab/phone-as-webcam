@@ -26,7 +26,7 @@ pub fn panel(title: &'static str) -> View {
         .border_color(move || theme().border)
         .bg(move || theme().card)
         .child(
-            // Outpaw eyebrow style: JetBrains Mono, medium, uppercase, tracked;
+            // P.A.W. eyebrow style: JetBrains Mono, medium, uppercase, tracked;
             // Graphite rather than Signal so the one accent stays an event.
             text(title)
                 .font_family("JetBrains Mono")
@@ -168,7 +168,7 @@ where
         )
 }
 
-/// Status colour for each session phase, drawn from the Outpaw palette:
+/// Status colour for each session phase, drawn from the P.A.W. palette:
 /// Signal orange means "live"; the rest stay in the Ink/Paper/neutral family
 /// (with an amber for in-progress and a deep red for errors).
 pub fn phase_color(phase: UiPhase) -> Rgba {

@@ -177,7 +177,7 @@ Do not open a public issue for a vulnerability (for example a passcode bypass, m
 
 - The workspace is licensed under **MIT OR Apache-2.0**, as declared in `Cargo.toml`. By submitting a contribution you agree it is provided under those terms unless you clearly state otherwise.
 - Third-party components keep their own licences: vendored libopus (BSD, see `android/app/src/main/cpp/third_party/opus/COPYING`), OpenH264 and other crate dependencies as declared in `Cargo.lock`, and the fonts in `brand/fonts/` (SIL OFL 1.1, licence texts included).
-- The Outpaw paw shape was vectorised from a reference supplied by the project owner; brand assets are original work for this project except for the OFL fonts. Do not add third-party clip-art, icons or logo components without clear compatible licensing.
+- The P.A.W. paw shape was vectorised from a reference supplied by the project owner; brand assets are original work for this project except for the OFL fonts. Do not add third-party clip-art, icons or logo components without clear compatible licensing.
 - By contributing you confirm you have the right to submit the work and that it was not copied from the original application, its binaries or other proprietary material.
 
 ## Where to ask

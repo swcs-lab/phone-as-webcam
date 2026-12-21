@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Outpaw Microphone</string>
+	<string>P.A.W. Microphone</string>
 	<key>CFBundleExecutable</key>
-	<string>OutpawMic</string>
+	<string>PhoneAsWebcamMic</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.phoneaswebcam.mic</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>OutpawMic</string>
+	<string>PhoneAsWebcamMic</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,11 +25,11 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>12.3</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Outpaw</string>
+	<string>phone-as-webcam</string>
 	<key>CFPlugInFactories</key>
 	<dict>
 		<key>4F555450-4157-4D49-4300-000000000001</key>
-		<string>OutpawMic_Create</string>
+		<string>PhoneAsWebcamMic_Create</string>
 	</dict>
 	<key>CFPlugInTypes</key>
 	<dict>

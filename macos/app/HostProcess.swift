@@ -135,13 +135,13 @@ final class HostProcess {
 
     // MARK: - Binary and argument lookup
 
-    /// Locate the bundled host binary: `$OUTPAW_HOST_BIN` (for development),
+    /// Locate the bundled host binary: `$PAW_HOST_BIN` (for development),
     /// then `Contents/MacOS/phone-as-webcam`, then
     /// `Contents/Resources/phone-as-webcam`.
     static func locateHostBinary() -> URL? {
         let fileManager = FileManager.default
         var candidates: [URL] = []
-        if let override = ProcessInfo.processInfo.environment["OUTPAW_HOST_BIN"], !override.isEmpty {
+        if let override = ProcessInfo.processInfo.environment["PAW_HOST_BIN"], !override.isEmpty {
             candidates.append(URL(fileURLWithPath: override))
         }
         if let executableDirectory = Bundle.main.executableURL?.deletingLastPathComponent() {
@@ -181,7 +181,7 @@ final class HostProcess {
     func start(mode: HostRunMode, arguments: [String]) -> String? {
         guard process == nil else { return "a host process is already running" }
         guard let binary = Self.locateHostBinary() else {
-            return "host binary not found (expected Contents/MacOS/phone-as-webcam or Contents/Resources/phone-as-webcam, or set OUTPAW_HOST_BIN)"
+            return "host binary not found (expected Contents/MacOS/phone-as-webcam or Contents/Resources/phone-as-webcam, or set PAW_HOST_BIN)"
         }
 
         let proc = Process()

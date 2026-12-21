@@ -21,7 +21,7 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
             .appendingPathComponent("SystemExtensions")
             .appendingPathComponent("\(extensionBundleID).systemextension")
         guard FileManager.default.fileExists(atPath: bundled.path) else {
-            NSLog("[Outpaw] no bundled camera extension found at %@", bundled.path)
+            NSLog("[P.A.W.] no bundled camera extension found at %@", bundled.path)
             return
         }
         requestInFlight = true
@@ -42,7 +42,7 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
     }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
-        NSLog("[Outpaw] camera extension needs approval in System Settings > Privacy & Security")
+        NSLog("[P.A.W.] camera extension needs approval in System Settings > Privacy & Security")
     }
 
     func request(
@@ -50,11 +50,11 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
         didFinishWithResult result: OSSystemExtensionRequest.Result
     ) {
         requestInFlight = false
-        NSLog("[Outpaw] camera extension activation finished with result %@", String(describing: result))
+        NSLog("[P.A.W.] camera extension activation finished with result %@", String(describing: result))
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
         requestInFlight = false
-        NSLog("[Outpaw] camera extension activation failed: %@", error.localizedDescription)
+        NSLog("[P.A.W.] camera extension activation failed: %@", error.localizedDescription)
     }
 }

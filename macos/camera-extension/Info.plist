@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Outpaw Camera Extension</string>
+	<string>P.A.W. Camera Extension</string>
 	<key>CFBundleExecutable</key>
-	<string>OutpawCameraExtension</string>
+	<string>PhoneAsWebcamCameraExtension</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.phoneaswebcam.camera-extension</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>OutpawCameraExtension</string>
+	<string>PhoneAsWebcamCameraExtension</string>
 	<key>CFBundlePackageType</key>
 	<string>SYSX</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,7 +27,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>12.3</string>
 	<key>NSSystemExtensionUsageDescription</key>
-	<string>Outpaw Camera provides a virtual camera that displays video from your phone in apps such as FaceTime, Zoom and QuickTime.</string>
+	<string>P.A.W. Camera provides a virtual camera that displays video from your phone in apps such as FaceTime, Zoom and QuickTime.</string>
 	<key>CMIOExtension</key>
 	<dict>
 		<!-- Default (no team prefix). build.sh rewrites this to

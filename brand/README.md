@@ -2,7 +2,7 @@
 
 ![phone-as-webcam — Nothing in between.](applications/readme-banner.png)
 
-**Outpaw** — three corners of a viewfinder hold their place; the fourth slips out as a paw print. Your phone doesn't have to become new hardware; it just steps out of its frame and into the camera's. The initials were hiding in the name all along: **P**hone **A**s **W**ebcam → **P.A.W.**
+**P.A.W.** — three corners of a viewfinder hold their place; the fourth slips out as a paw print. Your phone doesn't have to become new hardware; it just steps out of its frame and into the camera's. The initials were hiding in the name all along: **P**hone **A**s **W**ebcam → **P.A.W.**
 
 - **Tagline:** Nothing in between.
 - **Colours:** Signal `#FF4F1F` · Ink `#111111` · Paper `#F7F7F4` (+ Graphite, Mist, Night neutrals)
@@ -15,8 +15,8 @@
 
 | Surface | What carries the brand | Screenshot |
 |---|---|---|
-| **Windows GUI** (`crates/ui`) | Outpaw header lockup + “Nothing in between.” tagline, brand theme tokens (Paper/Ink/Signal), Space Grotesk + JetBrains Mono, mono uppercase section labels, Signal-primary buttons, Outpaw window/taskbar icon (`assets/app.ico`), embedded PE icon + version info via `crates/ui/build.rs`, Inno Setup icon/shortcut icon (`brand/icon/app.ico`) and paw tray icon | [`applications/windows-ui.png`](applications/windows-ui.png) |
-| **Android sender** (`android/`) | Adaptive Signal launcher tile with Ink Outpaw symbol + monochrome layer, legacy + round launcher PNGs, Android 12 splash on Signal, branded native screen (Paper/Ink/Signal, Space Grotesk + JetBrains Mono, app badge, tagline, cards), paw notification icon and Signal notification accent | [`applications/android-ui.png`](applications/android-ui.png) |
+| **Windows GUI** (`crates/ui`) | P.A.W. header lockup + “Nothing in between.” tagline, brand theme tokens (Paper/Ink/Signal), Space Grotesk + JetBrains Mono, mono uppercase section labels, Signal-primary buttons, P.A.W. window/taskbar icon (`assets/app.ico`), embedded PE icon + version info via `crates/ui/build.rs`, Inno Setup icon/shortcut icon (`brand/icon/app.ico`) and paw tray icon | [`applications/windows-ui.png`](applications/windows-ui.png) |
+| **Android sender** (`android/`) | Adaptive Signal launcher tile with Ink P.A.W. symbol + monochrome layer, legacy + round launcher PNGs, Android 12 splash on Signal, branded native screen (Paper/Ink/Signal, Space Grotesk + JetBrains Mono, app badge, tagline, cards), paw notification icon and Signal notification accent | [`applications/android-ui.png`](applications/android-ui.png) |
 
 Runtime assets are generated from this kit by `work/build_app_assets.py` (GUI RGBA/ICO assets, legacy launcher PNGs) and `work/build_android_brand.py` (adaptive icon vectors, notification icon, fonts, colours, themes). Regenerate both after changing brand masters.
 
@@ -31,7 +31,7 @@ Runtime assets are generated from this kit by `work/build_app_assets.py` (GUI RG
 | Add the brand to a README | [`applications/readme-banner.png`](applications/readme-banner.png) |
 | Set an app icon / favicon | [`icon/`](icon/) and [`web/`](web/) — copy [`web/head-snippet.html`](web/head-snippet.html) into the site `<head>` |
 | Post a link preview | [`social/social-card.png`](social/social-card.png) (1200 × 630) |
-| Print a sticker | [`applications/sticker-outpaw.svg`](applications/sticker-outpaw.svg) · [`sticker-paw.svg`](applications/sticker-paw.svg) |
+| Print a sticker | [`applications/sticker-round-paw.svg`](applications/sticker-round-paw.svg) · [`sticker-paw.svg`](applications/sticker-paw.svg) |
 | Use brand values in code | [`colors.json`](colors.json) · [`colors.css`](colors.css) |
 
 ## Folder map
@@ -51,7 +51,7 @@ brand/
 ├─ social/                              avatar-1024 (Signal), avatar-dark-1024, avatar-paw-1024,
 │                                       social-card.svg + .png (1200 × 630)
 ├─ applications/                        readme-banner.svg + .png (1600 × 420),
-│                                       sticker-outpaw / sticker-paw (svg + png)
+│                                       sticker-round-paw / sticker-paw (svg + png)
 ├─ system/                              pattern-dark / pattern-light seamless tiles (320 × 320)
 ├─ fonts/                               Space Grotesk Medium/Bold, JetBrains Mono Medium/SemiBold,
 │                                       OFL licence texts
@@ -99,7 +99,7 @@ python brand\work\build_app_assets.py  # Windows GUI + Android legacy launcher a
 python brand\work\build_android_brand.py  # Android adaptive icon, notification icon, fonts, colours, themes
 ```
 
-`work/` also contains the discarded exploration rounds (`explore*`, `paw*`, `outpaw`, `type-study`, `concepts-v1`, `concepts-archive`) kept for provenance.
+`work/` also contains the discarded exploration rounds (`explore*`, `paw*`, `paw-final`, `type-study`, `concepts-v1`, `concepts-archive`) kept for provenance.
 
 ## Provenance
 

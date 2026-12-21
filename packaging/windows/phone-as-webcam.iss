@@ -15,7 +15,7 @@
 #ifndef SourceExe
   #define SourceExe "..\..\dist\phone-as-webcam-ui.exe"
 #endif
-; Outpaw tile (16-256 px) used for the setup executable, Start Menu shortcuts
+; P.A.W. tile (16-256 px) used for the setup executable, Start Menu shortcuts
 ; and "Apps & features". The host exe carries the same icon as a PE resource.
 #ifndef SetupIcon
   #define SetupIcon "..\..\brand\icon\app.ico"

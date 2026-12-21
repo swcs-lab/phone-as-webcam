@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- Required for OSSystemExtensionRequest activation of the bundled
-	     Outpaw Camera system extension. Replace TEAMID with your Apple Team
+	     P.A.W. Camera system extension. Replace TEAMID with your Apple Team
 	     ID (and pair with a provisioning profile when distributing). -->
 	<key>com.apple.developer.system-extension.install</key>
 	<true/>

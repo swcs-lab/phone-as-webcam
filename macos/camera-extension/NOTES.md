@@ -1,8 +1,8 @@
-# Outpaw Camera Extension (macOS CoreMediaIO system extension)
+# P.A.W. Camera Extension (macOS CoreMediaIO system extension)
 
-Clean-room Outpaw virtual camera for macOS 12.3+. It is a CoreMediaIO camera
+Clean-room P.A.W. virtual camera for macOS 12.3+. It is a CoreMediaIO camera
 system extension (`SYSX`) built with plain `swiftc` (no Xcode project). It
-exposes up to four `Outpaw Camera` devices; each device pairs a **source**
+exposes up to four `P.A.W. Camera` devices; each device pairs a **source**
 stream (extension to camera apps) with a **sink** stream (the
 `paw-camera-feed` helper writes frames into it). The extension relays sink
 frames to the source stream, scaling aspect-fill if the active source format
@@ -20,7 +20,7 @@ frames are flowing.
 macos/camera-extension/
 ├─ Sources/
 │  ├─ main.swift                    entry point: startService, signals, run loop
-│  ├─ OutpawCameraConstants.swift   identifiers, formats, custom property keys
+│  ├─ PhoneAsWebcamCameraConstants.swift   identifiers, formats, custom property keys
 │  ├─ ProviderSource.swift          CMIOExtensionProviderSource; cameraCount -> devices
 │  ├─ DeviceSource.swift            CMIOExtensionDeviceSource; relay, vImage scaling, timer
 │  ├─ StreamSources.swift           source/sink CMIOExtensionStreamSource wrappers
@@ -40,17 +40,17 @@ Companion host-side feeder: [`../camera-feed/`](../camera-feed/NOTES.md).
 | App bundle id | `dev.phoneaswebcam.app` |
 | Extension bundle id | `dev.phoneaswebcam.camera-extension` |
 | Built bundle directory | `build/dev.phoneaswebcam.camera-extension.systemextension` |
-| Executable | `Contents/MacOS/OutpawCameraExtension` |
+| Executable | `Contents/MacOS/PhoneAsWebcamCameraExtension` |
 | `CFBundlePackageType` | `SYSX` (system extension; **no** `NSExtension` key) |
 | `CMIOExtensionMachServiceName` | `dev.phoneaswebcam.camera`, or `$PAW_TEAM_ID.dev.phoneaswebcam.camera` when built with `PAW_TEAM_ID` |
 | App-group entitlement | `$(TeamIdentifierPrefix)dev.phoneaswebcam.camera` (expanded by `build.sh`; must be byte-identical to the Mach service name) |
 | Preferences suite | `dev.phoneaswebcam.shared`, key `cameraCount` (1...4, default 1; falls back to standard defaults) |
-| Provider manufacturer / name | `Outpaw` / `Outpaw Camera` |
-| Device names | `Outpaw Camera`, `Outpaw Camera #2`, `Outpaw Camera #3`, `Outpaw Camera #4` |
+| Provider manufacturer / name | `P.A.W.` / `P.A.W. Camera` |
+| Device names | `P.A.W. Camera`, `P.A.W. Camera #2`, `P.A.W. Camera #3`, `P.A.W. Camera #4` |
 | Device UUIDs | `7E57A001-0A7B-4C5D-9E8F-1A2B3C4D5E50` … `…5E51`, `…5E52`, `…5E53` |
-| Source stream | `OutpawVideoSource`, `CMIOExtensionStream.Direction.source` (0), UUID `7E57A101-0A7B-4C5D-9E8F-1A2B3C4D5E50` … `5E53` |
-| Sink stream | `OutpawVideoSink`, `CMIOExtensionStream.Direction.sink` (1), UUID `7E57A201-0A7B-4C5D-9E8F-1A2B3C4D5E50` … `5E53` |
-| Stream name args | The feeder prefers `OutpawVideoSink` by name; the device UUID is the primary lookup key |
+| Source stream | `PhoneAsWebcamVideoSource`, `CMIOExtensionStream.Direction.source` (0), UUID `7E57A101-0A7B-4C5D-9E8F-1A2B3C4D5E50` … `5E53` |
+| Sink stream | `PhoneAsWebcamVideoSink`, `CMIOExtensionStream.Direction.sink` (1), UUID `7E57A201-0A7B-4C5D-9E8F-1A2B3C4D5E50` … `5E53` |
+| Stream name args | The feeder prefers `PhoneAsWebcamVideoSink` by name; the device UUID is the primary lookup key |
 
 The exact device UUIDs are shared with the Rust host / helper defaults and must
 not change. The source/sink **stream** UUIDs were chosen for this clean-room
@@ -81,7 +81,7 @@ they only need to be unique and stable.
 
 | Object | Property | Kind |
 |---|---|---|
-| Provider | `.providerName`, `.providerManufacturer` | read-only strings (`Outpaw Camera`, `Outpaw`) |
+| Provider | `.providerName`, `.providerManufacturer` | read-only strings (`P.A.W. Camera`, `P.A.W.`) |
 | Device | `.deviceTransportType` = `kIOAudioDeviceTransportTypeVirtual` | read-only |
 | Device | `.deviceModel` = device display name | read-only |
 | Device | `4cc_coun_glob_0000` | NSNumber camera count (1...4); stored on write |
@@ -123,7 +123,7 @@ CMIOExtension maps onto the legacy CoreMediaIO property selector (`coun`,
   `DispatchSourceTimer` on the device queue sends placeholder frames in the
   source active format whenever the sink is not running or its last frame is
   older than 500 ms. The placeholder is a dark `#0E1116`-ish background with
-  centered `Courier-Bold` 20 pt text `Please start Outpaw Webcam` drawn with
+  centered `Courier-Bold` 20 pt text `Please start phone-as-webcam` drawn with
   CoreText/CoreGraphics and a faint vertically mirrored copy beneath it. When
   sink frames are flowing the timer only emits nothing extra; forwarding on
   arrival is the primary path.
@@ -162,21 +162,21 @@ xcrun --sdk macosx swiftc \
   -framework CoreMediaIO -framework CoreMedia -framework CoreVideo \
   -framework CoreFoundation -framework Foundation -framework Accelerate \
   -framework CoreGraphics -framework CoreText -framework IOKit \
-  -o OutpawCameraExtension Sources/*.swift
+  -o PhoneAsWebcamCameraExtension Sources/*.swift
 ```
 
 Bundle assembly: create
-`<out>/dev.phoneaswebcam.camera-extension.systemextension/Contents/{Info.plist,MacOS/OutpawCameraExtension}`,
+`<out>/dev.phoneaswebcam.camera-extension.systemextension/Contents/{Info.plist,MacOS/PhoneAsWebcamCameraExtension}`,
 then `plutil -replace` the version keys and Mach service name and `plutil -lint`
 the plist.
 
 ## Installing and enabling on macOS
 
-The extension is installed by the Outpaw app (`dev.phoneaswebcam.app`), which
+The extension is installed by the P.A.W. app (`dev.phoneaswebcam.app`), which
 embeds the built bundle at:
 
 ```text
-Outpaw.app/Contents/Library/SystemExtensions/dev.phoneaswebcam.camera-extension.systemextension
+phone-as-webcam.app/Contents/Library/SystemExtensions/dev.phoneaswebcam.camera-extension.systemextension
 ```
 
 The bundle directory **must** be named `<CFBundleIdentifier>.systemextension`.
@@ -323,7 +323,7 @@ CMIO extension projects used only as API-usage references:
    stream`, and several independent 2026 CMIO extension projects report
    measuring source = 1 and sink = 0 on the client side (inverse of
    `CMIOExtensionStream.Direction.source = 0 / .sink = 1`). The feeder therefore
-   selects the sink **by stream name first** (`OutpawVideoSink`), then
+   selects the sink **by stream name first** (`PhoneAsWebcamVideoSink`), then
    direction 0 on video streams, and only then falls back. If a future macOS
    reverses this again, the name match still wins.
 3. **`cameraCount` defaults suite in a sandbox.** `UserDefaults(suiteName:

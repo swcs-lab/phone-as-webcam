@@ -4,13 +4,13 @@ import Darwin
 struct Options {
     var shmName = "phone_as_webcam_nv12_v1"
     var deviceUID = "7E57A001-0A7B-4C5D-9E8F-1A2B3C4D5E50"
-    var sinkStreamName = "OutpawVideoSink"
+    var sinkStreamName = "PhoneAsWebcamVideoSink"
     var fps = 30
     var showHelp = false
 
     static let usage = """
     paw-camera-feed - push the Rust host's NV12 shared-memory frames into the
-    Outpaw Camera Extension sink stream as BGRA sample buffers.
+    P.A.W. Camera Extension sink stream as BGRA sample buffers.
 
     USAGE:
       paw-camera-feed [options]
@@ -18,10 +18,10 @@ struct Options {
     OPTIONS:
       --shm-name <name>      POSIX shared-memory name without the leading '/'
                              (default: phone_as_webcam_nv12_v1)
-      --device-uid <uuid>    Outpaw camera device UUID, matched case-insensitively
+      --device-uid <uuid>    P.A.W. camera device UUID, matched case-insensitively
                              (default: 7E57A001-0A7B-4C5D-9E8F-1A2B3C4D5E50)
       --sink-stream <name>   Stream name to prefer as the sink
-                             (default: OutpawVideoSink)
+                             (default: PhoneAsWebcamVideoSink)
       --fps <n>              Output frame rate, 1...120 (default: 30)
       -h, --help             Show this help and exit
 

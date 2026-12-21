@@ -31,13 +31,13 @@ BRACKETS = (f'<g fill="none" stroke="{BLACK}" stroke-width="26" stroke-linecap="
             f'<path d="M 48 104 V 76 Q 48 50 74 50 H 104"/>'
             f'<path d="M 152 50 H 182 Q 208 50 208 76 V 104"/>'
             f'<path d="M 48 152 V 180 Q 48 206 74 206 H 104"/></g>')
-wrap(BRACKETS + paw(181, 178, 62, 56, pad=PAD, toes=TOES), "c1-outpaw")
-wrap(BRACKETS + paw(180, 180, 68, 60, pad=ROUND_PAD, toes=ROUND_TOES), "c2-outpaw-round")
+wrap(BRACKETS + paw(181, 178, 62, 56, pad=PAD, toes=TOES), "c1-paw")
+wrap(BRACKETS + paw(180, 180, 68, 60, pad=ROUND_PAD, toes=ROUND_TOES), "c2-paw-round")
 wrap(BRACKETS + paw(128, 132, 86, 76, pad=PAD, toes=TOES), "c3-paw-centered")
 # C4: paw centered with original brackets spaced wider? keep.
 # C5: brackets + paw where the paw's big pad is a square tile (paw + window blend)
 TILE_PAD = "M 34 64 Q 34 54 44 54 H 56 Q 66 54 66 64 V 76 Q 66 86 56 86 H 44 Q 34 86 34 76 Z"
-wrap(BRACKETS + paw(181, 179, 64, 58, pad=TILE_PAD, toes=TOES), "c4-outpaw-tile")
+wrap(BRACKETS + paw(181, 179, 64, 58, pad=TILE_PAD, toes=TOES), "c4-paw-tile")
 
 # P.A.W. standalone marks
 # B1: rounded tile with knocked-out classic paw

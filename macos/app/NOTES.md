@@ -1,4 +1,4 @@
-# Outpaw Webcam.app (macOS AppKit front-end) — notes
+# phone-as-webcam.app (macOS AppKit front-end) — notes
 
 Native, programmatic AppKit front-end for the bundled Rust host CLI
 `phone-as-webcam`. No storyboard, no XIB, no third-party dependencies. The app
@@ -19,20 +19,20 @@ shared-memory mapping.
 | `PreviewView.swift` | `PreviewView` (aspect-fit letterboxed drawing), `PhaseDotView`, `StatusPanelView`, brand colours. |
 | `paw_atomic.h` | Bridging header: `paw_atomic_load_u32`, `paw_atomic_load_u32_relaxed`, `paw_atomic_cas_u32` around Clang `__atomic_*` builtins; includes `paw_nv12.h`. |
 | `paw_nv12.h` | Header-only BT.601 limited-range NV12→BGRA8 converter (256-entry fixed-point tables). |
-| `Info.plist` | Bundle metadata (`dev.phoneaswebcam.app`, `Outpaw Webcam`, executable `OutpawWebcam`, min macOS 12.3, `NSPrincipalClass=NSApplication`, local-network + microphone usage strings, `NSBonjourServices=[_iriunwebcam._tcp]`, category `public.app-category.video`). |
+| `Info.plist` | Bundle metadata (`dev.phoneaswebcam.app`, `phone-as-webcam`, executable `P.A.W.`, min macOS 12.3, `NSPrincipalClass=NSApplication`, local-network + microphone usage strings, `NSBonjourServices=[_iriunwebcam._tcp]`, category `public.app-category.video`). |
 | `build.sh` | Compiles the Swift sources with `swiftc` and assembles the `.app` (bash 3.2 compatible). |
-| `OutpawWebcam.entitlements` | Added by the top-level macOS packaging work (not authored here): system-extension install entitlement + application-group placeholder (`TEAMID.dev.phoneaswebcam.camera`). `build.sh` passes it to `codesign --entitlements` when `CODESIGN_IDENTITY` is set; the top-level packaging script is expected to substitute the real Team ID and re-sign. |
+| `PhoneAsWebcam.entitlements` | Added by the top-level macOS packaging work (not authored here): system-extension install entitlement + application-group placeholder (`TEAMID.dev.phoneaswebcam.camera`). `build.sh` passes it to `codesign --entitlements` when `CODESIGN_IDENTITY` is set; the top-level packaging script is expected to substitute the real Team ID and re-sign. |
 
 ## Build
 
 ```bash
-bash macos/app/build.sh                 # -> macos/build/Outpaw Webcam.app
-bash macos/app/build.sh --output "/tmp/Outpaw Webcam.app"
+bash macos/app/build.sh                 # -> macos/build/phone-as-webcam.app
+bash macos/app/build.sh --output "/tmp/phone-as-webcam.app"
 ```
 
 Environment variables understood by `build.sh`:
 
-- `APP_OUT` — output `.app` path (default `macos/build/Outpaw Webcam.app`).
+- `APP_OUT` — output `.app` path (default `macos/build/phone-as-webcam.app`).
 - `BUILD_DIR` — scratch/build dir (default `macos/build`).
 - `HOST_BINARY` — explicit host binary to embed. Without it the script tries
   `target/release/phone-as-webcam`, `$BUILD_DIR/host/phone-as-webcam`,
@@ -49,41 +49,41 @@ swiftc -O -swift-version 5 \
   -target "$(uname -m)-apple-macos12.3" \
   -import-objc-header macos/app/paw_atomic.h \
   -framework AppKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
-  -o "…/Contents/MacOS/OutpawWebcam" \
+  -o "…/Contents/MacOS/P.A.W." \
   main.swift AppDelegate.swift HostProcess.swift HostStatus.swift \
   Discovery.swift ShmFrameSource.swift PreviewView.swift
 ```
 
 `build.sh` also writes `Contents/Info.plist`, `PkgInfo`, optionally generates
-`Contents/Resources/OutpawWebcam.icns` from `brand/web/icon-512.png` with
+`Contents/Resources/PhoneAsWebcam.icns` from `brand/web/icon-512.png` with
 `sips` + `iconutil` (best effort), and embeds the host binary. `QuartzCore` is
 linked because the app sets `CALayer` properties on the preview view.
 
 ## Expected bundle layout
 
 ```text
-Outpaw Webcam.app/
+phone-as-webcam.app/
   Contents/
-    Info.plist                       CFBundleExecutable = OutpawWebcam
+    Info.plist                       CFBundleExecutable = P.A.W.
     PkgInfo
     MacOS/
-      OutpawWebcam                   Swift/AppKit front-end
+      P.A.W.                   Swift/AppKit front-end
       phone-as-webcam                Rust host CLI (also accepted in Contents/Resources/)
       paw-camera-feed                camera helper, launched by the host (top-level packaging)
       adb                            optional, used by the host for USB discovery
     Resources/
-      OutpawWebcam.icns              optional icon
+      PhoneAsWebcam.icns              optional icon
     Library/SystemExtensions/…       assembled by the top-level macos/build.sh
 ```
 
 The host binary is located at runtime in this order:
 
-1. `$OUTPAW_HOST_BIN` (development override),
-2. `<directory of OutpawWebcam>/phone-as-webcam` → `Contents/MacOS/phone-as-webcam`,
+1. `$PAW_HOST_BIN` (development override),
+2. `<directory of P.A.W.>/phone-as-webcam` → `Contents/MacOS/phone-as-webcam`,
 3. `Bundle.main.resourceURL/phone-as-webcam` → `Contents/Resources/phone-as-webcam`.
 
 The top-level `macos/build.sh` may either call `macos/app/build.sh` (setting
-`APP_OUT`/`HOST_BINARY`) or copy the already-built `OutpawWebcam` binary and
+`APP_OUT`/`HOST_BINARY`) or copy the already-built `P.A.W.` binary and
 `Info.plist` into its own assembled bundle; the app is self-contained.
 
 ## Host protocol assumptions
@@ -238,14 +238,14 @@ Verified on this Windows machine (no macOS toolchain):
 - Runtime behaviour on macOS: shm name/`shm_open` interaction with the Rust
   `shared_memory` crate on macOS, actual layout/truncation of the Auto Layout
   stack views, appearance switching, icon generation, codesigning (including
-  the `OutpawWebcam.entitlements` placeholder), and the app sandbox (not
+  the `PhoneAsWebcam.entitlements` placeholder), and the app sandbox (not
   enabled).
 - End-to-end runs against a real phone (H.264/HEVC, passcode, discovery over
   Wi-Fi/ADB, controls, shutdown).
 - `swift-version 5` is passed explicitly so Swift 6 toolchains do not enable
   strict concurrency errors; `DispatchQueue.main.async` hops inside
   `HostProcess`/`AppDelegate` were written with Swift 5 mode in mind.
-- Info.plist references `OutpawWebcam.icns`; if `sips`/`iconutil` are
+- Info.plist references `PhoneAsWebcam.icns`; if `sips`/`iconutil` are
   unavailable the file is simply absent and macOS shows the generic icon (no
   failure).
 

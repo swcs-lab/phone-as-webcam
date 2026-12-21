@@ -3,7 +3,7 @@ import CoreMediaIO
 import Dispatch
 import os.log
 
-// Outpaw Camera Extension entry point.
+// P.A.W. Camera Extension entry point.
 //
 // Registered as a CoreMediaIO system extension (`SYSX` bundle with a
 // `CMIOExtension -> CMIOExtensionMachServiceName` entry in Info.plist).
@@ -15,7 +15,7 @@ import os.log
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)
 
-let providerSource = OutpawProviderSource()
+let providerSource = PhoneAsWebcamProviderSource()
 CMIOExtensionProvider.startService(provider: providerSource.provider)
 
 let signalQueue = DispatchQueue(label: "dev.phoneaswebcam.camera-extension.signals")
@@ -23,7 +23,7 @@ var signalSources: [DispatchSourceSignal] = []
 for signalNumber in [SIGTERM, SIGINT] {
     let signalSource = DispatchSource.makeSignalSource(signal: signalNumber, queue: signalQueue)
     signalSource.setEventHandler {
-        log.info("received signal \(signalNumber); stopping Outpaw Camera Extension")
+        log.info("received signal \(signalNumber); stopping P.A.W. Camera Extension")
         providerSource.prepareForTermination()
         exit(0)
     }

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Install Outpaw Webcam.app and the OutpawMic HAL plug-in on macOS.
+# Install phone-as-webcam.app and the PhoneAsWebcamMic HAL plug-in on macOS.
 # Run `bash macos/build.sh` first. Requires sudo for /Applications and HAL.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="${PAW_BUILD_DIR:-$SCRIPT_DIR/build}"
 
-APP_SRC="$BUILD_DIR/Outpaw Webcam.app"
-HAL_SRC="$SCRIPT_DIR/audio-hal/OutpawMic.driver"
-APP_DST="/Applications/Outpaw Webcam.app"
-HAL_DST="/Library/Audio/Plug-Ins/HAL/OutpawMic.driver"
+APP_SRC="$BUILD_DIR/phone-as-webcam.app"
+HAL_SRC="$SCRIPT_DIR/audio-hal/PhoneAsWebcamMic.driver"
+APP_DST="/Applications/phone-as-webcam.app"
+HAL_DST="/Library/Audio/Plug-Ins/HAL/PhoneAsWebcamMic.driver"
 
 if [[ ! -d "$APP_SRC" ]]; then
   echo "error: $APP_SRC not found; run 'bash macos/build.sh' first" >&2
@@ -27,7 +27,7 @@ if [[ -d "$HAL_SRC" ]]; then
   sudo rm -rf "$HAL_DST"
   sudo cp -R "$HAL_SRC" "$HAL_DST"
   sudo chown -R root:wheel "$HAL_DST" 2>/dev/null || true
-  echo "Restarting coreaudiod so Outpaw Microphone appears ..."
+  echo "Restarting coreaudiod so P.A.W. Microphone appears ..."
   sudo killall coreaudiod 2>/dev/null || true
 else
   echo "warning: $HAL_SRC not found; skipping virtual microphone plug-in" >&2

@@ -26,7 +26,7 @@ def rgba_raw(src, out):
 ui_assets = ROOT / "crates" / "ui" / "assets"
 ui_assets.mkdir(parents=True, exist_ok=True)
 render(BRAND / "logo" / "phone-as-webcam-horizontal-color.svg", TMP / "horizontal.png", width=480, height=120)
-rgba_raw(TMP / "horizontal.png", ui_assets / "outpaw-horizontal.rgba")
+rgba_raw(TMP / "horizontal.png", ui_assets / "brand-horizontal.rgba")
 render(BRAND / "icon" / "app-icon-paw.svg", TMP / "tray.png", size=64)
 rgba_raw(TMP / "tray.png", ui_assets / "tray-paw.rgba")
 
@@ -55,7 +55,7 @@ for folder, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), (
 
 # round legacy icons: build an SVG with circular Signal background + Ink symbol
 paw = __import__("json").loads((BRAND / "work" / "paw" / "paw-meta.json").read_text(encoding="utf-8"))
-round_icon_svg = (BRAND / "work" / "outpaw" / "round-icon.svg")
+round_icon_svg = (BRAND / "work" / "paw-final" / "round-icon.svg")
 TL = "M 35 104 A 13 13 0 0 0 61 104 V 74 A 11 11 0 0 1 72 63 H 104 A 13 13 0 0 0 104 37 H 72 A 37 37 0 0 0 35 74 Z"
 TR = "M 221 104 A 13 13 0 0 1 195 104 V 74 A 11 11 0 0 0 184 63 H 152 A 13 13 0 0 1 152 37 H 184 A 37 37 0 0 1 221 74 Z"
 BL = "M 35 152 A 13 13 0 0 1 61 152 V 182 A 11 11 0 0 0 72 193 H 104 A 13 13 0 0 1 104 219 H 72 A 37 37 0 0 1 35 182 Z"

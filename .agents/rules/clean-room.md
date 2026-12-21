@@ -5,7 +5,7 @@ Everything in this repository — code, tests, fixtures, documentation snippets 
 - the behavioral specifications in [`docs/`](../../docs/) (`ANDROID_PROTOCOL_SPEC.md`, `DESKTOP_PROTOCOL_SPEC.md`, the implementation plans and feature requests);
 - public operating-system and platform API documentation (Android SDK, Windows Media Foundation, DirectShow, COM, OpenH264, libopus, etc.);
 - public standards and published protocol descriptions;
-- work authored for this project (including the owner-supplied Outpaw paw reference described in `CONTRIBUTING.md`).
+- work authored for this project (including the owner-supplied P.A.W. paw reference described in `CONTRIBUTING.md`).
 
 Never derive anything from:
 

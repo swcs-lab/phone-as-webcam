@@ -1,8 +1,8 @@
-# Outpaw Microphone — macOS CoreAudio HAL plug-in
+# P.A.W. Microphone — macOS CoreAudio HAL plug-in
 
-Clean-room Audio Server Plug-in (`OutpawMic.driver`) that publishes a virtual,
-input-only microphone named **Outpaw Microphone**. It reads 48 kHz mono float32
-PCM from the POSIX shared-memory ring `/pawaudio0` (written by the Outpaw host)
+Clean-room Audio Server Plug-in (`PhoneAsWebcamMic.driver`) that publishes a virtual,
+input-only microphone named **P.A.W. Microphone**. It reads 48 kHz mono float32
+PCM from the POSIX shared-memory ring `/pawaudio0` (written by the P.A.W. host)
 and presents it to macOS apps as a 48 kHz, 2-channel, interleaved float32 LPCM
 input stream (mono sample duplicated to left and right).
 
@@ -14,27 +14,27 @@ publicly documented property model.
 
 | File | Purpose |
 |---|---|
-| `OutpawMic.cpp` | Entire plug-in: shared-memory reader, HAL driver interface, property model, CFPlugIn factory. |
+| `PhoneAsWebcamMic.cpp` | Entire plug-in: shared-memory reader, HAL driver interface, property model, CFPlugIn factory. |
 | `Info.plist` | CFPlugIn bundle metadata (`CFPlugInFactories` / `CFPlugInTypes`). |
-| `build.sh` | Compiles `OutpawMic.driver/Contents/MacOS/OutpawMic`, copies `Info.plist`, ad-hoc signs. |
+| `build.sh` | Compiles `PhoneAsWebcamMic.driver/Contents/MacOS/PhoneAsWebcamMic`, copies `Info.plist`, ad-hoc signs. |
 | `NOTES.md` | This document. |
 
-Build output (not checked in): `macos/audio-hal/OutpawMic.driver/`.
+Build output (not checked in): `macos/audio-hal/PhoneAsWebcamMic.driver/`.
 
 ## Bundle identity
 
 | Item | Value |
 |---|---|
-| Bundle | `OutpawMic.driver` |
+| Bundle | `PhoneAsWebcamMic.driver` |
 | Bundle ID | `dev.phoneaswebcam.mic` |
-| Executable | `Contents/MacOS/OutpawMic` |
+| Executable | `Contents/MacOS/PhoneAsWebcamMic` |
 | Version | `1.0` (`CFBundleShortVersionString` and `CFBundleVersion`) |
 | Minimum macOS | `12.3` (`LSMinimumSystemVersion`, `-mmacosx-version-min=12.3`) |
 | CFPlugIn factory UUID | `4F555450-4157-4D49-4300-000000000001` |
-| Factory function | `OutpawMic_Create` |
+| Factory function | `PhoneAsWebcamMic_Create` |
 | Plug-in type UUID | `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`) |
-| Manufacturer | `Outpaw` |
-| Device name / model name | `Outpaw Microphone` |
+| Manufacturer | `P.A.W.` |
+| Device name / model name | `P.A.W. Microphone` |
 | Device UID / model UID | `dev.phoneaswebcam.mic.device0` |
 | Transport type | `kAudioDeviceTransportTypeVirtual` (`'virt'`) |
 | Streams | One input stream only (direction `1`), terminal type microphone |
@@ -122,8 +122,8 @@ empty box list, translate UID to box (`kAudioObjectUnknown`), resource bundle
 **AudioDevice** (scopes: global/input; output scope returns empty stream lists;
 the device has no output stream):
 
-- Base/class/owner, name (`Outpaw Microphone`), model name, manufacturer
-  (`Outpaw`), owned objects, control list (empty).
+- Base/class/owner, name (`P.A.W. Microphone`), model name, manufacturer
+  (`P.A.W.`), owned objects, control list (empty).
 - Device UID, model UID, transport type (`'virt'`), related devices (`[2]`),
   clock domain `0`, device is alive `1`, device is running / running somewhere,
   can be default device `1` (input/global), can be default system device `0`,
@@ -202,7 +202,7 @@ Checked against public `AudioServerPlugIn.h`, `AudioHardwareBase.h` and
   `CoreAudio` supplies the framework headers, `CoreFoundation` supplies
   CFPlugIn/CFString/CFUUID symbols, and `mach_absolute_time`/`pthread` are in
   `libSystem`. `-fno-exceptions -fno-rtti -fvisibility=hidden` are used, with
-  only `OutpawMic_Create` marked default visibility.
+  only `PhoneAsWebcamMic_Create` marked default visibility.
 
 ## Build (on macOS)
 
@@ -218,8 +218,8 @@ ARCHS="-arch arm64" ./build.sh
 MACOSX_DEPLOYMENT_TARGET=13.0 ./build.sh
 ```
 
-The script produces `macos/audio-hal/OutpawMic.driver` with
-`Contents/Info.plist` and `Contents/MacOS/OutpawMic`, then ad-hoc signs the
+The script produces `macos/audio-hal/PhoneAsWebcamMic.driver` with
+`Contents/Info.plist` and `Contents/MacOS/PhoneAsWebcamMic`, then ad-hoc signs the
 bundle (`codesign --force --sign -`). For distribution, sign with a Developer ID
 Application certificate and notarize the enclosing package; replace the ad-hoc
 sign step accordingly.
@@ -227,10 +227,10 @@ sign step accordingly.
 Inspect the result:
 
 ```sh
-plutil -lint OutpawMic.driver/Contents/Info.plist
-file OutpawMic.driver/Contents/MacOS/OutpawMic
-codesign -dv OutpawMic.driver
-nm -gU OutpawMic.driver/Contents/MacOS/OutpawMic | grep OutpawMic_Create
+plutil -lint PhoneAsWebcamMic.driver/Contents/Info.plist
+file PhoneAsWebcamMic.driver/Contents/MacOS/PhoneAsWebcamMic
+codesign -dv PhoneAsWebcamMic.driver
+nm -gU PhoneAsWebcamMic.driver/Contents/MacOS/PhoneAsWebcamMic | grep PhoneAsWebcamMic_Create
 ```
 
 ## Install / uninstall
@@ -239,16 +239,16 @@ HAL plug-ins are loaded by `coreaudiod` from `/Library/Audio/Plug-Ins/HAL/`
 (admin rights required):
 
 ```sh
-sudo rm -rf "/Library/Audio/Plug-Ins/HAL/OutpawMic.driver"
-sudo cp -R macos/audio-hal/OutpawMic.driver "/Library/Audio/Plug-Ins/HAL/"
-sudo chown -R root:wheel "/Library/Audio/Plug-Ins/HAL/OutpawMic.driver"
+sudo rm -rf "/Library/Audio/Plug-Ins/HAL/PhoneAsWebcamMic.driver"
+sudo cp -R macos/audio-hal/PhoneAsWebcamMic.driver "/Library/Audio/Plug-Ins/HAL/"
+sudo chown -R root:wheel "/Library/Audio/Plug-Ins/HAL/PhoneAsWebcamMic.driver"
 sudo killall coreaudiod
 ```
 
 Uninstall:
 
 ```sh
-sudo rm -rf "/Library/Audio/Plug-Ins/HAL/OutpawMic.driver"
+sudo rm -rf "/Library/Audio/Plug-Ins/HAL/PhoneAsWebcamMic.driver"
 sudo killall coreaudiod
 ```
 
@@ -257,13 +257,13 @@ sudo killall coreaudiod
 1. Build and install as above; watch `log stream --predicate 'process ==
    "coreaudiod"'` for plug-in load errors / sandbox denials.
 2. `system_profiler SPAudioDataType` (or Audio MIDI Setup → Audio Devices)
-   should list **Outpaw Microphone** with one input stream, 2 channels, 48 kHz.
+   should list **P.A.W. Microphone** with one input stream, 2 channels, 48 kHz.
 3. Start the host writer (to be implemented on the Rust side): open
    `/pawaudio0`, verify the 64-byte header (`magic`, `version = 2`, etc.), set
    `flags = 1`, and append known mono float samples (for example a 440 Hz sine
    at 48 kHz) while release-storing `write_pos`.
 4. Record or monitor the device (QuickTime Player → New Audio Recording, or an
-   app such as Audacity with the input set to Outpaw Microphone) and confirm the
+   app such as Audacity with the input set to P.A.W. Microphone) and confirm the
    tone is audible on both channels, silence when `flags = 0`, and no crash when
    the host stops/restarts or resets `write_pos`.
 5. Optionally write `'pvol'` = `0.5` on device object `2` (global scope) and
