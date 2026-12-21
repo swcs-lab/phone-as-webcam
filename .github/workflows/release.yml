@@ -173,7 +173,9 @@ jobs:
           version="${RELEASE_TAG#v}"
           apk=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$apk"
-          apksigner verify --print-certs "$apk"
+          apksigner_bin="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner_bin"
+          "$apksigner_bin" verify --print-certs "$apk"
           cp "$apk" "dist/phone-as-webcam-${version}-android.apk"
           ls -lh dist
 
