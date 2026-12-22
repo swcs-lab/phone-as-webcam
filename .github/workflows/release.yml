@@ -110,24 +110,28 @@ jobs:
 
   build-windows-installer:
     name: Windows installer (Inno Setup)
+    needs: build-desktop
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
 
-      - run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
         with:
-          key: ${{ runner.os }}-windows-installer-release
+          name: desktop-windows
+          path: dist
 
-      - name: Build Windows GUI executable
-        run: cargo build --release --locked -p phone-as-webcam-ui
-
-      - name: Install Inno Setup
+      - name: Ensure Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: |
+          $iscc = @(
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+          }
 
       - name: Build Windows setup
         shell: pwsh
@@ -139,9 +143,14 @@ jobs:
           if ($version.StartsWith('v')) {
             $version = $version.Substring(1)
           }
+          $hostExe = Get-ChildItem 'dist\phone-as-webcam-*-windows-x64.exe' |
+            Select-Object -First 1
+          if (-not $hostExe) {
+            throw 'Windows desktop artifact was not downloaded.'
+          }
           $params = @{
             AppVersion = $version
-            HostExe = 'target\release\phone-as-webcam-ui.exe'
+            HostExe = $hostExe.FullName
             OutputDir = 'dist'
           }
           $hasBundle = -not [string]::IsNullOrWhiteSpace($env:VBCABLE_INSTALLER_BASE64)
@@ -166,7 +175,7 @@ jobs:
 
   build-macos:
     name: Desktop build (macos universal dmg)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
