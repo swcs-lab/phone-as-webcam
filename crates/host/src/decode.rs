@@ -2010,47 +2010,54 @@ mod tests {
                 / f64::from(u32::try_from(auto.frames.len()).unwrap())
         );
         let report = probe_winmedia(WinVideoCodec::Hevc).expect("HEVC probe");
-        if report.hardware_available {
-            assert_eq!(
-                info.backend,
-                phone_as_webcam_winmedia::DecoderBackend::Hardware
-            );
-            let sw = decode_raw_session_hevc(VideoDecodeMode::Software)
-                .expect("software HEVC decode of raw fixture");
-            assert_eq!(sw.frames.len(), auto.frames.len());
-            let sw_info = sw.info.expect("software HEVC backend info");
-            assert_eq!(
-                sw_info.backend,
-                phone_as_webcam_winmedia::DecoderBackend::Software
-            );
-            let y_len = (1280 * 720) as usize;
-            let mut abs_diff = 0u64;
-            for (hw, sw) in auto.frames.iter().zip(&sw.frames) {
-                assert_eq!(hw.pts_seconds, sw.pts_seconds);
-                for (&a, &b) in hw.data[..y_len].iter().zip(&sw.data[..y_len]) {
-                    abs_diff += u64::from(a.abs_diff(b));
-                }
+        let sw = decode_raw_session_hevc(VideoDecodeMode::Software).expect("software HEVC decode");
+        assert_eq!(sw.frames.len(), auto.frames.len());
+        let sw_info = sw.info.expect("software HEVC backend info");
+        assert_eq!(
+            sw_info.backend,
+            phone_as_webcam_winmedia::DecoderBackend::Software
+        );
+        let y_len = (1280 * 720) as usize;
+        let mut abs_diff = 0u64;
+        for (auto_frame, sw_frame) in auto.frames.iter().zip(&sw.frames) {
+            assert_eq!(auto_frame.pts_seconds, sw_frame.pts_seconds);
+            for (&a, &b) in auto_frame.data[..y_len].iter().zip(&sw_frame.data[..y_len]) {
+                abs_diff += u64::from(a.abs_diff(b));
             }
-            let samples = u64::try_from(y_len).unwrap() * u64::try_from(auto.frames.len()).unwrap();
-            let mean_milli = abs_diff.saturating_mul(1000) / samples;
-            eprintln!(
-                "raw HEVC Software: {} frames in {:?} ({:.2} ms/frame), backend={sw_info:?}; HW-vs-SW Y mean abs diff={}.{:03}",
-                sw.frames.len(),
-                sw.elapsed,
-                sw.elapsed.as_secs_f64() * 1000.0
-                    / f64::from(u32::try_from(sw.frames.len()).unwrap()),
-                mean_milli / 1000,
-                mean_milli % 1000
-            );
-            assert!(
-                abs_diff < samples,
-                "hardware and software HEVC output disagree (total abs diff {abs_diff} over {samples} samples)"
-            );
-        } else {
-            assert_eq!(
-                info.backend,
-                phone_as_webcam_winmedia::DecoderBackend::Software
-            );
+        }
+        let samples = u64::try_from(y_len).unwrap() * u64::try_from(auto.frames.len()).unwrap();
+        let mean_milli = abs_diff.saturating_mul(1000) / samples;
+        eprintln!(
+            "raw HEVC Software: {} frames in {:?} ({:.2} ms/frame), backend={sw_info:?}; Auto-vs-SW Y mean abs diff={}.{:03}",
+            sw.frames.len(),
+            sw.elapsed,
+            sw.elapsed.as_secs_f64() * 1000.0
+                / f64::from(u32::try_from(sw.frames.len()).unwrap()),
+            mean_milli / 1000,
+            mean_milli % 1000
+        );
+        match info.backend {
+            phone_as_webcam_winmedia::DecoderBackend::Hardware => {
+                assert!(report.hardware_available);
+                assert!(
+                    abs_diff < samples,
+                    "hardware and software HEVC output disagree (total abs diff {abs_diff} over {samples} samples)"
+                );
+            }
+            phone_as_webcam_winmedia::DecoderBackend::Software => {
+                if report.hardware_available {
+                    assert!(
+                        info.fallback_reason
+                            .as_deref()
+                            .is_some_and(|reason| reason.contains("mostly zero")),
+                        "auto fallback must retain the rejected hardware-output reason: {info:?}"
+                    );
+                }
+                assert_eq!(
+                    abs_diff, 0,
+                    "auto software fallback must match explicit software decode"
+                );
+            }
         }
     }
 }

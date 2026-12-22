@@ -15,10 +15,12 @@ returns `Unsupported`.
   before hardware has produced any frame.
 - **HEVC**: first synchronous MFT accepting `MFVideoFormat_HEVC` (on the development machine:
   `HEVCVideoExtension` from Microsoft HEVC Video Extensions 2.4.171.0). Hardware is tried
-  first with D3D11; if it fails or stays silent before its first frame, the buffered initial
-  access units are replayed on the software MFT. No HEVC MFT -> clear error before the host
-  handshake (`install Microsoft HEVC Video Extensions`). Software HEVC does not enable
-  low-latency mode and buffers a few frames; `flush()` drains them.
+  first with D3D11; if it fails, stays silent before its first frame, or emits a mostly-zero
+  corrupt NV12 surface before its first confirmed frame (for example when a GPU driver
+  partially decodes a valid tiled stream), the buffered initial access units are replayed on
+  the software MFT. No HEVC MFT -> clear error before the host handshake (`install Microsoft
+  HEVC Video Extensions`). Software HEVC does not enable low-latency mode and buffers a few
+  frames; `flush()` drains them.
 - **Parameter sets / geometry**: safe Annex B scanner caches VPS/SPS/PPS, builds
   `MF_MT_MPEG_SEQUENCE_HEADER`, prepends cached sets to bare VCL units, and reconfigures on
   parameter-set changes. Visible geometry is read from `MF_MT_MINIMUM_DISPLAY_APERTURE` /
@@ -47,9 +49,11 @@ cargo run --release -p phone-as-webcam-winmedia --example decode_bench -- --help
 ```
 
 Benchmark example supports synthetic fixtures and the local gitignored real-device raw HEVC
-capture (`tools/fixtures/raw/session_hevc`) when present. Hardware and software decodes are
-bit-identical on the development machine (full-NV12 FNV hashes equal; host test HW-vs-SW
-Y-plane difference 0.0). On AMD Radeon RX 6400, HEVC hardware ran at ~4.8 ms/frame (~209 fps
-at 1280x720) vs ~1.4 ms/frame software (synchronous D3D11 staging readback dominates wall
-time); both exceed 30/60 fps real-time comfortably. GPU engine counters confirm `video codec
-0` activity for H.264/HEVC hardware paths.
+capture (`tools/fixtures/raw/session_hevc`) when present. On hardware where the HEVC MFT
+decodes the fixture correctly, hardware and software decodes are bit-identical (full-NV12
+FNV hashes equal; host test HW-vs-SW Y-plane difference 0.0); when the driver produces a
+blank/corrupt hardware surface, `Auto` rejects it and replays the stream on the software
+MFT while recording the fallback reason. On AMD Radeon RX 6400, healthy HEVC hardware ran at
+~4.8 ms/frame (~209 fps at 1280x720) vs ~1.4 ms/frame software (synchronous D3D11 staging
+readback dominates wall time); both exceed 30/60 fps real-time comfortably. GPU engine
+counters confirm `video codec 0` activity for H.264/HEVC hardware paths.

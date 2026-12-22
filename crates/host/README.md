@@ -160,8 +160,10 @@ discovery timeout with the session duration; use `--discover-seconds` and
     NV12 textures copied through a staging texture and cropped to the visible
     aperture (e.g. 1280x736 coded -> 1280x720 output);
   - HEVC: first MFT accepting `MFVideoFormat_HEVC` (e.g. `HEVCVideoExtension`);
-    hardware first if available, else software; software HEVC buffers a few
-    frames and is drained by `flush()`;
+    hardware first if available, else software; hardware output that is mostly
+    blank/zero in both luma and chroma is rejected as corrupt so `Auto` falls back
+    to software before publishing a frame; software HEVC buffers a few frames and
+    is drained by `flush()`;
   - H.264 fallback: `OpenH264` (`phone-as-webcam-media`) when the Media
     Foundation hardware path fails before producing any frame; `Auto` only
     falls back on a failing self-contained IDR (carrying SPS/PPS);

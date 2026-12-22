@@ -80,6 +80,7 @@ pub(crate) struct MftInstance {
     tf: IMFTransform,
     _activate: ActivateGuard,
     d3d: Option<D3dState>,
+    codec: VideoCodec,
     provides_samples: bool,
     output_buffer_size: usize,
     configured_width: u32,
@@ -207,6 +208,7 @@ impl MftInstance {
             tf,
             _activate: activate,
             d3d,
+            codec,
             provides_samples: false,
             output_buffer_size: 0,
             configured_width: visible_width,
@@ -357,6 +359,15 @@ impl MftInstance {
                         break;
                     };
                     let frame = self.read_output_sample(&sample)?;
+                    if self.codec == VideoCodec::Hevc
+                        && self.d3d.is_some()
+                        && hardware_nv12_is_blank(&frame.data, frame.width, frame.height)
+                    {
+                        return Err(WinMediaError::decode(format!(
+                            "hardware-decoded NV12 frame {}x{} is mostly zero (corrupt decoder output)",
+                            frame.width, frame.height
+                        )));
+                    }
                     frames.push(frame);
                     if data_status == OUTPUT_DATA_BUFFER_STREAM_END {
                         break;
@@ -850,6 +861,43 @@ fn choose_visible_region(
     )))
 }
 
+/// True when a hardware-decoded NV12 picture has more than half of both its
+/// luma and chroma planes filled with zero bytes.
+///
+/// Hardware HEVC decoders can return success while producing a mostly blank
+/// or zeroed NV12 surface when the GPU driver rejects or partially decodes a
+/// valid stream (for example non-uniform HEVC tile layouts). Valid limited-
+/// range output has nonzero luma/chroma offsets, and a valid full-range black
+/// frame still has neutral nonzero chroma, so requiring both planes to be
+/// mostly zero avoids rejecting legitimate dark frames while letting `Auto`
+/// mode replay the buffered access units on the software decoder instead of
+/// publishing corrupt video.
+fn hardware_nv12_is_blank(data: &[u8], width: u32, height: u32) -> bool {
+    let Some(y_len) = (width as usize).checked_mul(height as usize) else {
+        return false;
+    };
+    let Some(total) = y_len.checked_add(y_len / 2) else {
+        return false;
+    };
+    if y_len == 0 || data.len() < total {
+        return false;
+    }
+    let mostly_zero = |plane: &[u8]| {
+        let threshold = plane.len() / 2;
+        let mut zeros = 0usize;
+        for &byte in plane {
+            if byte == 0 {
+                zeros += 1;
+                if zeros > threshold {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    mostly_zero(&data[..y_len]) && mostly_zero(&data[y_len..total])
+}
+
 /// Interpret `MF_MT_DEFAULT_STRIDE` as the signed `INT32` it really is.
 /// Positive strides must be at least the coded width; a missing attribute
 /// falls back to the coded width.
@@ -936,6 +984,32 @@ mod tests {
         blob[8..12].copy_from_slice(&width.to_le_bytes());
         blob[12..16].copy_from_slice(&height.to_le_bytes());
         blob
+    }
+
+    #[test]
+    fn hardware_nv12_blank_detection_accepts_dark_frames_and_rejects_corrupt_output() {
+        // Corrupt output: both planes overwhelmingly zero.
+        let mut frame = vec![0u8; 8 * 4 * 3 / 2];
+        assert!(hardware_nv12_is_blank(&frame, 8, 4));
+
+        // A tiny decoded patch still leaves both planes mostly zero.
+        frame[0] = 200;
+        frame[8 * 4] = 100;
+        assert!(hardware_nv12_is_blank(&frame, 8, 4));
+
+        // Limited-range black: Y=16, neutral chroma=128.
+        frame[..8 * 4].fill(16);
+        frame[8 * 4..].fill(128);
+        assert!(!hardware_nv12_is_blank(&frame, 8, 4));
+
+        // Full-range black: zero luma but neutral nonzero chroma.
+        frame[..8 * 4].fill(0);
+        frame[8 * 4..].fill(128);
+        assert!(!hardware_nv12_is_blank(&frame, 8, 4));
+
+        // Malformed short buffers are never classified as corrupt output.
+        assert!(!hardware_nv12_is_blank(&[0; 3], 8, 4));
+        assert!(!hardware_nv12_is_blank(&[], 0, 0));
     }
 
     #[test]
