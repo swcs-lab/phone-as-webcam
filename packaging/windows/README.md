@@ -49,7 +49,17 @@ powershell -ExecutionPolicy Bypass -File .\packaging\windows\build-installer.ps1
   -HostExe .\target\release\phone-as-webcam-ui.exe `
   -VendorInstallerPath C:\path\to\official\VBCABLE_Setup_x64.exe `
   -VendorInstallerSha256 <64-hex-sha256>
+
+# Host-only setup without the bundled VB-CABLE component
+powershell -ExecutionPolicy Bypass -File .\packaging\windows\build-installer.ps1 `
+  -AppVersion 0.2.0 `
+  -HostExe .\target\release\phone-as-webcam-ui.exe
 ```
+
+The release workflow builds the host-only setup by default. If repository secrets
+`VBCABLE_INSTALLER_BASE64` and `VBCABLE_INSTALLER_SHA256` are configured, it decodes the
+vendor installer and builds the bundled setup instead; the script still verifies the hash
+and Authenticode signature.
 
 The vendor setup runs interactively (unmodified) only when the user selects
 the VB-CABLE task. The endpoint rename helper runs only when the user selects

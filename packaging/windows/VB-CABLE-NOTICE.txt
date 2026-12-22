@@ -1,8 +1,11 @@
 phone-as-webcam - third-party virtual audio cable notice
 ========================================================
 
-The optional "Install official VB-CABLE" component in this installer
-redistributes the unmodified standard VB-CABLE package from VB-Audio Software.
+The optional "Install official VB-CABLE" component (when included in this
+installer) uses the unmodified standard VB-CABLE package from VB-Audio
+Software. If this installer does not include that component, download it
+separately from the official product page and use the P.A.W. Microphone setup
+shortcut to rename the endpoints after installing it.
 
 VB-CABLE is a third-party product, not part of phone-as-webcam and not owned,
 endorsed by, or re-signed by the phone-as-webcam project. Its driver is signed
@@ -14,7 +17,7 @@ by its vendor so it can load on stock Windows with Secure Boot enabled.
 - Donation / contribution: https://vb-audio.com/Cable/ (VB-Audio's donationware
   model; please support the vendor if you find VB-CABLE useful)
 
-The bundled installer is run unmodified and only after you explicitly select
+When bundled, the installer is run unmodified and only after you explicitly select
 the VB-CABLE component in the P.A.W. setup. The P.A.W. setup then renames the
 standard VB-CABLE endpoints to:
 

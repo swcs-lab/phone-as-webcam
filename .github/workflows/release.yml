@@ -108,6 +108,62 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-windows-installer:
+    name: Windows installer (Inno Setup)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-windows-installer-release
+
+      - name: Build Windows GUI executable
+        run: cargo build --release --locked -p phone-as-webcam-ui
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows setup
+        shell: pwsh
+        env:
+          VBCABLE_INSTALLER_BASE64: ${{ secrets.VBCABLE_INSTALLER_BASE64 }}
+          VBCABLE_INSTALLER_SHA256: ${{ secrets.VBCABLE_INSTALLER_SHA256 }}
+        run: |
+          $version = "${{ env.RELEASE_TAG }}"
+          if ($version.StartsWith('v')) {
+            $version = $version.Substring(1)
+          }
+          $params = @{
+            AppVersion = $version
+            HostExe = 'target\release\phone-as-webcam-ui.exe'
+            OutputDir = 'dist'
+          }
+          $hasBundle = -not [string]::IsNullOrWhiteSpace($env:VBCABLE_INSTALLER_BASE64)
+          $hasHash = -not [string]::IsNullOrWhiteSpace($env:VBCABLE_INSTALLER_SHA256)
+          if ($hasBundle -ne $hasHash) {
+            throw 'Configure both VBCABLE_INSTALLER_BASE64 and VBCABLE_INSTALLER_SHA256 secrets, or neither.'
+          }
+          if ($hasBundle) {
+            $vendor = Join-Path $env:RUNNER_TEMP 'VBCABLE_Setup_x64.exe'
+            [IO.File]::WriteAllBytes($vendor, [Convert]::FromBase64String($env:VBCABLE_INSTALLER_BASE64))
+            $params.VendorInstallerPath = $vendor
+            $params.VendorInstallerSha256 = $env:VBCABLE_INSTALLER_SHA256
+          }
+          & .\packaging\windows\build-installer.ps1 @params
+          Get-ChildItem dist\phone-as-webcam-setup-*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/phone-as-webcam-setup-*.exe
+          if-no-files-found: error
+
   build-macos:
     name: Desktop build (macos universal dmg)
     runs-on: macos-latest
@@ -227,7 +283,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [changelog, build-desktop, build-macos, build-android]
+    needs: [changelog, build-desktop, build-windows-installer, build-macos, build-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -240,6 +296,11 @@ jobs:
           pattern: desktop-*
           path: dist
           merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
 
       - uses: actions/download-artifact@v4
         with:
