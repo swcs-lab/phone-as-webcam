@@ -65,6 +65,30 @@ cp -R "$HAL" "$STAGE/PhoneAsWebcamMic.driver"
 cp "$SCRIPT_DIR/install-from-dmg.command" "$STAGE/Install phone-as-webcam.command"
 chmod +x "$STAGE/Install phone-as-webcam.command"
 cp "$ROOT/LICENSE" "$ROOT/README.md" "$STAGE/"
+cat > "$STAGE/HOW TO INSTALL.txt" <<'EOF'
+phone-as-webcam for macOS
+=========================
+
+1. Double-click "Install phone-as-webcam.command" in this DMG.
+   It copies the app to /Applications and the microphone plug-in to
+   /Library/Audio/Plug-Ins/HAL, clears macOS quarantine flags on the installed
+   copies, restarts coreaudiod and opens the app.
+
+2. If macOS blocks the downloaded .command or app ("Apple could not verify..."),
+   open System Settings -> Privacy & Security -> Open Anyway (macOS 15+), or
+   right-click -> Open on older macOS versions. You only need to allow it once.
+
+3. Do not double-click phone-as-webcam.app before installing; run the installer
+   above so quarantine is cleared.
+
+No-warning free install from Terminal (no Apple Developer account needed):
+
+  curl -fsSL https://raw.githubusercontent.com/swcs-lab/phone-as-webcam/main/macos/install-release.sh | bash
+
+Why? Apple notarization requires a paid Developer Program membership. Files
+downloaded with curl are not quarantined, and the installer strips quarantine
+from the installed app and driver. Never disable Gatekeeper system-wide.
+EOF
 ln -s /Applications "$STAGE/Applications"
 
 mkdir -p "$(dirname "$OUT")"

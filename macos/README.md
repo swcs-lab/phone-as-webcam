@@ -93,7 +93,43 @@ PAW_ARCHS="arm64 x86_64" PAW_MARKETING_VERSION=0.5.1 bash macos/build.sh
 PAW_MARKETING_VERSION=0.5.1 PAW_REQUIRE_UNIVERSAL=1 bash macos/package-dmg.sh
 ```
 
-Without Apple Developer ID signing and notarization, macOS Gatekeeper blocks the app on first launch; open **System Settings → Privacy & Security → Open Anyway** after mounting the DMG. The camera system extension still requires a signed/provisioned Developer ID build to activate.
+### Free install without Gatekeeper warnings
+
+Apple notarization requires a paid Apple Developer Program membership (US$99/year;
+fee waivers exist for eligible nonprofits, accredited educational institutions
+and government entities). Without notarization, browsers stamp the DMG/app with
+the `com.apple.quarantine` flag and Gatekeeper blocks first launch.
+
+The free workaround is to fetch/install with `curl` (which does not add the
+quarantine flag) and strip quarantine from the installed copies:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/swcs-lab/phone-as-webcam/main/macos/install-release.sh | bash
+```
+
+`macos/install-release.sh` downloads the latest GitHub Release DMG with
+`curl`, mounts it, runs `Install phone-as-webcam.command`, and clears
+`com.apple.quarantine` recursively on `phone-as-webcam.app`,
+`PhoneAsWebcamMic.driver`, and their installed copies (in `/Applications` and
+`/Library/Audio/Plug-Ins/HAL`). Gatekeeper only evaluates quarantined items, so
+the app launches normally afterwards without disabling Gatekeeper globally.
+Use `PAW_VERSION=0.5.1` to pin a release or `PAW_DMG=/path/to.dmg` for a local
+file.
+
+If someone already downloaded the DMG in a browser:
+- Run `Install phone-as-webcam.command` from the mounted DMG (it clears
+  quarantine on the installed copies), or
+- install from Terminal: `bash "/Volumes/phone-as-webcam <version>/Install phone-as-webcam.command"`, or
+- after the first blocked attempt, allow it once in **System Settings →
+  Privacy & Security → Open Anyway** (macOS 15+; right-click → Open on older
+  macOS versions), then reinstall with the script above so future launches do
+  not prompt.
+
+Do not disable Gatekeeper system-wide (`spctl --master-disable`): it is unsafe
+and unnecessary. Anyone running an unsigned open-source build should download
+only from the official repository/releases. The camera system extension still
+requires a signed/provisioned Developer ID build to activate; the app UI,
+preview, host CLI and HAL microphone work without it.
 
 ## Install
 

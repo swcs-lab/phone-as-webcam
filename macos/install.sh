@@ -20,6 +20,7 @@ echo "Installing $APP_DST ..."
 sudo rm -rf "$APP_DST"
 sudo cp -R "$APP_SRC" "$APP_DST"
 sudo chown -R root:wheel "$APP_DST" 2>/dev/null || true
+sudo xattr -dr com.apple.quarantine "$APP_DST" 2>/dev/null || true
 
 if [[ -d "$HAL_SRC" ]]; then
   echo "Installing $HAL_DST ..."
@@ -27,6 +28,7 @@ if [[ -d "$HAL_SRC" ]]; then
   sudo rm -rf "$HAL_DST"
   sudo cp -R "$HAL_SRC" "$HAL_DST"
   sudo chown -R root:wheel "$HAL_DST" 2>/dev/null || true
+  sudo xattr -dr com.apple.quarantine "$HAL_DST" 2>/dev/null || true
   echo "Restarting coreaudiod so P.A.W. Microphone appears ..."
   sudo killall coreaudiod 2>/dev/null || true
 else
