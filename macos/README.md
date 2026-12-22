@@ -131,6 +131,24 @@ only from the official repository/releases. The camera system extension still
 requires a signed/provisioned Developer ID build to activate; the app UI,
 preview, host CLI and HAL microphone work without it.
 
+### Homebrew cask
+
+A Cask is checked in at [`Casks/phone-as-webcam.rb`](../Casks/phone-as-webcam.rb)
+(linked to the current GitHub release asset and SHA-256). Homebrew normally
+quarantines cask downloads, but this cask's installer runs the DMG install with
+`sudo` and clears `com.apple.quarantine` from the installed app and HAL
+plug-in, so Gatekeeper does not block it afterwards:
+
+```bash
+brew tap swcs-lab/phone-as-webcam https://github.com/swcs-lab/phone-as-webcam.git
+brew install --cask phone-as-webcam
+```
+
+Homebrew will ask for your sudo password because the HAL plug-in installs to
+`/Library/Audio/Plug-Ins/HAL`. Upgrade with `brew upgrade --cask phone-as-webcam`
+after the Cask's `version`/`sha256` are bumped for a release; uninstall with
+`brew uninstall --cask phone-as-webcam`.
+
 ## Install
 
 ```bash
