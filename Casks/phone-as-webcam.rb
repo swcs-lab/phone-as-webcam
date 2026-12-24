@@ -1,6 +1,6 @@
 cask "phone-as-webcam" do
-  version "0.5.1"
-  sha256 "820fffa140099d6becd915683342e63ed74b23fa131aefa0df7e2db840043767"
+  version "0.6.1"
+  sha256 "8623cbbb9eec6b789761f3e8a9f6839661179dd9155539c9c07a3112a53b241c"
 
   url "https://github.com/swcs-lab/phone-as-webcam/releases/download/v#{version}/phone-as-webcam-#{version}-macos-universal.dmg"
   name "phone-as-webcam"

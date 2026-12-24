@@ -91,8 +91,8 @@ GitHub releases publish a universal DMG (`phone-as-webcam-<version>-macos-univer
 Build and package locally with:
 
 ```bash
-PAW_ARCHS="arm64 x86_64" PAW_MARKETING_VERSION=0.5.1 bash macos/build.sh
-PAW_MARKETING_VERSION=0.5.1 PAW_REQUIRE_UNIVERSAL=1 bash macos/package-dmg.sh
+PAW_ARCHS="arm64 x86_64" PAW_MARKETING_VERSION=0.6.1 bash macos/build.sh
+PAW_MARKETING_VERSION=0.6.1 PAW_REQUIRE_UNIVERSAL=1 bash macos/package-dmg.sh
 ```
 
 ### Free install without Gatekeeper warnings
@@ -115,7 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/swcs-lab/phone-as-webcam/main/macos
 `PhoneAsWebcamMic.driver`, and their installed copies (in `/Applications` and
 `/Library/Audio/Plug-Ins/HAL`). Gatekeeper only evaluates quarantined items, so
 the app launches normally afterwards without disabling Gatekeeper globally.
-Use `PAW_VERSION=0.5.1` to pin a release or `PAW_DMG=/path/to.dmg` for a local
+Use `PAW_VERSION=0.6.1` to pin a release or `PAW_DMG=/path/to.dmg` for a local
 file.
 
 ### Manual install workaround (standard FOSS path)
