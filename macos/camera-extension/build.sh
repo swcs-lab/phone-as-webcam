@@ -115,7 +115,13 @@ if [[ -n "${PAW_CODESIGN_IDENTITY:-}" ]]; then
   codesign "${CODESIGN_ARGS[@]}" "$OUT_BUNDLE"
   codesign --verify --strict --verbose=2 "$OUT_BUNDLE"
 else
-  echo "Not signing (set PAW_CODESIGN_IDENTITY to sign the extension bundle)."
+  if command -v codesign >/dev/null 2>&1; then
+    echo "Ad-hoc signing ${OUT_BUNDLE} (does not grant system-extension activation; use PAW_CODESIGN_IDENTITY with a real team/provisioning profile for that)."
+    codesign --force --sign - "$OUT_BUNDLE" || \
+      echo "warning: ad-hoc codesign failed for ${OUT_BUNDLE}" >&2
+  else
+    echo "Not signing (set PAW_CODESIGN_IDENTITY to sign the extension bundle)."
+  fi
 fi
 
 echo "Built: $OUT_BUNDLE"

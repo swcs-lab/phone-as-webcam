@@ -64,4 +64,8 @@ else
   cp "${BINARIES[0]}" "$OUT_BIN"
 fi
 chmod 755 "$OUT_BIN"
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --sign - "$OUT_BIN" >/dev/null 2>&1 || \
+    echo "warning: ad-hoc codesign failed for $OUT_BIN" >&2
+fi
 echo "Built: $OUT_BIN"

@@ -55,8 +55,10 @@ bash macos/build.sh
 
 Optional environment variables:
 
-- `CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"` — sign the app,
-  extension and HAL plug-in (otherwise ad-hoc `-`).
+- `CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"` - sign the app,
+  extension and HAL plug-in. When unset, every component and the final app are
+  ad-hoc signed (`codesign --force --deep --sign -`); users still need the
+  standard Open Anyway / `xattr -cr` workaround or the install scripts above.
 - `PAW_TEAM_ID=TEAMID` — used to prefix the extension Mach service name
   (`TEAMID.dev.phoneaswebcam.camera`) and to align the `cameraCount` suite if
   needed.
@@ -116,20 +118,45 @@ the app launches normally afterwards without disabling Gatekeeper globally.
 Use `PAW_VERSION=0.5.1` to pin a release or `PAW_DMG=/path/to.dmg` for a local
 file.
 
-If someone already downloaded the DMG in a browser:
-- Run `Install phone-as-webcam.command` from the mounted DMG (it clears
-  quarantine on the installed copies), or
-- install from Terminal: `bash "/Volumes/phone-as-webcam <version>/Install phone-as-webcam.command"`, or
-- after the first blocked attempt, allow it once in **System Settings →
-  Privacy & Security → Open Anyway** (macOS 15+; right-click → Open on older
-  macOS versions), then reinstall with the script above so future launches do
-  not prompt.
+### Manual install workaround (standard FOSS path)
 
-Do not disable Gatekeeper system-wide (`spctl --master-disable`): it is unsafe
-and unnecessary. Anyone running an unsigned open-source build should download
-only from the official repository/releases. The camera system extension still
-requires a signed/provisioned Developer ID build to activate; the app UI,
-preview, host CLI and HAL microphone work without it.
+If someone already downloaded the DMG in a browser and prefers the usual
+open-source manual flow:
+
+1. Drag `phone-as-webcam.app` to `/Applications`.
+2. Either:
+   - **Right-click → Open** on the app (older macOS versions; click **Open** in
+     the confirmation dialog), or
+   - **macOS 15+**: after the first blocked launch attempt, open **System
+     Settings → Privacy & Security → Open Anyway**, or
+   - clear the quarantine flag from Terminal (recommended for scripts/remote
+     users):
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/phone-as-webcam.app
+     # common shorthand (clears all extended attributes):
+     # xattr -cr /Applications/phone-as-webcam.app
+     ```
+
+   If you also copy the microphone plug-in manually, clear its quarantine too:
+   ```bash
+   sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/HAL/PhoneAsWebcamMic.driver
+   ```
+
+   Better: run `Install phone-as-webcam.command` from the mounted DMG; it copies
+   both artifacts and clears quarantine on the installed copies for you.
+3. **Do not disable Gatekeeper system-wide** (`spctl --master-disable`): it is
+   unsafe and unnecessary. Download only from the official repository/releases.
+
+Release builds without `CODESIGN_IDENTITY` are **ad-hoc signed**
+(`codesign --force --deep --sign - phone-as-webcam.app`, plus the helper,
+extension and HAL plug-in) so the bundle seal and arm64 slices are valid. That is
+not Apple notarization and does not bypass Gatekeeper; the standard
+`Open Anyway` / `xattr -cr` steps above remain the FOSS workaround for
+quarantined downloads.
+
+The camera system extension still requires a signed/provisioned Developer ID
+build to activate; the app UI, preview, host CLI and HAL microphone work
+without it.
 
 ### Homebrew cask
 

@@ -7,7 +7,7 @@
 #
 # Environment:
 #   CODESIGN_IDENTITY       Optional codesign identity (passes through to the
-#                           extension/helper/app); empty = ad-hoc/no signing.
+#                           extension/helper/app); empty = ad-hoc signing (`-`).
 #   PAW_TEAM_ID             Optional Apple Team ID (prefixes Mach service name
 #                           and app-group entitlements for the extension).
 #   PAW_ARCHS               Optional arch list (e.g. "arm64", "x86_64" or
@@ -175,7 +175,11 @@ else
 fi
 
 # Sign helper and re-sign the assembled app (and nested extension) when an
-# identity was supplied. Without an identity, leave an unsigned/ad-hoc bundle.
+# identity was supplied. Without an identity, ad-hoc sign everything (`-`) so
+# the bundle seal and arm64 signatures are valid; Gatekeeper still requires the
+# standard Open Anyway / xattr workaround for quarantined downloads, and the
+# camera system extension still cannot activate without a real team/provisioning
+# profile.
 if [[ -n "$CODESIGN_IDENTITY" ]]; then
   echo "[build] signing assembled app with '$CODESIGN_IDENTITY'"
   codesign --force --sign "$CODESIGN_IDENTITY" "$APP_CONTENTS/MacOS/phone-as-webcam"
@@ -189,9 +193,21 @@ if [[ -n "$CODESIGN_IDENTITY" ]]; then
   codesign --verify --deep --strict "$APP_OUT" || \
     echo "[build] warning: codesign verification reported issues (nested extension may need its own signing)" >&2
 else
-  echo "[build] CODESIGN_IDENTITY not set; app is ad-hoc/unsigned."
-  echo "[build] The camera system extension requires Apple signing + approval to activate;"
-  echo "[build] see macos/README.md. The CLI, preview and HAL microphone work without it."
+  if command -v codesign >/dev/null 2>&1; then
+    echo "[build] CODESIGN_IDENTITY not set; ad-hoc signing assembled app (codesign --deep --sign -)"
+    codesign --force --sign - "$APP_CONTENTS/MacOS/phone-as-webcam"
+    codesign --force --sign - "$APP_CONTENTS/MacOS/paw-camera-feed"
+    codesign --force --deep --sign - "$APP_OUT"
+    codesign --verify --deep --strict "$APP_OUT" || \
+      echo "[build] warning: ad-hoc codesign verification reported issues" >&2
+  else
+    echo "[build] warning: CODESIGN_IDENTITY not set and codesign not found; app is unsigned."
+  fi
+  echo "[build] Note: ad-hoc signing is not notarization. Friends should use macos/install-release.sh,"
+  echo "[build] the Homebrew cask, or the documented Open Anyway / xattr workaround;"
+  echo "[build] see macos/README.md. The camera system extension still needs Apple"
+  echo "[build] Developer ID signing + provisioning profile to activate; the CLI, preview"
+  echo "[build] and HAL microphone work without it."
 fi
 
 echo "[build] done: $APP_OUT"

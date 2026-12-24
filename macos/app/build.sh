@@ -235,6 +235,18 @@ if [ -n "${CODESIGN_IDENTITY:-}" ]; then
     else
         codesign --force --sign "$CODESIGN_IDENTITY" "$APP_OUT"
     fi
+elif command -v codesign >/dev/null 2>&1; then
+    # Standard FOSS ad-hoc fallback: seals the bundle and keeps arm64 slices
+    # signed, but does not satisfy Gatekeeper/notarization (users use Open
+    # Anyway or xattr -cr, or our install scripts that clear quarantine).
+    echo "[app] CODESIGN_IDENTITY not set; ad-hoc signing $APP_OUT"
+    if [ -f "$HOST_DST" ]; then
+        codesign --force --sign - "$HOST_DST" || true
+    fi
+    codesign --force --deep --sign - "$APP_OUT" || \
+        echo "[app] warning: ad-hoc codesign failed" >&2
+else
+    echo "[app] warning: CODESIGN_IDENTITY not set and codesign not found; app is unsigned" >&2
 fi
 
 echo "[app] built: $APP_OUT"
