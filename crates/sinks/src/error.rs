@@ -11,6 +11,7 @@ pub enum SinkError {
     AudioPipeline(String),
     SharedMemory(String),
     Frame(String),
+    Sar(String),
 }
 
 impl fmt::Display for SinkError {
@@ -22,6 +23,7 @@ impl fmt::Display for SinkError {
             Self::AudioPipeline(s) => write!(f, "audio pipeline error: {s}"),
             Self::SharedMemory(s) => write!(f, "shared memory error: {s}"),
             Self::Frame(s) => write!(f, "frame sink error: {s}"),
+            Self::Sar(s) => write!(f, "SAR host error: {s}"),
         }
     }
 }

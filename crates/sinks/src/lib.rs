@@ -18,6 +18,7 @@ pub mod audio;
 pub mod audio_shm;
 pub mod error;
 pub mod mac_audio;
+pub mod sar;
 pub mod shm;
 
 pub use audio::{
@@ -61,6 +62,34 @@ pub use mac_audio::{
     MAC_AUDIO_SAMPLE_RATE,
     MAC_AUDIO_SHM_PREFIX,
     MAC_AUDIO_VERSION,
+};
+pub use sar::{
+    plan_sar_period,
+    pop_sar_period,
+    sar_display_name,
+    sar_display_names,
+    sar_endpoint_id,
+    SarBufferLayout,
+    SarEndpoint,
+    SarEndpointConfig,
+    SarEndpointStatus,
+    SarPeriodPlan,
+    SarRegisterRecord,
+    SAR_AUDIO_AREA_BYTES,
+    SAR_DEFAULT_DEVICE_NAME,
+    SAR_ENDPOINT_CHANNELS,
+    SAR_ENDPOINT_ID_MAX_UTF16_UNITS,
+    SAR_MAX_CHANNELS,
+    SAR_MAX_NAME_UTF16_UNITS,
+    SAR_MINIMUM_FRAME_COUNT,
+    SAR_NAME_PREFIX,
+    SAR_PERIOD_FRAMES,
+    SAR_PERIOD_SIZE_BYTES,
+    SAR_REGISTER_RECORD_COUNT,
+    SAR_REGISTER_RECORD_SIZE,
+    SAR_REGISTER_TABLE_BYTES,
+    SAR_SAMPLE_RATE,
+    SAR_SAMPLE_SIZE,
 };
 pub use shm::{
     cross_session_shm_dir,

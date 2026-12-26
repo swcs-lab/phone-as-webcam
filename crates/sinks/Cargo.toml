@@ -18,6 +18,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Memory",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_System_IO",
+    "Win32_System_Threading",
 ] }
 
 [target.'cfg(unix)'.dependencies]

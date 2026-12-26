@@ -80,6 +80,11 @@ use phone_as_webcam_sinks::{
     ShmFramePublisher,
     DEFAULT_AUDIO_RING_CAPACITY_FRAMES,
 };
+#[cfg(windows)]
+use phone_as_webcam_sinks::{
+    SarEndpoint,
+    SarEndpointConfig,
+};
 
 use crate::{
     ack::AckTracker,
@@ -566,6 +571,8 @@ struct MediaWorkers {
     audio_output: Option<AudioOutput>,
     audio_open_error: Option<String>,
     video_sink_name: Option<String>,
+    #[cfg(windows)]
+    sar_endpoint: Option<SarEndpoint>,
 }
 
 /// Select a format from a `0x0a` list according to user overrides/defaults.
@@ -732,6 +739,8 @@ fn start_media(
     decoders: MediaDecoders,
     dumps: Option<MediaDumps>,
     preview: Option<PreviewHub>,
+    device_name: &str,
+    device_identity: &str,
     tx: &TxHandle,
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
@@ -820,6 +829,10 @@ fn start_media(
     let mut audio_output: Option<AudioOutput> = None;
     let mut audio_open_error: Option<String> = None;
     let mut pcm_queue: Option<PcmQueue> = None;
+    #[cfg(windows)]
+    let mut sar_endpoint: Option<SarEndpoint> = None;
+    #[cfg(windows)]
+    let mut sar_queue: Option<PcmQueue> = None;
     if sinks_enabled && audio_expected {
         let selection = match &config.audio_output {
             AudioOutputMode::None => None,
@@ -862,6 +875,32 @@ fn start_media(
                 Err(e) => {
                     eprintln!("[audio-output] disabled: {e}");
                     audio_open_error = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    // Windows virtual microphone: create a per-device clean-room SAR endpoint
+    // (FR-005A) feeding decoded 48 kHz mono PCM. This is independent of the
+    // cpal speaker output; no VB-Cable/Option A fallback is used.
+    #[cfg(windows)]
+    if sinks_enabled && audio_expected && config.audio_output != AudioOutputMode::None {
+        let queue = PcmQueue::new(9_600);
+        let sar_config = SarEndpointConfig::for_device(device_name, device_identity.as_bytes(), 0);
+        match SarEndpoint::start(sar_config, queue.clone()) {
+            Ok(endpoint) => {
+                let endpoint_name = phone_as_webcam_sinks::sar_display_name(device_name);
+                println!("[audio-sar] endpoint=\"{endpoint_name}\" (Synchronous Audio Router)");
+                println!(
+                    "[audio-sar] microphone route: choose \"{endpoint_name}\" as the microphone in your meeting app"
+                );
+                sar_queue = Some(queue);
+                sar_endpoint = Some(endpoint);
+            }
+            Err(e) => {
+                eprintln!("[audio-sar] disabled: {e}");
+                if audio_open_error.is_none() {
+                    audio_open_error = Some(format!("SAR virtual microphone: {e}"));
                 }
             }
         }
@@ -938,6 +977,8 @@ fn start_media(
                 atx,
                 astop,
                 pcm_queue,
+                #[cfg(windows)]
+                sar_queue,
                 audio_shm,
                 #[cfg(target_os = "macos")]
                 mac_audio,
@@ -966,6 +1007,8 @@ fn start_media(
         audio_output,
         audio_open_error,
         video_sink_name,
+        #[cfg(windows)]
+        sar_endpoint,
     })
 }
 
@@ -1462,6 +1505,7 @@ fn audio_worker(
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
     pcm_queue: Option<PcmQueue>,
+    #[cfg(windows)] sar_queue: Option<PcmQueue>,
     mut audio_shm: Option<AudioShmPublisher>,
     #[cfg(target_os = "macos")] mut mac_audio: Option<MacAudioPublisher>,
 ) -> Result<(), String> {
@@ -1495,6 +1539,10 @@ fn audio_worker(
                         Stats::inc(&stats.audio_decoded);
                         Stats::add(&stats.audio_samples, pcm.len() as u64);
                         if let Some(queue) = &pcm_queue {
+                            let _ = queue.push_samples(&pcm);
+                        }
+                        #[cfg(windows)]
+                        if let Some(queue) = &sar_queue {
                             let _ = queue.push_samples(&pcm);
                         }
                         if let Some(shm) = audio_shm.as_mut() {
@@ -1904,6 +1952,7 @@ fn run_session_inner(
     let mut auth_blocked = false;
     let mut pending_challenge: Option<u64> = None;
     let mut peer_name: Option<String> = None;
+    let mut peer_uid: Option<String> = None;
     let mut rx_ack = AckTracker::new();
     let mut battery_tracker = BatteryChangeTracker::new();
     let mut battery_rejected_logged = false;
@@ -2051,6 +2100,7 @@ fn run_session_inner(
                                         name, uid_hex, dev.category, dev.constant
                                     );
                                     peer_name = Some(name.clone());
+                                    peer_uid = Some(uid_hex.clone());
                                     ui::update_state(ui_state.as_ref(), |snapshot| {
                                         snapshot.peer_name = Some(name);
                                         snapshot.peer_uid = Some(uid_hex);
@@ -2257,6 +2307,8 @@ fn run_session_inner(
                                         decoders,
                                         media_dumps,
                                         ui_preview.clone(),
+                                        peer_name.as_deref().unwrap_or("Android device"),
+                                        peer_uid.as_deref().unwrap_or("device"),
                                         &tx,
                                         Arc::clone(&stats),
                                         Arc::clone(&stop),
@@ -2542,6 +2594,20 @@ fn run_session_inner(
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => worker_errors.push(format!("audio worker: {e}")),
                 Err(_) => worker_errors.push("audio worker panicked".to_owned()),
+            }
+        }
+        #[cfg(windows)]
+        if let Some(sar) = w.sar_endpoint.take() {
+            let sar_status = sar.status();
+            println!(
+                "[audio-sar] stopped: periods={} underruns={} events={} error={:?}",
+                sar_status.periods_fed,
+                sar_status.underrun_periods,
+                sar_status.notification_events,
+                sar_status.last_error
+            );
+            if let Err(e) = sar.shutdown() {
+                worker_errors.push(format!("audio-sar: {e}"));
             }
         }
         if let Some(output) = w.audio_output.take() {
@@ -4589,6 +4655,8 @@ mod tests {
                 worker_stats,
                 worker_stop,
                 Some(worker_queue),
+                #[cfg(windows)]
+                None,
                 None,
                 #[cfg(target_os = "macos")]
                 None,

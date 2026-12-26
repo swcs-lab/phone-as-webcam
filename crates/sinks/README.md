@@ -5,6 +5,32 @@ pipeline logic (Opus decode, PCM queue, resampling, drift control) lives in
 `phone-as-webcam-media`;
 this crate owns device/mapping I/O.
 
+## SAR host client (`sar`, FR-005A)
+
+Windows virtual-microphone host client implemented from the MIT
+`driver/docs/behavior.md` contract of Synchronous Audio Router v0.14.0 (no
+GPLv3 `SarAsio` code). Each `SarEndpoint` owns one control handle, one shared
+section and one recording endpoint (`P.A.W: <device name>`), feeds decoded
+48 kHz mono PCM16 from a bounded `PcmQueue` on the host clock, handles
+notification events, and withdraws only its own endpoint when the handle
+closes. Pure helpers in `sar` cover naming/disambiguation, register validation
+and wrap/notification planning, event generation matching and PCM period
+popping; Win32 FFI is confined to the scoped `win` submodule and non-Windows
+targets keep a stub that returns `SinkError::Sar`.
+
+- `SarEndpointConfig::for_device(name, identity, slot)` builds the sanitized
+  63-UTF-16-unit-limited display name/stable id; `SarEndpoint::start(config,
+  queue)` waits for endpoint creation and spawns the per-device scheduler;
+  `SarEndpoint::status()` / `status_handle()` expose live counters; drop or
+  `shutdown()` stops the thread and closes the control handle.
+- `cargo run -p phone-as-webcam-sinks --example sar_tone -- 15 2` creates
+  `P.A.W: SAR Test A/B` endpoints and pushes 440/880 Hz tones (optional third
+  argument mutes all except A after N seconds).
+- `python tools/sar-host-smoke.py --endpoints 2 --capture-seconds 3` builds the
+  example, captures both endpoints concurrently with ffmpeg DirectShow, checks
+  frequency/peak/RMS continuity and verifies endpoint cleanup. Requires the
+  signed SAR driver installed on Windows and ffmpeg on PATH.
+
 ## Audio output (`audio`)
 
 - `list_output_devices()` enumerates `cpal` output devices (WASAPI on Windows)
