@@ -1,9 +1,10 @@
 # Windows Audio Kernel Driver Research
 
-Status: research snapshot (2026-12-20). This document records the investigation
-of how phone audio can become a system microphone on Windows, the options
-compared, the current repository state, and the recommended direction. It is
-not a protocol specification or a feature-request replacement; see
+Status: research snapshot (2026-12-20), updated 2026-12-26 after the signed
+SAR v0.14.0 release. This document records the investigation of how phone
+audio can become a system microphone on Windows, the options compared, the
+current repository state, and the recommended direction. It is not a protocol
+specification or a feature-request replacement; see
 [`FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) for FR-002 and FR-005.
 
 > Policy note: Microsoft signing/certification requirements and third-party
@@ -177,21 +178,55 @@ issue tracker on 2026-12-20):
   host-chosen sample rate/bit depth. That could support `P.A.W: <device>`
   capture endpoints for FR-005, with our host acting as the host instead of a
   DAW.
-- **It does not currently give us a usable signed release.** The repository's
-  README says "Releases from 0.14.0 on carry a driver signed by Microsoft" and
-  the vnext tree is version `0.14.0`, with a Rust driver rewrite merged
-  2026-12-10 and an EV/KeyLocker + Partner Center attestation release workflow
-  merged 2026-12-10. However, GitHub tags/releases stop at `v0.13.2` (unsigned,
-  test-signing required); there is no `v0.14.0` release artifact yet as of
-  2026-12-20. The older `v0.13.1` (2018) release is reported broken on Windows
-  11 (issue #120), and issue #86 has years of "still unsigned" reports. So the
-  signed future is real but not yet downloadable.
-- **The signed target requires the same Microsoft attestation we already
-  identified.** `BUILDING.md` explicitly describes the EV certificate +
-  Partner Center attestation flow and says the build itself only produces an
-  unsigned submission-ready package. SAR proves the path is practical for a
-  small project, but does not remove the signing cost; adopting their signed
-  release would instead make us depend on their release cadence.
+- **Microsoft-signed release published 2026-12-25; installed and minimal host
+  spike passed on 2026-12-26.** `v0.14.0` ships
+  `SynchronousAudioRouter-0.14.0.433-x64.msi` (GitHub release asset SHA-256
+  `cc3a22c972927ce7c0773118d79ef2e0369b700d12607aebc77959c552255de6`), with a
+  Rust driver rewrite under MIT and HLCP signing.
+  - Offline package checks (2026-12-26): the downloaded MSI hash matches
+    `SHA256SUMS.txt` and the GitHub release digest; the MSI Authenticode
+    signature is valid for `Itty Bitty Binaries, Inc.` (timestamped
+    2026-08-05); the extracted `SynchronousAudioRouter.cat` and
+    `SynchronousAudioRouter.sys` both pass `signtool verify /kp /v` chaining to
+    `Microsoft Windows Hardware Compatibility Publisher`.
+  - Installed machine check (owner's Windows 11 Pro build 26120 x64): Secure
+    Boot on, VBS running (`Win32_DeviceGuard` status 2, HVCI service 2), no
+    `testsigning` in `SystemStartOptions`; `pnputil /enum-drivers` shows
+    `synchronousaudiorouter.inf` v0.14.0.433/signer Microsoft Windows Hardware
+    Compatibility Publisher, device `ROOT\MEDIA\0002` status OK, service
+    `SynchronousAudioRouter` running. Installed
+    `C:\Windows\System32\drivers\SynchronousAudioRouter.sys` passes
+    `signtool verify /kp /v` and matches the release driver's 102,104-byte
+    binary / Authenticode hash.
+  - Throwaway host prototype (built only from the MIT `behavior.md`; kept
+    outside the repository, not merged): opened the control interface
+    unprivileged, set a 1 MiB / 10 ms / 48 kHz mono s16 layout, created
+    named recording endpoints `P.A.W: Spike A` and `P.A.W: Spike B`, fed
+    440 Hz / 880 Hz tones from the host tick, handled notification events,
+    and closed the handle. Both endpoints appeared to Windows/DirectShow;
+    `ffmpeg -f dshow` captured steady audio (A ~440 Hz, B ~880 Hz, ~8.5k
+    peak, no silent 100 ms windows in 3.7 s captures while both existed);
+    endpoint stream open/close was independent. Forced-kill of the host
+    while capturing removed both endpoints without BSOD/stuck endpoints, no
+    per-endpoint UAC; the DirectShow/ffmpeg capture process itself hung after
+    endpoint withdrawal (needs a WASAPI/meeting-app follow-up check). Windows
+    10 2004+ was not tested; the host tick was not latency-tuned.
+  - Kernel driver is MIT (`driver/LICENSE`); user-space SAR (`SarAsio` etc.)
+    is GPLv3 and was not used. Decision (2026-12-26): bundle the unmodified
+    official `v0.14.0` MSI in the single P.A.W. Windows installer wizard;
+    the wizard shows the upstream license/notices and sets up SAR for the
+    user, so no separate manual SAR install is needed. Packaging must pin and
+    verify the official MSI/driver signatures, preserve all notices, mirror
+    the exact `v0.14.0` source archive, and keep the host decoupled from
+    GPLv3 `SarAsio`; see [`packaging/windows/README.md`](../packaging/windows/README.md).
+    Workspace `Cargo.toml` license metadata was aligned to `GPL-3.0-only`
+    (matching root `LICENSE`). Older unsigned `v0.13.2` (test-signing) and
+    `v0.13.1` remain rejected; issue #120 closed as completed after v0.14.0.
+- **The signed target requires Microsoft HLCP/attestation, which SAR completed.**
+  `BUILDING.md` describes the EV certificate + Partner Center signing flow;
+  SAR's signed release proves the path is practical for a small project, but
+  adopting their signed release makes us depend on their release cadence and
+  installer. We would not own the driver or its signing identity.
 - **The host contract is real work.** To use SAR without a DAW, P.A.W. would
   have to implement the SAR host side: open the control interface, negotiate
   the buffer layout, allocate/map the shared section, maintain the register
@@ -209,14 +244,15 @@ issue tracker on 2026-12-20):
   The physical-ASIO-clock requirement in the SAR README is a property of the
   SAR ASIO plugin use case, not a hard requirement of the driver itself, but
   our host would still need to provide a correct clock/buffer schedule.
-- **Bottom line:** SAR is a **targeted, gated feasibility spike once a
-  Microsoft-signed 0.14.0 or later release is actually published**
-  ([§8](#8-targeted-feasibility-spike-synchronous-audio-router-gated-on-signed-0140)):
-  test on a clean Windows 11 Secure Boot machine, then attempt a minimal host
-  client that creates a named recording endpoint and feeds 48 kHz mono PCM
-  into it. Until then it is reference architecture, not a shipping option, and
-  it does not replace Option A. If it works, it could be the shortest path to
-  FR-005 without owning a kernel driver.
+- **Bottom line:** SAR **passed the feasibility spike** on 2026-12-26: the
+  Microsoft-signed v0.14.0 installed under Secure Boot + VBS/HVCI and a
+  clean-room host prototype created, fed, and destroyed named recording
+  endpoints that a real DirectShow consumer captured. FR-005A now defines the
+  production host client, single-installer bundling, endpoint naming/lifecycle,
+  and automated verification plan. Owner decision: once SAR is signed off as
+  reliable (automated checks + manual Discord test), SAR is the **sole**
+  Windows virtual-microphone path with **no Option A/VB-Cable fallback** at
+  runtime. It is still pending implementation/sign-off, not yet a dependency.
 
 ### Evaluated option: local USB/IP + UAC 1.0 virtual USB microphone
 
@@ -587,7 +623,7 @@ For an independent, open-source project like P.A.W.:
 | Programmable OEM SDK / vendor driver | **Evaluate for FR-005** |
 | Native driver development (Option B) | **Retain as experimental** |
 | Third-party OSS driver (Virtual-Audio-Driver) | **Reference only; not a signing shortcut** |
-| Third-party OSS driver (Synchronous Audio Router) | **Gated spike only once a Microsoft-signed 0.14.0+ release actually ships (§8); candidate for FR-005** |
+| Third-party OSS driver (Synchronous Audio Router) | **Gated spike passed feasibility 2026-12-26 on signed v0.14.0; FR-005A written (sole Windows mic path after sign-off, no Option A fallback); implementation + automated tests + manual Discord sign-off + bundled-MSI wizard pending (§8/§9)** |
 | Purchasing an EV certificate | **Defer until the driver is validated** |
 | Disabling Secure Boot for users | **Reject** |
 
@@ -599,19 +635,35 @@ its ongoing cost.
 
 ## 8. Targeted feasibility spike: Synchronous Audio Router (gated on signed 0.14.0+)
 
-**Status: not started — gated.** Do not schedule implementation work, add a
-host dependency, or change FR-005's plan until the gate below is satisfied.
+**Status: feasibility spike passed on the owner's Windows 11 machine
+(2026-12-26); follow-up sub-FR written as FR-005A; implementation and
+sign-off pending.** Microsoft-signed SAR `v0.14.0` was published on
+2026-12-25, installed with Secure Boot on / VBS + HVCI running / no
+testsigning, and the clean-room host prototype created and fed named recording
+endpoints that `ffmpeg -f dshow` captured (see evaluation and §9). FR-005A in
+[`FEATURE_REQUESTS.md`](FEATURE_REQUESTS.md) defines the host client,
+per-device control-handle lifecycle, installation wizard/licensing flow and
+no-fallback decision. Remaining before SAR is a shipping dependency: implement
+FR-005A; automated latency/glitch soak and Windows 10 2004+ / Windows 11
+Secure Boot install-upgrade-uninstall VM tests; WASAPI/meeting-app plus
+owner's manual Discord sign-off; and implement the bundled-MSI wizard with
+notices/source mirror (see [`packaging/windows/README.md`](../packaging/windows/README.md)).
+Do not merge the throwaway spike prototype.
 
 ### Gate (all must be true before starting)
 
 - An official SAR release `0.14.0` or later with a **downloadable Windows x64
   driver/installer artifact** is actually published (not just a `vnext` version
-  string, README claim, source tag, or CI workflow).
+  string, README claim, source tag, or CI workflow). **MET 2026-12-25:**
+  `v0.14.0` ships `SynchronousAudioRouter-0.14.0.433-x64.msi`; MSI hash,
+  Authenticode signer and extracted catalog/driver kernel-policy signature were
+  checked offline on 2026-12-26.
 - On a clean Windows 11 x64 machine with **Secure Boot and VBS/HVCI enabled**,
   the released driver installs and enumerates without `testsigning`, without
   disabling Secure Boot, and without Code 52. Verify the package with kernel
   policy (`signtool verify /kp /v` on the driver binaries/catalog, plus
-  `pnputil /enum-drivers`), not only `verify /pa`.
+  `pnputil /enum-drivers`), not only `verify /pa`. **Offline signature check
+  passed; clean-machine install still NOT DONE.**
 - Record the exact release version/date, artifact SHA-256 and signer; confirm
   the driver and behavior specification remain MIT-licensed and usable
   without copying GPLv3 `SarAsio` code; check redistribution/installer terms
@@ -656,11 +708,15 @@ host dependency, or change FR-005's plan until the gate below is satisfied.
   Boot/testsigning changes required, host contract cannot be implemented from
   the MIT spec without GPLv3 code, endpoint lifecycle is unreliable, or the
   dependency/redistribution terms are unacceptable.
-- **Outcome:** on **GO**, write a follow-up FR-005 sub-FR to evaluate replacing
-  the native multi-endpoint microphone plan with a SAR host client and record
-  the user-facing setup/licence dependency; on **NO-GO**, keep SAR as reference
-  architecture only, keep Option A primary, and keep native Option B
-  experimental. Do not merge the spike prototype into the host.
+- **Outcome:** on **GO**, FR-005A was written on 2026-12-26 to replace the
+  native multi-endpoint microphone plan with a SAR host client and record the
+  user-facing setup/licence dependency. Owner decision: after SAR passes the
+  automated latency/glitch and Windows 10/11 install tests plus the manual
+  Discord sign-off, SAR is the sole Windows virtual-microphone path with no
+  Option A/VB-Cable runtime fallback (missing/broken SAR shows an actionable
+  error). On NO-GO, keep SAR as reference architecture only, keep Option A
+  primary, and keep native Option B experimental. Do not merge the spike
+  prototype into the host.
 
 ### Non-goals
 
@@ -669,6 +725,28 @@ host dependency, or change FR-005's plan until the gate below is satisfied.
   this spike; no change to Option A.
 
 ## 9. Verification record and limitations
+
+During the SAR spike (2026-12-26, throwaway prototype outside the repository):
+
+- Offline artifact checks: MSI SHA-256 matched release digest/sums; MSI
+  Authenticode signer `Itty Bitty Binaries, Inc.`; extracted catalog and
+  driver passed kernel-policy `signtool verify /kp /v` (Microsoft Windows
+  Hardware Compatibility Publisher).
+- Owner's installed machine (Windows 11 Pro 26120 x64): Secure Boot on, VBS
+  status 2, HVCI service running, no testsigning; installed driver matched
+  the release binary and passed `signtool verify /kp /v`; PnP device OK;
+  `SynchronousAudioRouter` service running.
+- Clean-room host prototype from MIT `behavior.md` (not merged): created
+  recording endpoints `P.A.W: Spike A` / `P.A.W: Spike B`; notification
+  events delivered/signaled; `ffmpeg -f dshow` captured steady 440 Hz /
+  880 Hz tones (~8.5k peak, 0 near-silent 100 ms windows) on both endpoints
+  independently; host tick 10 ms with 40 ms client buffer; no per-endpoint
+  UAC.
+- Forced host kill during capture removed the endpoints and left the system
+  healthy; the ffmpeg DirectShow capture process hung after endpoint
+  withdrawal (follow-up to check WASAPI/meeting-app behavior). Windows 10
+  2004+ not tested; uninstall/update not tested (to avoid disturbing the
+  installed driver); installer redistribution terms not decided.
 
 During the research (before this document was added):
 
@@ -708,6 +786,7 @@ During the research (before this document was added):
 - [Virtual-Audio-Driver issue #23 — signed driver build restriction](https://github.com/VirtualDrivers/Virtual-Audio-Driver/issues/23)
 - [eiz/SynchronousAudioRouter (GitHub)](https://github.com/eiz/SynchronousAudioRouter)
 - [SynchronousAudioRouter releases](https://github.com/eiz/SynchronousAudioRouter/releases)
+- [SynchronousAudioRouter v0.14.0 — Microsoft-signed release](https://github.com/eiz/SynchronousAudioRouter/releases/tag/v0.14.0)
 - [SynchronousAudioRouter BUILDING.md — signing and release flow](https://github.com/eiz/SynchronousAudioRouter/blob/vnext/BUILDING.md)
 - [SynchronousAudioRouter driver behavioral specification](https://github.com/eiz/SynchronousAudioRouter/blob/vnext/driver/docs/behavior.md)
 - [SynchronousAudioRouter issue #86 — SAR still unsigned](https://github.com/eiz/SynchronousAudioRouter/issues/86)

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (FR-001, FR-003, FR-002 Option A, FR-005 QR pairing slice); FR-005 multi-device list/endpoints open; FR-002 Option B driver compiled + INF-validated + test-signed (not installed/hardware-verified) - manual device/app verification still open |
+| **Status** | Implemented (FR-001, FR-003, FR-004, FR-008, FR-002 Option A, FR-005 QR pairing slice); FR-005 multi-device list/endpoints open; **FR-005A SAR host client proposed** (spike passed 2026-12-26; owner manual Discord test + implementation pending); FR-002 Option B driver compiled + INF-validated + test-signed (not installed/hardware-verified) - manual device/app verification still open |
 | **Requested** | 2026-12-20 |
 | **Requested by** | Project owner |
 | **Surfaces** | Desktop host + GUI on Windows, Linux and macOS for FR-007–FR-010 (FR-010 is the cross-platform umbrella); Windows virtual camera/mic endpoints for FR-005/FR-011 and per-platform backends in FR-010; Android sender for FR-003, FR-005, FR-007 and FR-011, plus cross-platform builds in FR-010; new iOS sender in FR-010 |
@@ -18,6 +18,7 @@
 | **FR-003** | Landscape / portrait detection | Android sender camera pipeline | P1 | M |
 | **FR-004** | Resolution + FPS dropdown pickers with advertised-FPS detection | Desktop host GUI + host format state | P1 | M |
 | **FR-005** | Multi-device connection: device list, QR pairing, automatic virtual camera/mic per device | Host session manager + desktop GUI + transport + Windows virtual endpoints + Android sender | P1 | XL |
+| **FR-005A** | Synchronous Audio Router host client for automatic Windows virtual microphones (sole path after sign-off, no Option A fallback) | Windows host/sink module + single installer wizard + test harness | P1 | L |
 | **FR-006** | Per-device settings accordions and multi-device preview | Desktop GUI + host/UI bridge | P1 | L |
 | **FR-007** | Auto-reconnect and manual Wi-Fi ↔ USB/ADB transport selection with stable device identity | Host transport + session supervisor + Android identity + GUI | P1 | L |
 | **FR-008** | System tray, global hotkeys and background mode | Desktop GUI + platform integration | P1 | S–M |
@@ -29,10 +30,12 @@
 
 Sizes are rough t-shirt estimates for planning, not commitments. "P1" means "next user-facing polish", not a guarantee for a specific release.
 
-**Implementation status (2026-12-20):**
+**Implementation status (2026-12-26):**
 - **FR-001** implemented on the host/UI: dedicated `PhoneBattery` state with `0..=100` validation, 5 s staleness, persistent status-card readout with glyph/non-colour low & critical labels, transition-only headless logging and `phone_battery_last` in the session summary; unit + loopback UI tests added.
 - **FR-002 (Option A — primary path, works with Secure Boot on)** implemented: virtual-cable classification/pairing (baseline `CABLE Input`/`CABLE Output`, renamed `phone as webcam playback`/`phone as webcam microphone`, Voicemeeter `Out B1`/`Out B2`) and `[microphone]` CLI tags, live peak level + stream-error status, persistent audio route with stable endpoint IDs and migration, **Not routed** instead of silent speaker fallback when a saved route disappears, default-playback-device warning, manual capture pairing fallback, device list refresh on open, one-click **Use as microphone** when a cable is detected, honest sender-echo-driven status/disabled unavailable toggle/level bar, guided checklist + Rescan, and CLI session hints naming the meeting-app capture endpoint. Optional Windows setup (`packaging/windows/`) bundles the official unmodified VB-CABLE package behind explicit consent + attribution and includes an elevated, reversible registry helper to rename VB-CABLE endpoints to the P.A.W. names; VB-Audio written distribution confirmation is still a release gate. Registry renaming remains an unsupported automation detail that can reset on driver update/reinstall (helper can be rerun/restored). **Option B (experimental, not required):** `sinks/win-vmic/` contains a clean-room WDM PortCls/WaveRT + Topology virtual capture driver, INF, build/sign/install scripts, and manual verification checklist; the host mirrors decoded PCM to `C:\ProgramData\phone-as-webcam\audio` when that directory exists (`AudioShmPublisher`). The driver compiles with `/W4 /WX` against the NuGet WDK, the INF passes `inf2cat` with 0 errors/warnings, and a test-signed package is produced (`build.ps1`/`sign.ps1`). It has **not** been installed, loaded or hardware-verified and cannot load with Secure Boot on without Microsoft attestation/WHQL signing + an EV certificate; real Windows 11 conferencing/OBS/browser verification remains open.
-- **FR-004/FR-005:** no general format dropdown work yet; **FR-005 QR pairing slice implemented** (single-device): additive `paw-pair:1` / `PAWPAIR/1` local pairing protocol in `proto` (bounds/round-trip tests) and both specs; host `PairingListener` binds an ephemeral TCP port on the LAN IPv4 with a 128-bit single-use 120 s token (constant-time compare, no token logging) and GUI **Pair phone (QR)** modal (QR generated with `qrcode`, expiry countdown/Regenerate/Cancel) auto-fills and connects; clean-room Android sender adds **Scan QR to pair** (Camera2 + ZXing 3.5.3, camera released before streaming), auto-starts the sender and sends the token, plus persistent **Device name**. **Not yet performed:** live GUI QR rendering, real-device QR scan/pairing (single- or two-device), and the rest of FR-005 (device list, simultaneous multi-device sessions, per-device virtual endpoints).
+- **FR-005A (proposed, 2026-12-26):** Synchronous Audio Router `v0.14.0` Microsoft-signed spike passed on the owner's Windows 11 Secure Boot/VBS/HVCI machine (offline signature + install checks; throwaway clean-room host prototype created/fed/destroyed named recording endpoints captured by `ffmpeg -f dshow`). The single-installer bundling/licensing decision is recorded in [`packaging/windows/README.md`](../packaging/windows/README.md); FR-005A defines the host client, endpoint naming/lifecycle, installer wizard/license flow, no Option A fallback after sign-off, and automated latency/glitch + Windows 10/11 install/uninstall test plan. Remaining: implement host client, automated harness/VM matrix, owner manual Discord test, then integrate. **Not yet implemented.**
+- **FR-004** implemented on the desktop host GUI: pure `resolutions`/`fps_for`/`resolve_format`/`current_resolution`/`current_fps` helpers with deterministic grouping, tolerance dedupe (0.05), nearest-fps fallback (ties higher) and invalid-entry skipping; cascading **Resolution** and **FPS** nsh Select dropdowns driven only by the phone's advertised `0x0a` formats (including the maximum rate), single `0x0b` per change with no-op on a matching selection; mid-stream refresh/reconnect follow `snapshot.selected`. Unit/model tests added; real-device multi-format verification (e.g. 30/60 fps) still needs a manual pass. **FR-005 QR pairing slice implemented** (single-device): additive `paw-pair:1` / `PAWPAIR/1` local pairing protocol in `proto` (bounds/round-trip tests) and both specs; host `PairingListener` binds an ephemeral TCP port on the LAN IPv4 with a 128-bit single-use 120 s token (constant-time compare, no token logging) and GUI **Pair phone (QR)** modal (QR generated with `qrcode`, expiry countdown/Regenerate/Cancel) auto-fills and connects; clean-room Android sender adds **Scan QR to pair** (Camera2 + ZXing 3.5.3, camera released before streaming), auto-starts the sender and sends the token, plus persistent **Device name**. **Not yet performed:** live GUI QR rendering, real-device QR scan/pairing (single- or two-device), and the rest of FR-005 (device list, simultaneous multi-device sessions, per-device virtual endpoints).
+- **FR-008** implemented on the Windows desktop GUI: live tray tooltip/menu (phase/device/format/error status, Show/Hide window, Start/Stop streaming, Mute/Unmute microphone with honest enabled state, saved-Devices submenu when idle, Quit) plus tray click toggle; persisted close-button preference (Hide to tray default pauses preview redraw while session/audio/SHM keep running; Quit application optional) and explicit-Quit lifecycle; Settings drawer (header button, backdrop/Close) for close preference and hotkeys; configurable global hotkeys (defaults Ctrl+Alt+W/S/M) with key-capture overlay, validation (Ctrl/Alt/Win or F1–F24), conflict rejection, OS registration-failure reporting, unregister on change/quit and per-user persistence in `shell-settings.txt` with corrupt-config fallback; single-instance launch forwarding + reopen shows/focuses the running window; hidden passcode prompts show the window; all tray/hotkey actions share the controller path and connecting/stopping guard. Pure `shell` module helpers + UI model tests added; manual Windows checklist (hide-to-tray streaming/virtual camera, tray actions, hotkeys over another app, conflict error, second launch, Quit cleanup) still needs a real-desktop pass.
 - **FR-003** implemented on the Android sender: pure gravity/accelerometer orientation math + hysteresis/dwell tracker with JVM unit tests, live GL/tap matrix updates without pipeline restart, display-rotation fallback, status/notification orientation text; Gradle unit tests and `assembleDebug` pass. Physical four-pose front/back/auto-rotate-off/screen-off matrix still needs a manual on-device pass.
 
 ---
@@ -399,7 +402,7 @@ A desktop can only use one phone at a time, and the only camera/microphone endpo
 - Mixing several phones into a single camera or one microphone endpoint (each device keeps its own endpoints).
 - Synchronized multi-view compositing/recording.
 - Replacing the existing discovery/ADB/TCP wire behavior with QR-only pairing.
-- Choosing or shipping a Windows virtual audio driver here — the virtual microphone endpoint mechanism depends on FR-002's Option A/B decision (see Technical notes/risks).
+- Choosing or shipping a Windows virtual audio driver here - FR-005A defines the Windows virtual-microphone path using the signed SAR host client; FR-002 Option B stays experimental.
 
 ### Requirements
 
@@ -418,7 +421,7 @@ A desktop can only use one phone at a time, and the only camera/microphone endpo
 - **FR-005.8 — Naming convention.** Both endpoints display as `P.A.W: <device name>` (prefix exactly `P.A.W: `, then the device name). `<device name>` comes from a name setting in the Android app (the same name shown in the device list and sent in the `0x01` device block). Examples: camera `P.A.W: Pixel 7`, microphone `P.A.W: Pixel 7`. When the phone is in FR-011 simultaneous front + back mode, its two virtual camera endpoints are the exception: the base name stays the same and the suffix ` (front)` or ` (back)` is appended at the very end, e.g. `P.A.W: Pixel 7 (front)` and `P.A.W: Pixel 7 (back)`; the virtual microphone keeps the unsuffixed base name.
 - **FR-005.9 — Name sanitization and uniqueness.** Handle missing/empty names with a fallback (e.g. `Android device`), strip/control-character sanitization, UTF-8-safe truncation to the wire field limit (`0x100` bytes including terminator) and Windows endpoint name limits. If two connected devices share a name, disambiguate deterministically (e.g. derived suffix) so both endpoints are distinguishable and stable; the list/accordion shows the same effective name. Reconnecting the same device reuses its endpoints without creating duplicates.
 - **FR-005.10 — Virtual camera isolation.** Each device's camera feeds only its own virtual camera endpoint, with its own per-device SHM slot/name or equivalent isolation (the current single `phone_as_webcam_nv12_v1`/single MF camera CLSID and single cross-session mirror are not sufficient). Update the Rust publisher/reader, both C++ virtual cameras and the SHM contract docs in sync; keep the single-reader lock, header magic/version and triple-buffer semantics per device. Media Foundation virtual camera constraints (Windows 11 22000+, one-time elevated install; legacy DirectShow per-user HKCU) must be respected: automatic per-device creation must not require interactive admin per device; if the OS/privilege state prevents it, show an actionable error/limited mode instead of failing silently.
-- **FR-005.11 — Virtual microphone isolation.** Each device's audio (48 kHz mono Opus decoded/resampled with existing drift control) routes to its own virtual microphone endpoint named `P.A.W: <device name>`, independent of other devices. Users can enable/disable the microphone per device (button 10) with per-device status; one device's mic mute/disconnect does not affect the others. This requires a Windows virtual audio endpoint mechanism that supports multiple named capture endpoints — i.e. the FR-002 Option B virtual audio device (or an explicitly defined equivalent). A single third-party virtual cable (FR-002 Option A) cannot provide automatically created per-device endpoints; document this dependency/limitation honestly.
+- **FR-005.11 - Virtual microphone isolation.** Each device's audio (48 kHz mono Opus decoded/resampled with existing drift control) routes to its own virtual microphone endpoint named `P.A.W: <device name>`, independent of other devices. Users can enable/disable the microphone per device (button 10) with per-device status; one device's mic mute/disconnect does not affect the others. This requires a Windows virtual audio endpoint mechanism that supports multiple named capture endpoints; FR-005A defines the Synchronous Audio Router host client as the Windows mechanism (see [`WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md)). A single third-party virtual cable (FR-002 Option A) cannot provide automatically created per-device endpoints and is not kept as a runtime fallback once SAR is signed off; document any transitional dependency honestly.
 - **FR-005.12 — Audio/video endpoint visibility.** Confirm in Windows 11 Camera/DirectShow and at least one conferencing/recording app that all connected devices' virtual cameras and microphones appear with the `P.A.W: <name>` labels, and that disconnecting one device removes only its entries. Verify what happens if both MF and DirectShow cameras are registered (avoid duplicate entries documented in the sink READMEs).
 
 #### Compatibility, persistence and tests
@@ -455,7 +458,7 @@ Add device (modal)
 
 - **Host:** replace the single-session assumption with a multi-session manager owning N device sessions (per-device transport/queues/decoders/audio/SHM publisher). Touch points: `host/src/session.rs`, `host/src/ui.rs` (`UiSnapshot`/`ControlCommand` need device-scoped variants/list), `phone-as-webcam-transport` (discovery/device registry), `host/src/{args,media,decode}.rs`, UI controller/model.
 - **Windows virtual cameras:** MF vcam currently registers one fixed COM CLSID/friendly name and reads `C:\ProgramData\phone-as-webcam\shm`; the DirectShow filter is one HKCU filter reading the per-user named mapping. Automatic per-device endpoints likely need a service/helper that manages multiple camera instances or dynamic friendly names (`P.A.W: <name>`) and per-device SHM names, while keeping the one-time elevated install model for the MF DLL/COM class and the security model/ACLs in `sinks/win-vcam-mf/README.md`. Design and test Windows 10 (DirectShow) and Windows 11 22H2+ (MF) behavior.
-- **Windows virtual microphones:** audio capture endpoints are provided by drivers/services; user-mode `cpal`/WASAPI cannot create OS microphone endpoints. This requires a virtual audio driver/endpoint design (FR-002 Option B) capable of multiple named endpoints, or an explicit, documented limitation if FR-005 ships camera endpoints first. Coordinate the decision with FR-002 before implementation. **Gated SAR spike:** [`WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md) §8 defines a targeted feasibility spike for Synchronous Audio Router as a candidate path to per-device microphones **only once a Microsoft-signed 0.14.0+ release actually ships** (install under Secure Boot/VBS, minimal MIT-spec host client, named recording endpoint fed 48 kHz PCM, two simultaneous endpoints, lifecycle; no GPLv3 code, no unsigned release). Do not start it or depend on SAR before that gate passes.
+- **Windows virtual microphones:** the per-device mechanism is FR-005A's clean-room Synchronous Audio Router host client using the signed `v0.14.0` driver; it bundles the unmodified signed MSI in the single Windows installer wizard (see [`packaging/windows/README.md`](../packaging/windows/README.md)). The spike passed on 2026-12-26 (install under Secure Boot/VBS/HVCI; prototype created/feed/destroyed named recording endpoints captured by `ffmpeg -f dshow`); implementation and the owner's manual Discord test remain. After sign-off SAR is the sole Windows microphone path with no Option A/VB-Cable runtime fallback; FR-002 Option B (`sinks/win-vmic`) stays experimental.
 - **Protocol/QR (implemented slice):** an additive local pairing flow (`paw-pair:1` QR offer + `PAWPAIR/1` token request on an ephemeral host listener) now bridges "phone scans desktop QR" to the existing phone-as-server TCP 4699 session; both specs, `proto` tests and the clean-room scanner cover it. Multi-device QR pairing/reconnect semantics remain future work; keep pairing local-only, never log tokens/QRs, and never carry the session passcode in the QR.
 - **Device name:** the Android app adds a device-name setting, persists it, and uses it in the `0x01` name field (bounded byte array, NUL-padded, no relying on NUL in parsers). The host validates and applies the `P.A.W: ` prefix; check Windows camera/mic friendly-name constraints and branding against `brand/guidelines.md`.
 - **Resource bounds:** cap concurrent devices/configurable; each device adds a decoder, queues, an audio path and SHM; preview/decoding must stay responsive. Clean up stale SHM/registry entries for crashed/disconnected devices on startup/disconnect.
@@ -463,7 +466,7 @@ Add device (modal)
 ### Risks / open questions
 
 - **Very large scope.** FR-005 spans protocol/discovery, Android scanner, multi-session host, multi-instance Windows virtual cameras and a Windows virtual audio endpoint mechanism. Consider a phased implementation (multi-session + device list → QR pairing → per-device camera endpoints → per-device mic endpoints) or sub-FRs while keeping this as the umbrella request.
-- **Virtual microphone dependency.** Without FR-002 Option B (a shipped multi-endpoint virtual audio device), automatic per-device virtual microphones are not feasible; a single VB-Cable cannot represent multiple named microphones. Decide the FR-002 direction early. If Synchronous Audio Router actually publishes a Microsoft-signed 0.14.0+ release, run the gated feasibility spike in [`WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md) §8; until then it is only reference architecture, not a dependency or shipping option.
+- **Virtual microphone dependency.** Without a shipped multi-endpoint virtual audio device, automatic per-device virtual microphones are not feasible; a single VB-Cable cannot represent multiple named microphones. FR-005A selects the Microsoft-signed Synchronous Audio Router host client as the Windows path: the `v0.14.0` spike passed on 2026-12-26 and the single-installer bundling/licensing decision is recorded in [`packaging/windows/README.md`](../packaging/windows/README.md). Once the automated checks and owner's Discord test pass, SAR is the sole Windows microphone path; **no Option A/VB-Cable fallback** is kept (missing/broken SAR surfaces an actionable error). FR-002 Option B stays experimental.
 - **MF virtual camera registration/admin.** MFCreateVirtualCamera registration and the elevated COM/DLL install may limit runtime creation of arbitrary named cameras; choose a design that avoids per-device UAC and verify on Windows 11 22H2+ and Windows 10 fallback.
 - **QR direction & security.** Changing connection direction/adding a pairing handshake must not break existing discovery; the QR contains pairing information that must expire and not leak the passcode; the passcode gate remains plaintext-compatible (documented).
 - **Naming and brand.** The requested literal prefix `P.A.W: ` should be checked against `brand/guidelines.md` (P.A.W. identity); Windows friendly-name length/duplicate behaviour and localization need testing.
@@ -471,7 +474,274 @@ Add device (modal)
 
 ---
 
-## FR-006 — Per-device settings accordions and multi-device preview
+## FR-005A - Synchronous Audio Router host client for automatic Windows virtual microphones
+
+### Summary
+
+Make Synchronous Audio Router (SAR) the Windows virtual-microphone mechanism for
+P.A.W.: the host implements its own clean-room **SAR host client** from the MIT
+`driver/docs/behavior.md` contract, creates one named recording endpoint per
+connected device (`P.A.W: <device name>`), and feeds decoded 48 kHz mono PCM
+into it. The single P.A.W. Windows installer bundles the official, unmodified
+Microsoft-signed SAR `v0.14.0` (or later) MSI and presents the upstream
+licenses/notices in the installation wizard. Once SAR passes the remaining
+reliability checks (including the owner's manual Discord test), SAR is the
+**only** Windows virtual-microphone path: there is **no Option A/VB-Cable
+fallback** at runtime.
+
+### Current behavior
+
+- FR-002 Option A routes phone audio to a user-installed signed virtual cable
+  (VB-Cable/VoiceMeeter/Virtual Audio Cable) and asks the user to pick the
+  cable's capture endpoint in the meeting app. FR-005 multi-device endpoints do
+  not exist yet; a single VB-Cable cannot represent multiple named microphones.
+- The host's existing audio path decodes Opus 48 kHz mono PCM and plays it
+  through `cpal` to an output device; `AudioShmPublisher` mirrors PCM for the
+  experimental native `sinks/win-vmic` driver (Option B, not installed/signed).
+- No SAR host client exists in the repository. The 2026-12-26 feasibility spike
+  (throwaway prototype outside the repo, not merged) verified signed SAR
+  `v0.14.0` installed under Secure Boot + VBS/HVCI and created/fed/destroyed
+  named recording endpoints (`P.A.W: Spike A/B`) captured by `ffmpeg -f dshow`;
+  see [`WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md).
+- The Windows setup currently bundles VB-Cable behind explicit consent; there
+  is no single-wizard SAR installation or license/notice flow for SAR.
+
+### Problem
+
+Per-device microphones need automatically named, independently created and
+removable Windows capture endpoints without per-device UAC or manual routing.
+SAR's signed kernel driver provides them through a host-created shared section
+and register table, but P.A.W. must implement the user-mode host side, manage
+it per device, feed it correctly from the session audio path, install it
+without extra user downloads, and prove it is reliable enough to be the sole
+microphone path.
+
+### Goals
+
+1. One clean-room host client implementation from the MIT behavior spec (no
+   GPLv3 `SarAsio` code), owning SAR control handles/sections and endpoint
+   lifecycle per connected device.
+2. Each connected device with microphone enabled gets its own recording
+   endpoint named `P.A.W: <device name>` (FR-005.8 naming/sanitization/uniqueness
+   rules apply), appearing in Windows/WASAPI/DirectShow and selectable in
+   meeting apps.
+3. Decoded phone audio routes directly to the device's SAR endpoint at 48 kHz
+   mono PCM; per-device mic mute/enable is independent and bounded; RX never
+   blocks on the SAR client.
+4. Single P.A.W. Windows installer/wizard ships the unmodified signed SAR
+   package, shows the license/notices in-flow, and configures everything; no
+   separate SAR download or manual setup.
+5. Reliability: endpoint creation/removal, host crash cleanup, audio continuity
+   (no glitches/dropouts), latency, and Windows 10/11 compatibility are proven
+   by automated tests/VM matrix; Discord manual verification signs off before
+   removing the old path.
+6. End state is **SAR only** for Windows virtual microphones: no runtime
+   fallback to Option A/VB-Cable or Option B if SAR is missing/fails — surface
+   an actionable error instead (a one-time repair/install flow, not a silent
+   reroute).
+
+### Non-goals
+
+- Reviving FR-002 Option B (`sinks/win-vmic`) as a shipping driver, or owning
+  our own Microsoft attestation/HLCP submission in this sub-FR.
+- Copying, linking or modifying GPLv3 `SarAsio`/`SarConfigure` code; patching
+  or repackaging SAR binaries (signature would break).
+- Keeping VB-Cable/Option A as a runtime fallback after SAR adoption; a
+  separate transitional release may still carry Option A until this sub-FR
+  passes sign-off.
+- ASIO/DAW routing features, per-app routing rules, or SAR's ASIO host side.
+- Android sender changes (audio stays the existing 48 kHz mono Opus stream).
+
+### Requirements
+
+#### Host client and driver contract
+
+- **FR-005A.1 - Module boundary.** Implement the host client in a Windows-only
+  Rust module/crate owned by the audio/sink layer (for example
+  `crates/sinks/src/sar/` with a pure, testable protocol/state module plus a
+  narrowly scoped `windows-sys` FFI helper using `DeviceIoControl`, `SetupDi*`
+  device-interface enumeration and `CreateFile`/events). Keep `host`/`ui` free
+  of `unsafe`; provide a non-Windows stub so the workspace still builds. Follow
+  the repository's fenced-unsafe and lint rules.
+- **FR-005A.2 - One control handle per device endpoint.** Open the SAR control
+  interface (`{C16E8D6C-C4CC-4C76-B11C-79B8414EA968}` / reference
+  `{0EB287D4-6C04-4926-AE19-3C066A4C3F3A}`) separately for each device.
+  SAR has no request to remove one endpoint from a control handle — closing the
+  handle withdraws everything created by that open — so per-device handles
+  make disconnect/close remove only that device's endpoint and section. Handle
+  open failure/crash of one device must not affect others. Open/access must
+  work without per-endpoint UAC (single elevated install wizard only).
+- **FR-005A.3 - Layout and endpoint creation.** Per handle: set buffer layout
+  once (48,000 Hz, `sampleSize=2` PCM16, mono endpoint per layout; e.g. 65,536
+  bytes audio area = one cell plus the 64 KiB register table, 10 ms period =
+  960 bytes, `minimumFrameCount` e.g. 4), then create one recording endpoint
+  (type 1) at index 0 with unique safe `id` and UTF-16 `name` <=63 characters.
+  Handle asynchronous `STATUS_PENDING` creation and report failures per device
+  (bounded retry/backoff, index cleanup, no panic/hang). Endpoint display name
+  follows FR-005.8/FR-005.9 including `P.A.W: ` prefix, sanitization, 63 UTF-16
+  limit truncation and deterministic duplicate disambiguation; id is unique,
+  stable per device/reconnect, and contains no `\` or `/`.
+- **FR-005A.4 - Section/register safety and clocking.** Map and own the shared
+  section per device; validate every register read against section bounds
+  (`bufferOffset + bufferSize <= registerBase`, `bufferSize > 0`,
+  `activeChannelCount` 1..32, `positionRegister < bufferSize`, valid
+  `notificationCount`), use the generation double-read consistency rule, and
+  treat clients' register writes as untrusted. Drive periods from the host
+  clock (one scheduler/tick per device or shared timetable, 10 ms target),
+  wrapping copies at `bufferSize`, advancing `positionRegister` by
+  `periodSizeBytes * activeChannelCount`, and signaling registered notification
+  events at buffer end/middle per `notificationCount` while matching the
+  stream generation counter (ignore the running bit for event matching; close
+  and drop stale handles on generation change/close).
+- **FR-005A.5 - Notification-event pump.** Issue and reissue pending "wait for
+  notification events" requests per handle on a dedicated thread/IO loop,
+  receive the process-local event handles (`associatedData` index/generation),
+  close old handles, and wake streams correctly. Cancellation on handle close
+  must not hang the worker; handle shutdown is idempotent.
+- **FR-005A.6 - Per-device audio path and lifecycle.** Tap the existing
+  decoded 48 kHz mono PCM per session into a small bounded per-device ring
+  (RX/decoder never blocks); the SAR clock thread copies one period at a time,
+  filling silence on underrun and dropping/overwriting by a documented bounded
+  policy on overflow. Microphone toggle (button 10/echo state) and per-device
+  enable/disable are independent: decide and document whether muting feeds
+  silence while keeping the endpoint present or withdraws it, but disconnect
+  and host exit must close that device's control handle and remove its
+  endpoint without disturbing other devices. Host crash must leave no stuck
+  endpoint in Windows (driver withdraws endpoints when the control handle
+  closes). Optional local speaker monitoring via existing `cpal` may remain
+  but is not required for the SAR capture path.
+- **FR-005A.7 - Failure behavior (no fallback).** If the SAR device/driver is
+  absent, service stopped, install broken or layout/create fails, show a clear
+  per-device/UI error with repair guidance and do not silently route to
+  VB-Cable/Option A/Option B or speakers as a microphone substitute. Keep the
+  failure non-fatal to video/other devices.
+
+#### Installation wizard and licensing (decision 2026-12-26)
+
+- **FR-005A.8 - Single-download installer.** The P.A.W. Windows setup wizard
+  bundles the official, **unmodified** SAR `v0.14.0` (or later signed) MSI so a
+  user downloads only the single P.A.W. `.exe`/MSI, sees the license/notice
+  screen in the wizard, consents/continues, and the wizard installs/verifies
+  SAR and configures everything without a separate manual SAR download or
+  discovery step. No silent kernel-driver installation outside the wizard.
+- **FR-005A.9 - Signed artifact pinning and integrity.** Pin the exact SAR
+  MSI SHA-256 (`cc3a22c972927ce7c0773118d79ef2e0369b700d12607aebc77959c552255de6`
+  for `v0.14.0.433`) in the release build/installer; verify the MSI
+  Authenticode publisher (`Itty Bitty Binaries, Inc.`) and the extracted
+  `SynchronousAudioRouter.cat`/`.sys` kernel-policy signature
+  (`signtool verify /kp /v`). Never rebuild, patch, repackage or modify the
+  signed `.sys`/`.cat`/`.inf`/MSI. Show the verified publisher/version in the
+  installer notice; bump through one pinned config after re-running the spike.
+- **FR-005A.10 - Licenses, notices, source mirror and no extra restrictions.**
+  Present in the installation wizard and install under the app's license
+  directory: SAR `driver/LICENSE` (MIT), `COPYING.txt` (GPLv3+),
+  `COPYING-V2.txt` (GPLv2+ where applicable), any upstream third-party notices,
+  and P.A.W.'s own license; keep copyright notices intact and add no EULA or
+  terms that restrict SAR's GPL rights. Attach the exact corresponding
+  `v0.14.0` source archive (tag commit `2a83775`) to the release assets (source
+  mirror) and document the pin/bump/source location in
+  [`packaging/windows/README.md`](../packaging/windows/README.md).
+- **FR-005A.11 - Install/upgrade/uninstall automation.** Automated VM tests
+  install the single P.A.W. wizard on clean Windows 10 2004+ x64 and Windows 11
+  Secure Boot/VBS/HVCI images, verify SAR driver signature/service/device and
+  that endpoints work, test an in-place P.A.W. upgrade with the same/different
+  SAR pin, and test uninstall/restore (no leftover driver endpoints/services
+  or stale files; reboot requirements reported). Preserve existing user SAR
+  installs/upgrades gracefully (detect version/signature; repair or reuse
+  rather than downgrading blindly).
+
+#### Verification and sign-off
+
+- **FR-005A.12 - Automated audio/latency/glitch verification.** Provide a
+  Windows test harness (WASAPI capture preferred, DirectShow/ffmpeg acceptable
+  as a secondary check) that creates two named endpoints with distinct
+  tones/audio, captures both simultaneously, verifies frequency/energy/name
+  enumeration, checks continuity (no unintended silence/dropouts/glitches) over
+  a soak run (e.g. minutes), and records latency (host tone position vs capture
+  timestamp), CPU and memory. Define pass thresholds in the test docs; tune
+  period/buffer/jitter-ring parameters against the measured results rather
+  than guessing.
+- **FR-005A.13 - Lifecycle/crash/cross-consumer tests.** Automated checks for
+  disconnect/reconnect of one device leaving the other streaming, mic
+  mute/enable independence, forced host kill during capture (no stuck endpoint,
+  no BSOD; document client-app behavior during withdrawal), and WASAPI
+  enumeration names. The owner performs the manual Discord/meeting-app test
+  after implementation; record the result and treat it as a reliability
+  sign-off gate before Option A is removed from the default Windows setup.
+- **FR-005A.14 - Tests and docs.** Pure unit tests for name/id sanitization and
+  disambiguation, layout/register bounds and wrap math, generation/event
+  matching, ring underrun/overflow policy, and stub builds; integration
+  evidence for the automated harness and VM matrix; update
+  [`WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md),
+  [`packaging/windows/README.md`](../packaging/windows/README.md), FR-002/FR-005
+  notes, `README.md`, `crates/sinks/README.md`, and GUI/audio docs when behavior
+  or defaults change.
+
+### UX sketch
+
+```
+P.A.W. Setup wizard
+  Welcome / License & notices (P.A.W. + SAR MIT/GPLv3/GPLv2+; [Next] [Cancel])
+  Installing P.A.W. host + verified Synchronous Audio Router v0.14.0 ...
+  Finish  -> Host runs; Windows Sound / Discord show:
+             P.A.W: Pixel 7 (microphone)
+
+P.A.W. GUI, device row
+  P.A.W: Pixel 7   Streaming 1280x720@30   Mic: enabled  [level]
+  (if SAR unavailable: "Synchronous Audio Router is not installed/working.
+   Run P.A.W. Setup again to repair." — no cable/speaker fallback)
+```
+
+### Acceptance criteria
+
+- [ ] With two devices connected, each gets its own `P.A.W: <device name>`
+      recording endpoint created/removed independently without per-device UAC;
+      closing device A's handle leaves B running.
+- [ ] Each endpoint captures the correct device's decoded 48 kHz mono PCM in a
+      WASAPI/meeting app; mute/level/status are per-device; one device's
+      failure does not stop the other or video.
+- [ ] Single P.A.W. installer wizard bundles the unmodified signed SAR MSI,
+      shows upstream licenses/notices, verifies hash/signatures, installs and
+      configures SAR without a separate download; source archive is mirrored
+      with the release; no SAR binaries/source are modified or copied into the
+      app codebase.
+- [ ] Automated latency/glitch soak test passes with documented thresholds and
+      continuity evidence (two simultaneous endpoints); forced host kill during
+      capture leaves no stuck endpoint/BSOD.
+- [ ] Automated Windows 10 2004+ and Windows 11 Secure Boot/VBS/HVCI install,
+      upgrade and uninstall tests pass; driver signature/service checks pass;
+      `cargo fmt --all -- --check`, clippy `-D warnings` and workspace tests
+      pass.
+- [ ] Owner's manual Discord/meeting-app test passes, recorded in docs; after
+      that, SAR is the sole Windows virtual microphone path and Option A
+      runtime fallback is removed from the default flow (no silent rerouting
+      on missing/broken SAR).
+- [ ] Failure UI gives actionable repair guidance and never silently falls back
+      to VB-Cable, Option B, or speakers as microphone.
+
+### Risks / open questions
+
+- **Interceptor-free reliability:** SAR endpoints live only while the host
+  process runs; host crash closes the control handle and withdraws endpoints.
+  Windows audio engine normally closes client streams, but third-party capture
+  apps may lag/hang on withdrawal (observed with ffmpeg DirectShow in the
+  spike) — validate WASAPI/meeting-app behavior and document it.
+- **Per-device sections lock physical memory:** each device handle reserves a
+  cell + register table (e.g. ~128 KiB locked); cap device count/config and
+  test memory/locked-page limits under many devices.
+- **Installer/wizard ownership:** bundling a signed MSI in Inno Setup and
+  handling its async install/reboot/SmartScreen prompts is extra release
+  engineering; test silent/interactive paths and keep one pinned artifact.
+- **SAR upstream cadence/security:** only the latest SAR release is supported;
+  bumping pins invalidates the old test evidence and must rerun automated/VM
+  checks.
+- **No fallback decision:** if SAR proves unreliable in real meeting apps,
+  revisit the decision explicitly rather than reintroducing a silent cable
+  fallback; the error path must be honest.
+
+---
+
+## FR-006 - Per-device settings accordions and multi-device preview
 
 ### Summary
 
@@ -1021,8 +1291,8 @@ Preview
 ## Cross-cutting notes
 
 - **Compatibility:** FR-001–FR-004 keep the existing wire protocol and existing behavior with Android v2.9.7 / desktop peers. FR-001 consumes an existing button event; FR-002 changes only host routing/UI plus Windows endpoint discovery; FR-003 changes sender-side rotation selection; FR-004 consumes the existing `0x0a` format list (if a sender does not advertise every supported rate, expanding FPS detection needs sender/spec work). FR-005 is a wire/behavior exception: QR pairing and multi-device host endpoints — both specs updated, `phone-as-webcam-proto` tests and a compatibility note — and the clean-room sender must add QR scanning; the reference v2.9.7 sender continues to work as a single device through the existing discovery paths. FR-006 is host/UI only and depends on FR-005; per-device virtual microphones also depend on the FR-002 routing/device decision (Option B). FR-007 reuses the existing `0x01` UID and clarifies its persistence contract; reconnect/manual transport selection is host behavior with no wire layout change (any transport signalling addition follows the wire rule). FR-008 and FR-009 are local GUI/pipeline features with no wire change. FR-010 adds Linux/macOS hosts and an iOS sender while keeping the Android v2.9.7 wire contract and existing Windows behavior; iOS implements the same specs. FR-011 needs a negotiated dual-stream/per-stream-control extension — both specs updated, `proto` tests and a compatibility note — while old hosts and Android v2.9.7 stay single-camera; the suffix naming rule is an exception to FR-005.8 noted there.
-- **Dependencies / sequencing:** FR-004 feeds FR-006 (resolution/FPS dropdowns become per-device settings). FR-005 must land (or at least the per-device host state/endpoint registry) before FR-006; it also makes FR-007 manual transport selection, FR-011 dual endpoints and FR-010 per-platform endpoints much cleaner. FR-007 identity supports FR-005/FR-006 persistence and FR-011 per-stream device identity. FR-008/FR-009 should sit behind platform/pipeline interfaces that FR-010 can port. Per-device virtual microphones in FR-005 depend on FR-002's choice between virtual-cable-aware routing and a shipped virtual audio device; third-party VB-Cable alone cannot provide automatically created, per-device named endpoints. FR-010 is a phased umbrella and can follow the Windows-first features or run a platform-abstraction track in parallel without narrowing Windows support.
+- **Dependencies / sequencing:** FR-004 feeds FR-006 (resolution/FPS dropdowns become per-device settings). FR-005 must land (or at least the per-device host state/endpoint registry) before FR-006; it also makes FR-007 manual transport selection, FR-011 dual endpoints and FR-010 per-platform endpoints much cleaner. FR-007 identity supports FR-005/FR-006 persistence and FR-011 per-stream device identity. FR-008/FR-009 should sit behind platform/pipeline interfaces that FR-010 can port. Per-device virtual microphones in FR-005 are defined by FR-005A (clean-room Synchronous Audio Router host client + bundled signed MSI in the single Windows installer); third-party VB-Cable alone cannot provide automatically created, per-device named endpoints, and SAR is the sole Windows path after sign-off with no Option A runtime fallback. FR-010 is a phased umbrella and can follow the Windows-first features or run a platform-abstraction track in parallel without narrowing Windows support.
 - **Identity, privacy and local-first:** the stable device identity is an app-generated random 128-bit identifier, not hardware ID, excluded from backup, and never used as an authenticator; the plaintext-compatible FNV-1a passcode caveat remains documented. No accounts, telemetry, cloud relay or internet pairing. Never commit real UIDs, LAN IPs, passcodes, raw captures or personal media; redact logs/artifacts.
 - **Quality bar:** each feature should land with unit tests where the logic is pure (battery state/staleness, microphone target classification, orientation→rotation mapping, format resolution/FPS grouping and fallback, pairing payload and device-name formatting/uniqueness, per-device state isolation and preview layout, UID persistence/candidate matching/backoff/manual transport-selection state machine, tray/hotkey action mapping, NV12 transform geometry/crop/fit/fill and inverse tap mapping, dual-stream capability/negotiation/naming suffix/control routing and platform matrix fallbacks), plus the manual/integration checks listed above. Existing workspace tests and `cargo clippy --workspace --all-targets -- -D warnings` must stay green.
 - **Docs to update when implemented:** `README.md` (features/limitations/platform matrix/quick usage), `android/README.md` for FR-003/FR-005/FR-007/FR-011 (orientation, QR scanner, device-name/UID persistence, dual camera), a new iOS README when FR-010 lands, both protocol specs for FR-005 pairing/device names, FR-007 identity contract, FR-011 dual-stream/control negotiation and FR-010 compatibility notes, the GUI/sinks/platform READMEs for tray/hotkeys, per-stream transforms, per-device/dual endpoints and SHM, `SECURITY.md` if pairing/identity/platform permissions change the threat model, and any changed CLI/UI text. `docs/IMPLEMENTATION_PLAN.md` / `docs/ANDROID_IMPLEMENTATION_PLAN.md` status lines should be refreshed.
-- **Out of scope for all eleven:** cloud/accounts/internet pairing, mixing multiple phones into one camera or one microphone endpoint, synchronized multi-view compositing, automatic silent installation of third-party drivers/kernel modules, and UI redesign beyond the additions described here. Virtual-camera/microphone endpoints on Linux/macOS are in scope for FR-010 and phased there; other FRs remain host-local except FR-010.
+- **Out of scope for all listed FRs:** cloud/accounts/internet pairing, mixing multiple phones into one camera or one microphone endpoint, synchronized multi-view compositing, automatic silent installation of third-party drivers/kernel modules, and UI redesign beyond the additions described here. Virtual-camera/microphone endpoints on Linux/macOS are in scope for FR-010 and phased there; other FRs remain host-local except FR-010.

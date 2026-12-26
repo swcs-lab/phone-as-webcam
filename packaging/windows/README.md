@@ -36,6 +36,42 @@ The host's built-in detection still supports the original `CABLE Input` /
 - If written confirmation is not available, ship the host/setup without the
   bundled vendor binary and keep the manual download/selection guidance.
 
+## Bundled Synchronous Audio Router (licensing/bundling decision)
+
+Decision (2026-12-26): bundle the official, **unmodified** SAR `v0.14.0`
+release (MSI containing the MIT Microsoft-signed kernel driver plus the GPLv3
+user-space components) in the single P.A.W. Windows installer so users download
+one `.exe`/MSI, see the license/notice screen in the installation wizard, and
+let the wizard install/configure everything without a separate manual SAR
+download or setup step.
+
+Implementation obligations for that decision:
+
+- Pin the official `v0.14.0` MSI SHA-256
+  (`cc3a22c972927ce7c0773118d79ef2e0369b700d12607aebc77959c552255de6`) and
+  verify the Authenticode publisher (`Itty Bitty Binaries, Inc.`) plus the
+  extracted `SynchronousAudioRouter.cat`/`.sys` kernel-policy signature
+  (`signtool verify /kp /v`). Do not patch, rebuild or repackage the signed
+  driver/MSI; redistribution is of the unmodified official release.
+- Present the upstream licenses and notices in the wizard/installed files
+  (`driver/LICENSE` MIT, `COPYING.txt` GPLv3+, `COPYING-V2.txt` GPLv2+ where
+  applicable, and any upstream third-party notices); keep copyright notices
+  intact and do not impose extra restrictions on SAR.
+- Mirror the exact `v0.14.0` source archive (tag commit `2a83775`) alongside the
+  release assets for GPLv3 corresponding-source compliance; do not rely only on
+  the upstream GitHub URL.
+- Keep the P.A.W. host decoupled: implement the host client from the MIT
+  `driver/docs/behavior.md`, never link or copy GPLv3 `SarAsio` code.
+- Root `LICENSE` is GPL-3.0; workspace `Cargo.toml` license metadata is
+  `GPL-3.0-only`. Any future packaging change must keep this decision and the
+  license/source notices in sync.
+- Runtime path decision: once SAR passes the FR-005A automated checks and
+  owner's manual Discord sign-off, SAR is the sole Windows virtual-microphone
+  path. Keep **no Option A/VB-Cable runtime fallback**; if SAR is missing or
+  broken, show repair guidance and do not silently reroute to a cable or
+  speakers as a microphone substitute. Option A remains only the transitional
+  implementation until that sign-off.
+
 ## Build
 
 Requirements: Inno Setup 6 (`ISCC.exe`), the built host executable, and the
@@ -121,6 +157,9 @@ shortcut or setup.
   supports renaming through the Sound control panel, not registry edits; keep
   `-Restore` and the baseline-name fallback in the host.
 - This path still provides one shared microphone endpoint. Per-device
-  microphones (FR-005) remain gated on a signed Synchronous Audio Router
-  0.14.0+ release (or the experimental native driver); see
+  microphones (FR-005) use the Microsoft-signed Synchronous Audio Router
+  feasibility spike (passed 2026-12-26 on `v0.14.0`) and the Windows setup
+  bundles the unmodified signed release in the single installer wizard
+  (licensing/bundling decision above); host integration and remaining
+  checks are tracked in
   [`docs/WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md`](../../docs/WINDOWS_AUDIO_KERNEL_DRIVER_RESEARCH.md).
