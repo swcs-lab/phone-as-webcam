@@ -24,6 +24,9 @@ sends button/focus/format-change/stop commands.
 Direct TCP mode:
 
 ```powershell
+cargo run -p phone-as-webcam-host -- doctor
+cargo run -p phone-as-webcam-host -- doctor --fix
+cargo run -p phone-as-webcam-host -- doctor --json
 cargo run -p phone-as-webcam-host -- audio-devices
 cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 10
 cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 5 --dump out\capture

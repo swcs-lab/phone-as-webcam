@@ -27,6 +27,8 @@ use phone_as_webcam_winmedia::{
     VideoCodec as WinVideoCodec,
 };
 
+use crate::latency::FrameTrace;
+
 /// Canonical decoded pixel layout: tightly packed NV12: `width * height` Y
 /// bytes followed by `width * height / 2` interleaved UV bytes (`width` must
 /// be even). Null decoders leave `data` empty.
@@ -44,6 +46,8 @@ pub struct EncodedVideoUnit {
     pub data: Vec<u8>,
     /// Host receive-side monotonic time for long-session A/V sync.
     pub received_at: Instant,
+    /// Per-frame latency trace (`None` unless `--profile-latency` is enabled).
+    pub trace: Option<FrameTrace>,
 }
 
 /// A decoded video frame.
@@ -55,6 +59,8 @@ pub struct DecodedVideoFrame {
     pub height: u32,
     pub format: PixelFormat,
     pub data: Vec<u8>,
+    /// Per-frame latency trace carried from the originating input unit.
+    pub trace: Option<FrameTrace>,
 }
 
 /// Video decoder abstraction. Errors are recoverable strings surfaced in stats.
@@ -151,6 +157,7 @@ impl VideoDecoder for NullVideoDecoder {
             height: self.height,
             format: PixelFormat::Nv12,
             data: Vec::new(),
+            trace: unit.trace,
         }])
     }
 
@@ -180,6 +187,32 @@ const MAX_PENDING_META: usize = 256;
 struct FrameMeta {
     pts_seconds: f32,
     received_at: Instant,
+    trace: Option<FrameTrace>,
+}
+
+fn untraced_meta(received_at: Instant) -> FrameMeta {
+    FrameMeta {
+        pts_seconds: 0.0,
+        received_at,
+        trace: None,
+    }
+}
+
+fn decoded_frame_from_meta(
+    meta: FrameMeta,
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+) -> DecodedVideoFrame {
+    DecodedVideoFrame {
+        pts_seconds: meta.pts_seconds,
+        received_at: meta.received_at,
+        width,
+        height,
+        format: PixelFormat::Nv12,
+        data,
+        trace: meta.trace,
+    }
 }
 
 /// Bounded FIFO of input metadata matched to decoded frames in output order.
@@ -233,14 +266,7 @@ impl MediaH264Adapter {
         meta: FrameMeta,
         frame: phone_as_webcam_media::DecodedFrame,
     ) -> DecodedVideoFrame {
-        DecodedVideoFrame {
-            pts_seconds: meta.pts_seconds,
-            received_at: meta.received_at,
-            width: frame.width,
-            height: frame.height,
-            format: PixelFormat::Nv12,
-            data: frame.data,
-        }
+        decoded_frame_from_meta(meta, frame.width, frame.height, frame.data)
     }
 }
 
@@ -256,6 +282,7 @@ impl VideoDecoder for MediaH264Adapter {
         let meta = FrameMeta {
             pts_seconds: unit.pts_seconds,
             received_at: unit.received_at,
+            trace: unit.trace,
         };
         if has_vcl_nal(&unit.data) {
             self.meta.push(meta);
@@ -282,10 +309,7 @@ impl VideoDecoder for MediaH264Adapter {
                 return Err(e.to_string());
             }
         };
-        let fallback = self.meta.last.unwrap_or(FrameMeta {
-            pts_seconds: 0.0,
-            received_at: now,
-        });
+        let fallback = self.meta.last.unwrap_or_else(|| untraced_meta(now));
         let mut out = Vec::with_capacity(frames.len());
         for frame in frames {
             let meta = self.meta.pop_front().unwrap_or(fallback);
@@ -422,13 +446,21 @@ impl MetaMap {
         }
         // Unknown timestamp (for example a decoder that rewrote timestamps):
         // prefer the most recent frame metadata so timestamps never jump
-        // backwards, otherwise fall back to the oldest pending entry.
-        if self.last.is_some() {
-            return self.last;
+        // backwards, otherwise fall back to the oldest pending entry. Strip
+        // the latency trace so an untraced output cannot alias the input frame
+        // whose metadata was reused for timestamps.
+        if let Some(meta) = self.last {
+            return Some(FrameMeta {
+                trace: None,
+                ..meta
+            });
         }
         if let Some((_, meta)) = self.entries.pop_first() {
             self.last = Some(meta);
-            return Some(meta);
+            return Some(FrameMeta {
+                trace: None,
+                ..meta
+            });
         }
         None
     }
@@ -484,18 +516,16 @@ impl MfVideoAdapter {
     ) -> Vec<DecodedVideoFrame> {
         let mut out = Vec::with_capacity(frames.len());
         for frame in frames {
-            let meta = self.meta.take(frame.timestamp).unwrap_or(FrameMeta {
-                pts_seconds: 0.0,
-                received_at: Instant::now(),
-            });
-            out.push(DecodedVideoFrame {
-                pts_seconds: meta.pts_seconds,
-                received_at: meta.received_at,
-                width: frame.width,
-                height: frame.height,
-                format: PixelFormat::Nv12,
-                data: frame.data,
-            });
+            let meta = self
+                .meta
+                .take(frame.timestamp)
+                .unwrap_or_else(|| untraced_meta(Instant::now()));
+            out.push(decoded_frame_from_meta(
+                meta,
+                frame.width,
+                frame.height,
+                frame.data,
+            ));
         }
         out
     }
@@ -531,6 +561,7 @@ impl VideoDecoder for MfVideoAdapter {
             FrameMeta {
                 pts_seconds: unit.pts_seconds,
                 received_at: unit.received_at,
+                trace: unit.trace,
             },
         );
         match self.inner.decode(&unit.data, sample_time) {
@@ -625,18 +656,16 @@ impl VtVideoAdapter {
     fn map_frames(&mut self, frames: Vec<MacDecodedFrame>) -> Vec<DecodedVideoFrame> {
         let mut out = Vec::with_capacity(frames.len());
         for frame in frames {
-            let meta = self.meta.take(frame.timestamp).unwrap_or(FrameMeta {
-                pts_seconds: 0.0,
-                received_at: Instant::now(),
-            });
-            out.push(DecodedVideoFrame {
-                pts_seconds: meta.pts_seconds,
-                received_at: meta.received_at,
-                width: frame.width,
-                height: frame.height,
-                format: PixelFormat::Nv12,
-                data: frame.data,
-            });
+            let meta = self
+                .meta
+                .take(frame.timestamp)
+                .unwrap_or_else(|| untraced_meta(Instant::now()));
+            out.push(decoded_frame_from_meta(
+                meta,
+                frame.width,
+                frame.height,
+                frame.data,
+            ));
         }
         out
     }
@@ -671,6 +700,7 @@ impl VideoDecoder for VtVideoAdapter {
             FrameMeta {
                 pts_seconds: unit.pts_seconds,
                 received_at: unit.received_at,
+                trace: unit.trace,
             },
         );
         match self.inner.decode(&unit.data, sample_time) {
@@ -914,7 +944,7 @@ pub struct NativeVideoDecoder {
 }
 
 enum NativeVideoInner {
-    OpenH264(MediaH264Adapter),
+    OpenH264(Box<MediaH264Adapter>),
     HybridH264(Box<HybridH264Decoder>),
     Mf(Box<MfVideoAdapter>),
     #[cfg(target_os = "macos")]
@@ -943,7 +973,9 @@ impl NativeVideoDecoder {
         mode: VideoDecodeMode,
     ) -> Result<NativeVideoInner, String> {
         match mode {
-            VideoDecodeMode::Software => Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?)),
+            VideoDecodeMode::Software => Ok(NativeVideoInner::OpenH264(Box::new(
+                MediaH264Adapter::new()?,
+            ))),
             VideoDecodeMode::Hardware => {
                 let report = probe_winmedia(WinVideoCodec::H264).map_err(|e| e.to_string())?;
                 if !report.hardware_available {
@@ -960,7 +992,9 @@ impl NativeVideoDecoder {
                 Ok(report) if report.hardware_available => Ok(NativeVideoInner::HybridH264(
                     Box::new(HybridH264Decoder::new(width, height, true)),
                 )),
-                _ => Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?)),
+                _ => Ok(NativeVideoInner::OpenH264(Box::new(
+                    MediaH264Adapter::new()?
+                ))),
             },
         }
     }
@@ -972,7 +1006,9 @@ impl NativeVideoDecoder {
         mode: VideoDecodeMode,
     ) -> Result<NativeVideoInner, String> {
         match mode {
-            VideoDecodeMode::Software => Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?)),
+            VideoDecodeMode::Software => Ok(NativeVideoInner::OpenH264(Box::new(
+                MediaH264Adapter::new()?,
+            ))),
             VideoDecodeMode::Hardware => Ok(NativeVideoInner::Vt(Box::new(VtVideoAdapter::new(
                 Codec::H264,
                 width,
@@ -982,7 +1018,9 @@ impl NativeVideoDecoder {
                 Ok(adapter) => Ok(NativeVideoInner::Vt(Box::new(adapter))),
                 Err(reason) => {
                     eprintln!("[decode] VideoToolbox H.264 unavailable ({reason}); using OpenH264");
-                    Ok(NativeVideoInner::OpenH264(MediaH264Adapter::new()?))
+                    Ok(NativeVideoInner::OpenH264(Box::new(
+                        MediaH264Adapter::new()?
+                    )))
                 }
             },
         }
@@ -1197,10 +1235,14 @@ mod tests {
     #[test]
     fn null_decoders_basic() {
         let mut v = NullVideoDecoder::new(1280, 720);
+        let received_at = Instant::now();
+        let mut trace = FrameTrace::new(7, received_at, received_at);
+        trace.epoch = 3;
         let unit = EncodedVideoUnit {
             pts_seconds: 1.0,
             data: vec![1, 2, 3],
-            received_at: Instant::now(),
+            received_at,
+            trace: Some(trace),
         };
         let frames = v.decode(Codec::H264, &unit).unwrap();
         assert_eq!(frames.len(), 1);
@@ -1209,6 +1251,7 @@ mod tests {
         assert_eq!(frames[0].format, PixelFormat::Nv12);
         assert_eq!(frames[0].data, [] as [u8; 0]);
         assert_eq!(frames[0].received_at, unit.received_at);
+        assert_eq!(frames[0].trace, Some(trace));
         v.reset();
         assert_eq!(v.flush().unwrap().len(), 0);
 
@@ -1301,6 +1344,8 @@ mod tests {
             .write_vec(&mut bytes);
         let mut adapter = MediaH264Adapter::new().unwrap();
         let received_at = Instant::now();
+        let mut trace = FrameTrace::new(42, received_at, received_at);
+        trace.epoch = 2;
         let frames = adapter
             .decode(
                 Codec::H264,
@@ -1308,6 +1353,7 @@ mod tests {
                     pts_seconds: 2.5,
                     data: bytes,
                     received_at,
+                    trace: Some(trace),
                 },
             )
             .unwrap();
@@ -1317,6 +1363,7 @@ mod tests {
         assert_eq!((frames[0].width, frames[0].height), (64, 64));
         assert_eq!(frames[0].format, PixelFormat::Nv12);
         assert_eq!(frames[0].data.len(), 64 * 64 * 3 / 2);
+        assert_eq!(frames[0].trace, Some(trace));
         adapter.reset();
         assert!(adapter
             .decode(
@@ -1325,6 +1372,7 @@ mod tests {
                     pts_seconds: 0.0,
                     data: Vec::new(),
                     received_at,
+                    trace: None,
                 },
             )
             .is_err());
@@ -1400,6 +1448,7 @@ mod tests {
                     pts_seconds: 0.25,
                     data: config,
                     received_at: t0,
+                    trace: None,
                 },
             )
             .unwrap();
@@ -1412,6 +1461,7 @@ mod tests {
                     pts_seconds: 1.0,
                     data: idr,
                     received_at: t1,
+                    trace: None,
                 },
             )
             .unwrap();
@@ -1484,13 +1534,25 @@ mod tests {
         let mut fifo = MetaFifo::default();
         let total = MAX_PENDING_META + 5;
         for i in 0..total {
+            let trace = Some(FrameTrace::new(
+                u64::try_from(i).unwrap_or(u64::MAX),
+                base,
+                base,
+            ));
             fifo.push(FrameMeta {
                 pts_seconds: f32::from(u16::try_from(i).unwrap()),
                 received_at: base,
+                trace,
             });
         }
         assert_eq!(fifo.entries.len(), MAX_PENDING_META);
-        assert_eq!(fifo.pop_front().unwrap().pts_seconds, 5.0);
+        let popped = fifo.pop_front().unwrap();
+        assert_eq!(popped.pts_seconds, 5.0);
+        assert_eq!(popped.trace.expect("trace").id, 5);
+        assert_eq!(
+            fifo.last.expect("last").trace.expect("trace").id,
+            u64::try_from(total - 1).unwrap()
+        );
         assert_eq!(fifo.entries.len(), MAX_PENDING_META - 1);
         fifo.clear();
         assert_eq!(fifo.entries.len(), 0);
@@ -1502,29 +1564,43 @@ mod tests {
         assert!(map.take(7).is_none());
         for i in 0..=MAX_PENDING_META {
             let key = i64::try_from(i).unwrap();
+            let trace = Some(FrameTrace::new(
+                u64::try_from(i).unwrap_or(u64::MAX),
+                base,
+                base,
+            ));
             map.insert(
                 key,
                 FrameMeta {
                     pts_seconds: f32::from(u16::try_from(i).unwrap()),
                     received_at: base,
+                    trace,
                 },
             );
         }
         assert_eq!(map.entries.len(), MAX_PENDING_META);
-        assert_eq!(map.take(0).unwrap().pts_seconds, 1.0, "oldest rolled off");
-        assert_eq!(map.take(250).unwrap().pts_seconds, 250.0);
+        let oldest = map.take(0).unwrap();
+        assert_eq!(oldest.pts_seconds, 1.0, "oldest rolled off");
+        assert!(oldest.trace.is_none(), "unknown key falls back untraced");
+        let matched = map.take(250).unwrap();
+        assert_eq!(matched.pts_seconds, 250.0);
+        assert_eq!(matched.trace.expect("trace").id, 250);
         // Unknown key after a matched frame repeats the most recent metadata
-        // (keeping timestamps monotonic instead of jumping back to key 2).
-        assert_eq!(map.take(-1).unwrap().pts_seconds, 250.0);
+        // (keeping timestamps monotonic instead of jumping back to key 2) but
+        // carries no trace, so the output is counted as untraced.
+        let repeated = map.take(-1).unwrap();
+        assert_eq!(repeated.pts_seconds, 250.0);
+        assert!(repeated.trace.is_none());
         map.clear();
         assert!(map.take(260).is_none());
         // With no previous frame, an unknown key falls back to the oldest
-        // pending entry.
+        // pending entry, again without a trace.
         map.insert(
             7,
             FrameMeta {
                 pts_seconds: 7.0,
                 received_at: base,
+                trace: Some(FrameTrace::new(70, base, base)),
             },
         );
         map.insert(
@@ -1532,10 +1608,41 @@ mod tests {
             FrameMeta {
                 pts_seconds: 8.0,
                 received_at: base,
+                trace: Some(FrameTrace::new(80, base, base)),
             },
         );
-        assert_eq!(map.take(99).unwrap().pts_seconds, 7.0);
-        assert_eq!(map.take(8).unwrap().pts_seconds, 8.0);
+        let fallback = map.take(99).unwrap();
+        assert_eq!(fallback.pts_seconds, 7.0);
+        assert!(fallback.trace.is_none());
+        let matched = map.take(8).unwrap();
+        assert_eq!(matched.pts_seconds, 8.0);
+        assert_eq!(matched.trace.expect("trace").id, 80);
+    }
+
+    #[test]
+    fn frame_meta_mapping_preserves_trace_and_fallback_is_untraced() {
+        let received_at = Instant::now();
+        let mut trace = FrameTrace::new(77, received_at, received_at);
+        trace.epoch = 4;
+        let meta = FrameMeta {
+            pts_seconds: 1.5,
+            received_at,
+            trace: Some(trace),
+        };
+        let frame = decoded_frame_from_meta(meta, 640, 360, vec![1, 2, 3]);
+        assert_eq!(frame.pts_seconds, 1.5);
+        assert_eq!(frame.received_at, received_at);
+        assert_eq!((frame.width, frame.height), (640, 360));
+        assert_eq!(frame.format, PixelFormat::Nv12);
+        assert_eq!(frame.data, vec![1, 2, 3]);
+        assert_eq!(frame.trace, Some(trace));
+
+        let fallback = untraced_meta(received_at);
+        assert_eq!(fallback.pts_seconds, 0.0);
+        assert_eq!(fallback.received_at, received_at);
+        assert!(fallback.trace.is_none());
+        let fallback_frame = decoded_frame_from_meta(fallback, 2, 2, Vec::new());
+        assert!(fallback_frame.trace.is_none());
     }
 
     const SYNTHETIC_HEVC: &[u8] =
@@ -1696,6 +1803,7 @@ mod tests {
                             pts_seconds: 0.5,
                             data: config,
                             received_at: base,
+                            trace: None,
                         },
                     )
                     .expect("config-only unit accepted");
@@ -1704,6 +1812,12 @@ mod tests {
                 for (index, (pts, data)) in units.iter().enumerate() {
                     let received_at = base
                         + std::time::Duration::from_millis(u64::try_from(index + 1).unwrap() * 7);
+                    let mut trace = FrameTrace::new(
+                        u64::try_from(index + 1).unwrap_or(u64::MAX),
+                        received_at,
+                        received_at,
+                    );
+                    trace.epoch = 1;
                     let produced = decoder
                         .decode(
                             Codec::Hevc,
@@ -1711,6 +1825,7 @@ mod tests {
                                 pts_seconds: *pts,
                                 data: data.clone(),
                                 received_at,
+                                trace: Some(trace),
                             },
                         )
                         .unwrap_or_else(|e| panic!("mode {mode:?} AU {index} failed: {e}"));
@@ -1734,6 +1849,15 @@ mod tests {
                     base + std::time::Duration::from_millis(u64::try_from(index + 1).unwrap() * 7),
                     "mode {mode:?} frame {index} received_at"
                 );
+                let trace = frame
+                    .trace
+                    .unwrap_or_else(|| panic!("mode {mode:?} frame {index} missing trace"));
+                assert_eq!(
+                    trace.id,
+                    u64::try_from(index + 1).unwrap(),
+                    "mode {mode:?} frame {index} trace id"
+                );
+                assert_eq!(trace.epoch, 1, "mode {mode:?} frame {index} trace epoch");
             }
             assert_ne!(frames[0].data, frames[frames.len() - 1].data);
         }
@@ -1772,6 +1896,8 @@ mod tests {
                 let index16 = u16::try_from(index).unwrap();
                 let received_at =
                     base + std::time::Duration::from_millis(u64::from(index16 + 1) * 5);
+                let mut trace = FrameTrace::new(u64::from(index16) + 1, received_at, received_at);
+                trace.epoch = 4;
                 let produced = decoder
                     .decode(
                         Codec::H264,
@@ -1779,6 +1905,7 @@ mod tests {
                             pts_seconds: 10.0 + f32::from(index16),
                             data,
                             received_at,
+                            trace: Some(trace),
                         },
                     )
                     .unwrap_or_else(|e| panic!("mode {mode:?} frame {index} failed: {e}"));
@@ -1796,6 +1923,11 @@ mod tests {
                     frame.received_at,
                     base + std::time::Duration::from_millis(u64::from(index16 + 1) * 5)
                 );
+                let trace = frame
+                    .trace
+                    .unwrap_or_else(|| panic!("mode {mode:?} frame {index} missing trace"));
+                assert_eq!(trace.id, u64::from(index16) + 1);
+                assert_eq!(trace.epoch, 4);
             }
         }
     }
@@ -1946,6 +2078,7 @@ mod tests {
                         pts_seconds,
                         data: unit_data,
                         received_at: Instant::now(),
+                        trace: None,
                     },
                 )
                 .unwrap_or_else(|e| panic!("raw HEVC unit {vcl_units} failed: {e}"));

@@ -87,6 +87,9 @@ pub struct HostConfig {
     /// Read newline-separated control commands from stdin and emit JSON
     /// `[status]` lines to stdout (used by the macOS desktop front-end).
     pub stdin_control: bool,
+    /// Record per-frame host monotonic video latency stages and emit
+    /// `latency*` summary lines (off by default).
+    pub profile_latency: bool,
 }
 
 impl Default for HostConfig {
@@ -116,6 +119,7 @@ impl Default for HostConfig {
             #[cfg(not(target_os = "macos"))]
             idle_timeout_ms: 0,
             stdin_control: false,
+            profile_latency: false,
         }
     }
 }
@@ -184,6 +188,15 @@ impl Default for DiscoverConfig {
     }
 }
 
+/// Options for `phone-as-webcam doctor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DoctorOptions {
+    /// Attempt the unelevated per-user virtual-camera re-registration repair.
+    pub fix: bool,
+    /// Emit a single-line JSON report instead of human-readable text.
+    pub json: bool,
+}
+
 /// Top-level CLI command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CliCommand {
@@ -191,6 +204,8 @@ pub enum CliCommand {
     Help,
     /// List available audio output devices and exit (`audio-devices`).
     ListAudioDevices,
+    /// Diagnose the Windows virtual-camera stack (`doctor`).
+    Doctor(DoctorOptions),
     /// Direct-TCP session mode (`--connect <host:port>`).
     Direct(HostConfig),
     /// Discovery/USB mode (`discover ...`).
@@ -204,10 +219,19 @@ P.A.W. · Nothing in between.
 USAGE:
   phone-as-webcam --connect <host:port> [OPTIONS]
   phone-as-webcam discover [DISCOVERY OPTIONS] [SESSION OPTIONS WITH --connect-uid]
-  phone-as-webcam audio-devices
+  phone-as-webcam doctor [--fix] [--json]
 
   audio-devices             List audio output devices (name, default format) and exit;
                              virtual-cable outputs are tagged [microphone]
+
+  doctor                    Diagnose the Windows virtual-camera stack (OS build,
+                             installed DLL/COM registration, IPC dir, per-user MF
+                             camera visibility, legacy DirectShow state). Prints
+                             [✓]/[!]/[✗] checks like `flutter doctor`; exits 1 if a
+                             required check fails.
+    --fix                    Re-register the per-user MF camera when it is not
+                             visible (no Administrator needed)
+    --json                   Machine-readable JSON report
 
 DIRECT MODE OPTIONS:
   --connect <host:port>      Phone TCP 4699 endpoint (required)
@@ -254,6 +278,10 @@ DIRECT MODE OPTIONS:
                              disables (default 10000 on macOS, 0 elsewhere)
   --stdin-control            Read control commands from stdin and emit JSON
                              [status] lines to stdout (macOS desktop app)
+  --profile-latency          Record per-frame host monotonic latency stages
+                             (RX->enqueue, queue wait, decode, handoff, SHM
+                             publish) and emit p50/p95/p99 latency lines in
+                             the session summary; off by default
 
 DISCOVER MODE:
   phone-as-webcam discover [OPTIONS]
@@ -299,6 +327,8 @@ DISCOVER MODE:
   --write-timeout-ms <N>     With --connect-uid: socket write timeout
   --idle-timeout-ms <N>      With --connect-uid: idle close timeout (0 = off)
   --stdin-control            With --connect-uid: stdin control + [status] lines
+  --profile-latency          With --connect-uid: record per-frame host latency
+                             stages and emit latency lines in the summary
 
   --help, -h                 Show this help
 
@@ -345,6 +375,13 @@ where
             )),
         };
     }
+    if args.peek().is_some_and(|first| first == "doctor") {
+        let _ = args.next();
+        return match parse_doctor_args(args)? {
+            Some(options) => Ok(CliCommand::Doctor(options)),
+            None => Ok(CliCommand::Help),
+        };
+    }
     if args.peek().is_some_and(|first| first == "discover") {
         let _ = args.next();
         return match parse_discover_args(args)? {
@@ -356,6 +393,22 @@ where
         Some(cfg) => Ok(CliCommand::Direct(cfg)),
         None => Ok(CliCommand::Help),
     }
+}
+
+fn parse_doctor_args<I>(args: I) -> Result<Option<DoctorOptions>, String>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut options = DoctorOptions::default();
+    for arg in args {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(None),
+            "--fix" => options.fix = true,
+            "--json" => options.json = true,
+            other => return Err(format!("unexpected argument after 'doctor': {other}")),
+        }
+    }
+    Ok(Some(options))
 }
 
 /// Parse direct-mode arguments (excluding argv[0]). Returns `Ok(None)` when
@@ -440,6 +493,7 @@ where
                 )?;
             }
             "--stdin-control" => cfg.stdin_control = true,
+            "--profile-latency" => cfg.profile_latency = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -607,6 +661,10 @@ where
             "--stdin-control" => {
                 session.stdin_control = true;
                 mark_session_flag(&mut first_session_flag, "--stdin-control");
+            }
+            "--profile-latency" => {
+                session.profile_latency = true;
+                mark_session_flag(&mut first_session_flag, "--profile-latency");
             }
             other => return Err(format!("unknown argument: {other}")),
         }
@@ -1215,5 +1273,64 @@ mod tests {
         let session = cfg.session.unwrap();
         assert!(session.stdin_control);
         assert_eq!(session.idle_timeout_ms, 5000);
+    }
+
+    #[test]
+    fn profile_latency_flag_parses_and_discover_requires_connect_uid() {
+        assert!(!HostConfig::default().profile_latency);
+        let cfg = parse(&["--connect", "192.0.2.1:4699"]).unwrap().unwrap();
+        assert!(!cfg.profile_latency);
+        assert!(HELP.contains("--profile-latency"));
+
+        let cfg = parse(&["--connect", "192.0.2.1:4699", "--profile-latency"])
+            .unwrap()
+            .unwrap();
+        assert!(cfg.profile_latency);
+        let cfg = parse(&[
+            "--connect",
+            "192.0.2.1:4699",
+            "--profile-latency",
+            "--profile-latency",
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(cfg.profile_latency);
+
+        let uid_hex = "00112233445566778899aabbccddeeff";
+        let err = parse_discover(&["discover", "--profile-latency"]).unwrap_err();
+        assert!(err.contains("--connect-uid"), "{err}");
+        assert!(err.contains("--profile-latency"), "{err}");
+
+        let cfg =
+            parse_discover(&["discover", "--connect-uid", uid_hex, "--profile-latency"]).unwrap();
+        assert!(cfg.session.expect("session config").profile_latency);
+
+        let cfg = parse_discover(&["discover", "--connect-uid", uid_hex]).unwrap();
+        assert!(!cfg.session.expect("session config").profile_latency);
+    }
+
+    #[test]
+    fn doctor_command_parses_flags_and_help() {
+        assert!(HELP.contains("doctor"));
+        assert!(HELP.contains("--fix"));
+        assert!(HELP.contains("--json"));
+        assert_eq!(
+            parse_cli(["doctor".to_owned()]).unwrap(),
+            CliCommand::Doctor(DoctorOptions::default())
+        );
+        assert_eq!(
+            parse_cli(["doctor".to_owned(), "--fix".to_owned(), "--json".to_owned()]).unwrap(),
+            CliCommand::Doctor(DoctorOptions {
+                fix: true,
+                json: true,
+            })
+        );
+        assert_eq!(
+            parse_cli(["doctor".to_owned(), "--help".to_owned()]).unwrap(),
+            CliCommand::Help
+        );
+        let err = parse_cli(["doctor".to_owned(), "--bogus".to_owned()]).unwrap_err();
+        assert!(err.contains("unexpected argument after 'doctor'"));
+        assert!(parse_cli(["doctor".to_owned(), "extra".to_owned()]).is_err());
     }
 }

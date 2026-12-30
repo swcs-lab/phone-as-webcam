@@ -26,7 +26,9 @@ pub mod args;
 pub mod battery;
 pub mod decode;
 pub mod discover;
+pub mod doctor;
 pub mod interrupt;
+pub mod latency;
 pub mod media;
 pub mod pairing;
 pub mod queue;
@@ -43,6 +45,7 @@ pub use args::{
     DecoderKind,
     DiscoverConfig,
     DiscoverSources,
+    DoctorOptions,
     HostConfig,
     VideoSinkMode,
     DEFAULT_PREVIEW_SHM_NAME,
@@ -64,12 +67,20 @@ pub use discover::{
     select_session_target,
     session_config_for_target,
 };
+pub use doctor::{
+    run_doctor,
+    run_doctor_cli,
+    DoctorCheck,
+    DoctorReport,
+    DoctorStatus,
+};
 pub use interrupt::{
     clear_interrupt,
     install_ctrl_c_handler,
     interrupt_requested,
     request_interrupt,
 };
+pub use latency::LatencySummary;
 pub use pairing::{
     PairingListener,
     PairingStartError,

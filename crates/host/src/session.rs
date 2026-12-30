@@ -110,6 +110,14 @@ use crate::{
         PixelFormat,
         VideoDecoder,
     },
+    latency::{
+        FrameTrace,
+        LatencyLocal,
+        LatencyProfiler,
+        LatencySummary,
+        LatencyThread,
+        VideoStage,
+    },
     media::{
         classify_access_unit,
         extract_param_sets,
@@ -387,6 +395,7 @@ pub struct RunSummary {
     pub dump_summary: Option<PathBuf>,
     pub video_sink_name: Option<String>,
     pub audio_output: Option<AudioOutputSummary>,
+    pub latency: Option<LatencySummary>,
     pub worker_errors: Vec<String>,
     pub peer_name: Option<String>,
     /// Last valid phone battery percentage reported over `0x10` button 13.
@@ -744,6 +753,7 @@ fn start_media(
     tx: &TxHandle,
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
+    profiler: Option<Arc<LatencyProfiler>>,
 ) -> Result<MediaWorkers, HostError> {
     let queue = Arc::new(VideoQueue::new_with_drop_acks(
         config.queue_bytes,
@@ -788,6 +798,7 @@ fn start_media(
                 } else {
                     None
                 };
+                let sink_profiler = profiler.as_ref().map(Arc::clone);
                 match thread::Builder::new()
                     .name("phone-webcam-video-sink".to_owned())
                     .spawn(move || {
@@ -798,6 +809,7 @@ fn start_media(
                             sink_stats,
                             cross_dir,
                             preview_name,
+                            sink_profiler,
                         );
                     }) {
                     Ok(join) => {
@@ -910,6 +922,7 @@ fn start_media(
     let vtx = tx.clone();
     let vstats = Arc::clone(&stats);
     let ack_mode = config.ack_mode;
+    let video_profiler = profiler.as_ref().map(Arc::clone);
     let video_join = match thread::Builder::new()
         .name("phone-webcam-video".to_owned())
         .spawn(move || -> Result<(), String> {
@@ -923,6 +936,7 @@ fn start_media(
                 vstats,
                 decoded_queue,
                 preview,
+                video_profiler,
             )
         }) {
         Ok(join) => join,
@@ -1016,13 +1030,29 @@ fn deliver_decoded_frames(
     frames: Vec<DecodedVideoFrame>,
     sink: Option<&Arc<DecodedFrameQueue>>,
     stats: &Stats,
+    mut latency: Option<&mut LatencyLocal>,
 ) {
     let Some(sink) = sink else {
         return;
     };
-    for frame in frames {
+    for mut frame in frames {
+        if let Some(trace) = frame.trace.as_mut() {
+            trace.handoff_at = Some(Instant::now());
+        }
+        let trace = frame.trace;
         if !sink.try_push(frame) {
             Stats::inc(&stats.video_dropped_sink);
+            continue;
+        }
+        if let (Some(local), Some(trace)) = (latency.as_deref_mut(), trace) {
+            if let (Some(handoff_at), Some(decode_done_at)) =
+                (trace.handoff_at, trace.decode_done_at)
+            {
+                local.record_stage(
+                    VideoStage::DecodeToHandoff,
+                    handoff_at.saturating_duration_since(decode_done_at),
+                );
+            }
         }
     }
 }
@@ -1034,7 +1064,9 @@ fn video_sink_loop(
     stats: Arc<Stats>,
     cross_dir: Option<PathBuf>,
     preview_name: Option<String>,
+    profiler: Option<Arc<LatencyProfiler>>,
 ) {
+    let mut latency = LatencyThread::new(profiler);
     let initial_width = publisher.width();
     let initial_height = publisher.height();
     let mut publisher = Some(publisher);
@@ -1071,6 +1103,13 @@ fn video_sink_loop(
     }
     let mut error_log = ErrorLog::default();
     while let Some(frame) = queue.pop(Duration::from_millis(100)) {
+        let profiling = latency.is_enabled();
+        let sink_pop_at = if profiling {
+            Some(Instant::now())
+        } else {
+            None
+        };
+        let trace = if profiling { frame.trace } else { None };
         if frame.format != PixelFormat::Nv12 {
             Stats::inc(&stats.video_publish_errors);
             error_log.log("[video-sink]", "non-NV12 frame rejected");
@@ -1147,8 +1186,15 @@ fn video_sink_loop(
         let Some(publisher) = publisher.as_mut() else {
             continue;
         };
+        let mut main_published = false;
         match publisher.publish_nv12(&frame.data) {
-            Ok(_) => Stats::inc(&stats.video_published),
+            Ok(_) => {
+                Stats::inc(&stats.video_published);
+                main_published = true;
+                if profiling {
+                    latency.record_first_published_now();
+                }
+            }
             Err(e) => {
                 Stats::inc(&stats.video_publish_errors);
                 error_log.log("[video-sink]", &format!("publish failed: {e}"));
@@ -1167,7 +1213,29 @@ fn video_sink_loop(
                 );
             }
         }
+        if let Some(sink_pop_at) = sink_pop_at {
+            let sink_done = Instant::now();
+            if main_published {
+                if let Some(trace) = trace {
+                    if let Some(handoff_at) = trace.handoff_at {
+                        latency.record_stage(
+                            VideoStage::SinkWait,
+                            sink_pop_at.saturating_duration_since(handoff_at),
+                        );
+                        latency.record_stage(
+                            VideoStage::Publish,
+                            sink_done.saturating_duration_since(sink_pop_at),
+                        );
+                        latency.record_stage(
+                            VideoStage::RxToPublish,
+                            sink_done.saturating_duration_since(trace.rx_at),
+                        );
+                    }
+                }
+            }
+        }
     }
+    latency.merge_now();
     error_log.finish("[video-sink]");
 }
 
@@ -1302,7 +1370,10 @@ fn video_worker(
     stats: Arc<Stats>,
     decoded_sink: Option<Arc<DecodedFrameQueue>>,
     preview: Option<PreviewHub>,
+    profiler: Option<Arc<LatencyProfiler>>,
 ) -> Result<(), String> {
+    let mut latency = LatencyThread::new(profiler);
+    let mut frame_epoch: u64 = 0;
     let mut tracker = AckTracker::new();
     let mut cached = ParamSets::default();
     let mut first_idr_seen = false;
@@ -1330,10 +1401,16 @@ fn video_worker(
                     Stats::inc(&stats.video_dropped_acks);
                 }
             }
-            VideoQueueItem::Frame(chunk) => {
+            VideoQueueItem::Frame(mut chunk) => {
+                if latency.is_enabled() {
+                    if let Some(trace) = chunk.trace.as_mut() {
+                        trace.dequeued_at = Instant::now();
+                    }
+                }
                 Stats::inc(&stats.video_processed);
                 let info = chunk.info;
                 let pts_seconds = chunk.pts_seconds;
+                let mut trace = chunk.trace;
                 if info.kind == AccessUnitKind::ConfigOnly {
                     let incoming = extract_param_sets(codec, &chunk.data);
                     if first_idr_seen && !reset_before_next_idr && cached.differs_from(&incoming) {
@@ -1421,6 +1498,12 @@ fn video_worker(
                     if reset_before_next_idr || epoch_break {
                         decoder.reset();
                         reset_before_next_idr = false;
+                        if first_idr_seen {
+                            frame_epoch = frame_epoch.saturating_add(1);
+                        }
+                    }
+                    if !first_idr_seen {
+                        frame_epoch = frame_epoch.max(1);
                     }
                 }
 
@@ -1435,18 +1518,69 @@ fn video_worker(
                     break;
                 }
 
+                if latency.is_enabled() {
+                    if let Some(trace) = trace.as_mut() {
+                        trace.decode_started_at = Instant::now();
+                        trace.epoch = frame_epoch;
+                    }
+                }
                 let unit = EncodedVideoUnit {
                     pts_seconds: chunk.pts_seconds,
                     data: unit_data,
                     received_at: chunk.received_at,
+                    trace,
                 };
                 match decoder.decode(codec, &unit) {
-                    Ok(frames) => {
+                    Ok(mut frames) => {
                         if info.kind == AccessUnitKind::Idr {
                             first_idr_seen = true;
                         }
                         if matches!(info.kind, AccessUnitKind::Idr | AccessUnitKind::NonIdr) {
                             last_vcl_pts = Some(pts_seconds);
+                        }
+                        let decode_done = if latency.is_enabled() {
+                            Some(Instant::now())
+                        } else {
+                            None
+                        };
+                        if let Some(decode_done) = decode_done {
+                            if !frames.is_empty() {
+                                latency.record_first_decoded(decode_done);
+                            }
+                            for frame in &mut frames {
+                                if let Some(mut trace) = frame.trace {
+                                    trace.decode_done_at = Some(decode_done);
+                                    latency.record_stage(
+                                        VideoStage::RxToEnqueue,
+                                        trace.enqueued_at.saturating_duration_since(trace.rx_at),
+                                    );
+                                    latency.record_stage(
+                                        VideoStage::QueueWait,
+                                        trace
+                                            .dequeued_at
+                                            .saturating_duration_since(trace.enqueued_at),
+                                    );
+                                    latency.record_stage(
+                                        VideoStage::WorkerPrep,
+                                        trace
+                                            .decode_started_at
+                                            .saturating_duration_since(trace.dequeued_at),
+                                    );
+                                    latency.record_stage(
+                                        VideoStage::Decode,
+                                        decode_done
+                                            .saturating_duration_since(trace.decode_started_at),
+                                    );
+                                    latency.record_stage(
+                                        VideoStage::RxToDecode,
+                                        decode_done.saturating_duration_since(trace.rx_at),
+                                    );
+                                    latency.record_epoch(trace.epoch);
+                                    frame.trace = Some(trace);
+                                } else {
+                                    latency.record_untraced_output();
+                                }
+                            }
                         }
                         if !frames.is_empty() {
                             let render_start = Instant::now();
@@ -1456,7 +1590,12 @@ fn video_worker(
                                     preview.publish(frame);
                                 }
                             }
-                            deliver_decoded_frames(frames, decoded_sink.as_ref(), &stats);
+                            deliver_decoded_frames(
+                                frames,
+                                decoded_sink.as_ref(),
+                                &stats,
+                                latency.local_mut(),
+                            );
                             let render_end = Instant::now();
                             tracker.record_frame_timing(render_start, render_end);
                         }
@@ -1474,14 +1613,17 @@ fn video_worker(
     // corrupt output; only flush a healthy, initialized decoder at teardown.
     if first_idr_seen && !reset_before_next_idr {
         match decoder.flush() {
-            Ok(frames) if !frames.is_empty() => {
+            Ok(mut frames) if !frames.is_empty() => {
+                for frame in &mut frames {
+                    frame.trace = None;
+                }
                 Stats::add(&stats.video_decoded, frames.len() as u64);
                 if let Some(preview) = &preview {
                     for frame in &frames {
                         preview.publish(frame);
                     }
                 }
-                deliver_decoded_frames(frames, decoded_sink.as_ref(), &stats);
+                deliver_decoded_frames(frames, decoded_sink.as_ref(), &stats, None);
             }
             Ok(_) => {}
             Err(e) => {
@@ -1490,6 +1632,7 @@ fn video_worker(
             }
         }
     }
+    latency.merge_now();
     error_log.finish("[video]");
     if let Some(mut file) = dump {
         file.flush()
@@ -1921,6 +2064,9 @@ fn run_session_inner(
         snapshot.audio_open_error = None;
         snapshot.audio_status = None;
     });
+    let latency_profiler: Option<Arc<LatencyProfiler>> = config
+        .profile_latency
+        .then(|| Arc::new(LatencyProfiler::new(Instant::now())));
     let stream = resolve_and_connect(
         &config.connect,
         Duration::from_millis(config.connect_timeout_ms),
@@ -1959,6 +2105,8 @@ fn run_session_inner(
     let mut battery_last: Option<u8> = None;
     let mut last_audio_status_sync: Option<Instant> = None;
     let mut fatal: Option<HostError> = None;
+    let mut first_rx_recorded = false;
+    let mut next_frame_id: u64 = 0;
     #[allow(unused_assignments)]
     let mut stop_reason = StopReason::Error;
 
@@ -2278,6 +2426,9 @@ fn run_session_inner(
                                         }
                                     };
                                     dump_files_created = media_dumps.is_some();
+                                    if let Some(profiler) = latency_profiler.as_ref() {
+                                        profiler.record_handshake(Instant::now());
+                                    }
                                     if !tx.send(hc_frame) || !tx.send(fs_frame) {
                                         fatal = Some(HostError::Protocol(
                                             "TX queue closed/full sending handshake".to_owned(),
@@ -2312,6 +2463,7 @@ fn run_session_inner(
                                         &tx,
                                         Arc::clone(&stats),
                                         Arc::clone(&stop),
+                                        latency_profiler.as_ref().map(Arc::clone),
                                     ) {
                                         Ok(w) => {
                                             if let Some(runtime) = ui_runtime.as_mut() {
@@ -2357,6 +2509,16 @@ fn run_session_inner(
                                     }
                                 }
                                 Message::Video(vf) => {
+                                    let rx_at = if let Some(profiler) = latency_profiler.as_ref() {
+                                        let rx_at = Instant::now();
+                                        if !first_rx_recorded {
+                                            profiler.record_first_rx(rx_at);
+                                            first_rx_recorded = true;
+                                        }
+                                        Some(rx_at)
+                                    } else {
+                                        None
+                                    };
                                     Stats::inc(&stats.video_rx);
                                     let info = classify_access_unit(codec, &vf.data);
                                     if info.kind == AccessUnitKind::ConfigOnly {
@@ -2387,11 +2549,24 @@ fn run_session_inner(
                                         }
                                     }
                                     if let Some(w) = workers.as_ref() {
+                                        let trace = rx_at.and_then(|rx_at| {
+                                            if !matches!(
+                                                info.kind,
+                                                AccessUnitKind::Idr | AccessUnitKind::NonIdr
+                                            ) {
+                                                return None;
+                                            }
+                                            let frame_id = next_frame_id;
+                                            next_frame_id = next_frame_id.saturating_add(1);
+                                            let enqueued_at = Instant::now();
+                                            Some(FrameTrace::new(frame_id, rx_at, enqueued_at))
+                                        });
                                         let chunk = VideoChunk {
                                             pts_seconds: vf.pts_seconds,
                                             data: vf.data,
                                             info,
                                             received_at,
+                                            trace,
                                         };
                                         let _ = w.queue.push(chunk);
                                         ui::update_state(ui_state.as_ref(), |snapshot| {
@@ -2693,6 +2868,7 @@ fn run_session_inner(
         dump_summary: dump_paths.as_ref().map(|d| d.summary.clone()),
         video_sink_name,
         audio_output: audio_summary,
+        latency: latency_profiler.as_deref().map(LatencyProfiler::finish),
         worker_errors,
         peer_name,
         phone_battery_last: battery_last,
@@ -2834,6 +3010,7 @@ fn format_summary(s: &RunSummary) -> String {
         }
         out.push('\n');
     }
+    out.push_str(&crate::latency::format_summary_lines(s.latency.as_ref()));
     if !s.worker_errors.is_empty() {
         out.push_str(&format!("worker_errors={}\n", s.worker_errors.join("; ")));
     }
@@ -3301,6 +3478,20 @@ mod tests {
             data,
             info,
             received_at: Instant::now(),
+            trace: None,
+        }
+    }
+
+    fn traced_video_chunk(pts_seconds: f32, data: Vec<u8>, id: u64) -> VideoChunk {
+        let info = classify_access_unit(Codec::H264, &data);
+        let rx_at = Instant::now();
+        let enqueued_at = Instant::now();
+        VideoChunk {
+            pts_seconds,
+            data,
+            info,
+            received_at: enqueued_at,
+            trace: Some(FrameTrace::new(id, rx_at, enqueued_at)),
         }
     }
 
@@ -3323,6 +3514,7 @@ mod tests {
         received_at: Instant,
         width: u32,
         height: u32,
+        trace: Option<FrameTrace>,
     ) -> DecodedVideoFrame {
         let (w, h) = if width == 0 || height == 0 {
             (2, 2)
@@ -3337,6 +3529,7 @@ mod tests {
             height: h,
             format: PixelFormat::Nv12,
             data: vec![0xABu8; len],
+            trace,
         }
     }
 
@@ -3388,6 +3581,7 @@ mod tests {
                 unit.received_at,
                 state.frame_width,
                 state.frame_height,
+                unit.trace,
             )])
         }
 
@@ -3400,7 +3594,18 @@ mod tests {
             let count = state.flush_frames;
             let (width, height) = (state.frame_width, state.frame_height);
             Ok((0..count)
-                .map(|_| mock_frame(99.0, Instant::now(), width, height))
+                .map(|_| {
+                    let now = Instant::now();
+                    // A real decoder flush may return buffers carrying input
+                    // traces; the worker must strip those before delivery.
+                    mock_frame(
+                        99.0,
+                        now,
+                        width,
+                        height,
+                        Some(FrameTrace::new(9_999, now, now)),
+                    )
+                })
                 .collect())
         }
 
@@ -3741,6 +3946,7 @@ mod tests {
                 worker_stats,
                 None,
                 None,
+                None,
             )
         });
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -3867,7 +4073,7 @@ mod tests {
     #[test]
     fn decoded_frame_queue_fifo_drop_newest_and_delivery_counters() {
         let queue = Arc::new(DecodedFrameQueue::new(2));
-        let frame = |pts: f32| mock_frame(pts, Instant::now(), 2, 2);
+        let frame = |pts: f32| mock_frame(pts, Instant::now(), 2, 2, None);
         assert!(queue.try_push(frame(1.0)));
         assert!(queue.try_push(frame(2.0)));
         // Full: newest incoming frame is dropped, FIFO order preserved.
@@ -3875,7 +4081,7 @@ mod tests {
 
         let stats = Stats::default();
         let one = Arc::new(DecodedFrameQueue::new(1));
-        deliver_decoded_frames(vec![frame(4.0), frame(5.0)], Some(&one), &stats);
+        deliver_decoded_frames(vec![frame(4.0), frame(5.0)], Some(&one), &stats, None);
         assert_eq!(stats.snapshot().video_dropped_sink, 1);
         assert_eq!(one.pop(Duration::from_millis(5)).unwrap().pts_seconds, 4.0);
         one.close();
@@ -3906,7 +4112,9 @@ mod tests {
         let sink_stats = Arc::clone(&stats);
         let sink_name = name.clone();
         let worker = thread::spawn(move || {
-            video_sink_loop(sink_queue, publisher, sink_name, sink_stats, None, None);
+            video_sink_loop(
+                sink_queue, publisher, sink_name, sink_stats, None, None, None,
+            );
         });
 
         let slot_size = 64 * 48 * 3 / 2;
@@ -3920,6 +4128,7 @@ mod tests {
             height: 48,
             format: PixelFormat::Nv12,
             data: frame1.clone(),
+            trace: None,
         }));
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut first = None;
@@ -3949,6 +4158,7 @@ mod tests {
             height: 24,
             format: PixelFormat::Nv12,
             data: frame2.clone(),
+            trace: None,
         }));
         let mut reopened = None;
         let mut buf = Vec::new();
@@ -3997,6 +4207,7 @@ mod tests {
                 sink_stats,
                 Some(sink_dir),
                 None,
+                None,
             );
         });
 
@@ -4011,6 +4222,7 @@ mod tests {
             height: 48,
             format: PixelFormat::Nv12,
             data: frame1.clone(),
+            trace: None,
         }));
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut first = None;
@@ -4038,6 +4250,7 @@ mod tests {
             height: 24,
             format: PixelFormat::Nv12,
             data: frame2.clone(),
+            trace: None,
         }));
         let mut resized = None;
         while Instant::now() < deadline {
@@ -4760,5 +4973,483 @@ mod tests {
         let json = status_json(&snapshot);
         assert!(json.contains("\"phase\":\"error\""));
         assert!(json.contains("\"error\":\"boom\\nline\""));
+    }
+
+    fn summary_line<'a>(text: &'a str, prefix: &str) -> &'a str {
+        text.lines()
+            .find(|line| line.starts_with(prefix))
+            .unwrap_or_else(|| panic!("missing summary line starting with {prefix:?}"))
+    }
+
+    fn assert_ms3_value(value: &str) {
+        let Some((whole, frac)) = value.split_once('.') else {
+            panic!("missing decimal point in {value:?}");
+        };
+        assert!(!whole.is_empty(), "{value:?}");
+        assert!(whole.chars().all(|ch| ch.is_ascii_digit()), "{value:?}");
+        assert_eq!(frac.len(), 3, "{value:?}");
+        assert!(frac.chars().all(|ch| ch.is_ascii_digit()), "{value:?}");
+    }
+
+    #[test]
+    fn loopback_profile_disabled_keeps_summary_without_latency_lines() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            s.write_all(&encode_device()).unwrap();
+            s.write_all(&encode_formats(1, &[(1280, 720, 30.0)]))
+                .unwrap();
+            let _ = read_handshake(&mut s);
+            s.write_all(&encode_video(0.9, annexb_config())).unwrap();
+            s.write_all(&encode_video(1.0, h264_unit(0x65, &[0xb8, 0x40])))
+                .unwrap();
+            let acks = read_acks(&mut s, 1);
+            assert_eq!(acks.len(), 1);
+        });
+        let mut cfg = base_cfg();
+        cfg.connect = addr.to_string();
+        cfg.seconds = Some(5);
+        cfg.read_timeout_ms = 50;
+        assert!(!cfg.profile_latency);
+        let summary = run_session(&cfg).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(summary.stop_reason, StopReason::PeerClosed);
+        assert_eq!(summary.stats.video_rx, 2);
+        assert_eq!(summary.stats.video_decoded, 1);
+        assert!(summary.latency.is_none());
+        let text = format_summary(&summary);
+        assert!(!text.contains("latency"), "{text}");
+        assert_eq!(summary.worker_errors.len(), 0);
+    }
+
+    #[test]
+    fn loopback_profile_enabled_records_video_stages() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            s.write_all(&encode_device()).unwrap();
+            s.write_all(&encode_formats(1, &[(1280, 720, 30.0)]))
+                .unwrap();
+            let _ = read_handshake(&mut s);
+            s.write_all(&encode_video(0.9, annexb_config())).unwrap();
+            s.write_all(&encode_video(1.0, h264_unit(0x65, &[0xb8, 0x40])))
+                .unwrap();
+            s.write_all(&encode_video(1.033, h264_unit(0x41, &[0x9a, 0x11])))
+                .unwrap();
+            let acks = read_acks(&mut s, 2);
+            assert_eq!(acks.len(), 2);
+        });
+        let state = Arc::new(Mutex::new(MockState::default()));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(Arc::clone(&state)));
+        let mut cfg = base_cfg();
+        cfg.connect = addr.to_string();
+        cfg.seconds = Some(5);
+        cfg.read_timeout_ms = 50;
+        cfg.decoder = DecoderKind::Native;
+        cfg.profile_latency = true;
+        let summary = run_session_with_factory(&cfg, factory).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(summary.stats.video_rx, 3);
+        assert_eq!(summary.stats.video_decoded, 2);
+        let latency = summary.latency.as_ref().expect("latency summary");
+        assert_eq!(latency.frames, 2);
+        assert_eq!(latency.epochs, 1);
+        assert_eq!(latency.untraced_outputs, 0);
+        for stage in [
+            VideoStage::RxToEnqueue,
+            VideoStage::QueueWait,
+            VideoStage::WorkerPrep,
+            VideoStage::Decode,
+            VideoStage::RxToDecode,
+        ] {
+            let stage_summary = latency
+                .stage(stage)
+                .unwrap_or_else(|| panic!("missing {stage:?}"));
+            assert_eq!(stage_summary.count, 2, "{stage:?}");
+            assert!(stage_summary.p95_ns >= stage_summary.p50_ns, "{stage:?}");
+            assert!(stage_summary.p99_ns >= stage_summary.p95_ns, "{stage:?}");
+        }
+        for stage in [
+            VideoStage::DecodeToHandoff,
+            VideoStage::SinkWait,
+            VideoStage::Publish,
+            VideoStage::RxToPublish,
+        ] {
+            assert!(latency.stage(stage).is_none(), "{stage:?} should be absent");
+        }
+        assert!(latency.startup.connect_to_first_rx_ns.is_some());
+        assert!(latency.startup.handshake_to_first_rx_ns.is_some());
+        assert!(latency.startup.connect_to_first_decode_ns.is_some());
+        assert!(latency.startup.handshake_to_first_decode_ns.is_some());
+        assert!(latency.startup.connect_to_first_publish_ns.is_none());
+        assert!(latency.startup.handshake_to_first_publish_ns.is_none());
+
+        let text = format_summary(&summary);
+        assert!(text.contains("latency: enabled=1 frames=2 epochs=1\n"));
+        for key in [
+            "rx_to_enqueue",
+            "queue_wait",
+            "worker_prep",
+            "decode",
+            "rx_to_decode",
+        ] {
+            let line = summary_line(&text, &format!("latency_{key}: "));
+            assert!(line.contains("n=2 "), "{line}");
+            for field in ["p50_ms=", "p95_ms=", "p99_ms=", "mean_ms=", "max_ms="] {
+                let start = line
+                    .find(field)
+                    .unwrap_or_else(|| panic!("missing {field} in {line}"));
+                let value = line[start + field.len()..]
+                    .split_whitespace()
+                    .next()
+                    .expect("ms value");
+                assert_ms3_value(value);
+            }
+        }
+        let startup = summary_line(&text, "latency_startup: ");
+        for field in [
+            "connect_to_first_rx_ms=",
+            "handshake_to_first_rx_ms=",
+            "connect_to_first_decode_ms=",
+            "handshake_to_first_decode_ms=",
+        ] {
+            let start = startup
+                .find(field)
+                .unwrap_or_else(|| panic!("missing {field} in {startup}"));
+            let value = startup[start + field.len()..]
+                .split_whitespace()
+                .next()
+                .expect("startup value");
+            assert_ms3_value(value);
+        }
+        assert!(!text.contains("latency_publish:"));
+        assert!(!text.contains("latency_sink_wait:"));
+        assert!(!text.contains("connect_to_first_publish_ms"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn loopback_profile_enabled_shm_records_publish_stages() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shm_name = unique_shm_name("profile");
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            s.write_all(&encode_device()).unwrap();
+            s.write_all(&encode_formats(FLAG_AUDIO_AVAILABLE, &[(64, 48, 30.0)]))
+                .unwrap();
+            let _ = read_handshake(&mut s);
+            s.write_all(&encode_video(0.9, annexb_config())).unwrap();
+            s.write_all(&encode_video(1.0, h264_unit(0x65, &[0xb8, 0x40])))
+                .unwrap();
+            s.write_all(&encode_video(1.033, h264_unit(0x41, &[0x9a, 0x11])))
+                .unwrap();
+            let acks = read_acks(&mut s, 2);
+            assert_eq!(acks.len(), 2);
+            // Keep the connection open until the host's 1 s deadline so the
+            // worker/sink can publish both frames.
+            let mut rbuf = [0u8; 256];
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                match s.read(&mut rbuf) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        let state = Arc::new(Mutex::new(MockState {
+            frame_width: 64,
+            frame_height: 48,
+            ..MockState::default()
+        }));
+        let factory: Arc<dyn DecoderFactory> = Arc::new(MockFactory::new(state));
+        let mut cfg = base_cfg();
+        cfg.connect = addr.to_string();
+        cfg.seconds = Some(1);
+        cfg.read_timeout_ms = 50;
+        cfg.decoder = DecoderKind::Native;
+        cfg.video_sink = VideoSinkMode::Shm;
+        cfg.shm_name = shm_name.clone();
+        cfg.profile_latency = true;
+        let summary = run_session_with_factory(&cfg, factory).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(summary.stop_reason, StopReason::SecondsElapsed);
+        assert_eq!(summary.video_sink_name.as_deref(), Some(shm_name.as_str()));
+        assert_eq!(summary.stats.video_decoded, 2);
+        assert_eq!(summary.stats.video_published, 2);
+        let latency = summary.latency.as_ref().expect("latency summary");
+        assert_eq!(latency.frames, 2);
+        let decode = latency.stage(VideoStage::Decode).expect("decode");
+        assert_eq!(decode.count, 2);
+        let handoff = latency.stage(VideoStage::DecodeToHandoff).expect("handoff");
+        let sink_wait = latency.stage(VideoStage::SinkWait).expect("sink_wait");
+        let publish = latency.stage(VideoStage::Publish).expect("publish");
+        let rx_to_publish = latency
+            .stage(VideoStage::RxToPublish)
+            .expect("rx_to_publish");
+        assert_eq!(publish.count, summary.stats.video_published);
+        assert_eq!(sink_wait.count, publish.count);
+        assert_eq!(rx_to_publish.count, publish.count);
+        assert!(publish.count <= latency.frames);
+        assert!(handoff.count >= publish.count);
+        assert!(handoff.count <= latency.frames);
+        assert!(latency.startup.connect_to_first_publish_ns.is_some());
+        assert!(latency.startup.handshake_to_first_publish_ns.is_some());
+
+        let text = format_summary(&summary);
+        assert!(text.contains("latency_sink_wait: n="));
+        assert!(text.contains("latency_publish: n="));
+        assert!(text.contains("latency_rx_to_publish: n="));
+        assert!(text.contains("connect_to_first_publish_ms="));
+        assert!(text.contains("handshake_to_first_publish_ms="));
+    }
+
+    #[test]
+    fn video_worker_profile_propagates_trace_through_decode_and_handoff() {
+        use crate::queue::PushResult;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (_server_side, _) = listener.accept().unwrap();
+        let (tx, tx_join) = spawn_writer(client);
+        let tx_keep = tx.clone();
+
+        let queue = Arc::new(VideoQueue::new(1024));
+        assert_eq!(
+            queue.push(traced_video_chunk(1.0, h264_unit(0x65, &[0xb8, 0x40]), 1)),
+            PushResult::Pushed
+        );
+        assert_eq!(
+            queue.push(traced_video_chunk(1.033, h264_unit(0x41, &[0x9a, 0x11]), 2)),
+            PushResult::Pushed
+        );
+
+        let state = Arc::new(Mutex::new(MockState {
+            flush_frames: 1,
+            ..MockState::default()
+        }));
+        let decoder: Box<dyn VideoDecoder> = Box::new(MockVideoDecoder {
+            state: Arc::clone(&state),
+        });
+        let shared_stats = Arc::new(Stats::default());
+        let profiler = Arc::new(LatencyProfiler::new(Instant::now()));
+        let decoded_sink = Arc::new(DecodedFrameQueue::new(8));
+        let worker_queue = Arc::clone(&queue);
+        let worker_stats = Arc::clone(&shared_stats);
+        let worker_sink = Arc::clone(&decoded_sink);
+        let worker_profiler = Some(Arc::clone(&profiler));
+        let worker = thread::spawn(move || {
+            video_worker(
+                worker_queue,
+                tx,
+                AckMode::Receive,
+                Codec::H264,
+                decoder,
+                None,
+                worker_stats,
+                Some(worker_sink),
+                None,
+                worker_profiler,
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if shared_stats.snapshot().video_decoded >= 2 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker did not decode expected frames"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        queue.close();
+        assert!(worker.join().unwrap().is_ok());
+        tx_keep.close();
+        assert!(tx_join.join().is_ok());
+
+        let snapshot = shared_stats.snapshot();
+        assert_eq!(snapshot.video_decoded, 3, "2 normal + 1 flush frame");
+        assert_eq!(state.lock().unwrap().decode_calls, vec![1.0, 1.033]);
+        assert_eq!(state.lock().unwrap().flush_calls, 1);
+        let summary = profiler.finish();
+        assert_eq!(summary.frames, 2);
+        assert_eq!(summary.epochs, 1);
+        for stage in [
+            VideoStage::RxToEnqueue,
+            VideoStage::QueueWait,
+            VideoStage::WorkerPrep,
+            VideoStage::Decode,
+            VideoStage::DecodeToHandoff,
+            VideoStage::RxToDecode,
+        ] {
+            assert_eq!(
+                summary.stage(stage).map_or(0, |stage| stage.count),
+                2,
+                "{stage:?}"
+            );
+        }
+        for stage in [
+            VideoStage::SinkWait,
+            VideoStage::Publish,
+            VideoStage::RxToPublish,
+        ] {
+            assert!(summary.stage(stage).is_none(), "{stage:?}");
+        }
+        let mut delivered = Vec::new();
+        for _ in 0..3 {
+            delivered.push(
+                decoded_sink
+                    .pop(Duration::from_millis(10))
+                    .expect("delivered frame"),
+            );
+        }
+        decoded_sink.close();
+        assert!(decoded_sink.pop(Duration::from_millis(5)).is_none());
+        assert_eq!(delivered.iter().filter(|f| f.trace.is_some()).count(), 2);
+        assert!(delivered
+            .iter()
+            .filter_map(|f| f.trace)
+            .all(|trace| trace.handoff_at.is_some() && trace.decode_done_at.is_some()));
+    }
+
+    #[test]
+    fn video_worker_profile_decode_error_records_no_sample_and_still_merges() {
+        use crate::queue::PushResult;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (_server_side, _) = listener.accept().unwrap();
+        let (tx, tx_join) = spawn_writer(client);
+        let tx_keep = tx.clone();
+
+        let queue = Arc::new(VideoQueue::new(1024));
+        assert_eq!(
+            queue.push(traced_video_chunk(1.0, h264_unit(0x65, &[0xb8, 0x40]), 1)),
+            PushResult::Pushed
+        );
+        assert_eq!(
+            queue.push(traced_video_chunk(1.1, h264_unit(0x41, &[0x9a, 0x11]), 2)),
+            PushResult::Pushed
+        );
+        let state = Arc::new(Mutex::new(MockState {
+            fail_pts: Some(1.1),
+            ..MockState::default()
+        }));
+        let decoder: Box<dyn VideoDecoder> = Box::new(MockVideoDecoder {
+            state: Arc::clone(&state),
+        });
+        let shared_stats = Arc::new(Stats::default());
+        let profiler = Arc::new(LatencyProfiler::new(Instant::now()));
+        let worker_queue = Arc::clone(&queue);
+        let worker_stats = Arc::clone(&shared_stats);
+        let worker_profiler = Some(Arc::clone(&profiler));
+        let worker = thread::spawn(move || {
+            video_worker(
+                worker_queue,
+                tx,
+                AckMode::Receive,
+                Codec::H264,
+                decoder,
+                None,
+                worker_stats,
+                None,
+                None,
+                worker_profiler,
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = shared_stats.snapshot();
+            let calls = state.lock().unwrap().decode_calls.len();
+            if snapshot.video_decoded >= 1 && snapshot.video_decode_errors >= 1 && calls >= 2 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker did not finish the failing decode"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        queue.close();
+        assert!(worker.join().unwrap().is_ok());
+        tx_keep.close();
+        assert!(tx_join.join().is_ok());
+
+        let snapshot = shared_stats.snapshot();
+        assert_eq!(state.lock().unwrap().decode_calls, vec![1.0, 1.1]);
+        assert_eq!(snapshot.video_decoded, 1);
+        assert_eq!(snapshot.video_decode_errors, 1);
+        let summary = profiler.finish();
+        assert_eq!(summary.frames, 1, "failed decode adds no sample");
+        assert_eq!(summary.epochs, 1);
+        assert_eq!(
+            summary.stage(VideoStage::Decode).map(|stage| stage.count),
+            Some(1)
+        );
+        assert_eq!(
+            summary
+                .stage(VideoStage::RxToDecode)
+                .map(|stage| stage.count),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn deliver_decoded_frames_records_handoff_only_for_pushed_frames() {
+        let stats = Stats::default();
+        let sink = Arc::new(DecodedFrameQueue::new(1));
+        let now = Instant::now();
+        let make_frame = |pts_seconds: f32, id: u64| {
+            let mut trace = FrameTrace::new(id, now, now);
+            trace.decode_started_at = now;
+            trace.decode_done_at = Some(now);
+            DecodedVideoFrame {
+                pts_seconds,
+                received_at: now,
+                width: 2,
+                height: 2,
+                format: PixelFormat::Nv12,
+                data: vec![0; 6],
+                trace: Some(trace),
+            }
+        };
+        let profiler = Arc::new(LatencyProfiler::new(now));
+        let mut latency = LatencyThread::new(Some(Arc::clone(&profiler)));
+        deliver_decoded_frames(
+            vec![make_frame(1.0, 1), make_frame(2.0, 2)],
+            Some(&sink),
+            &stats,
+            latency.local_mut(),
+        );
+        latency.merge_now();
+        assert_eq!(stats.snapshot().video_dropped_sink, 1);
+        let summary = profiler.finish();
+        assert_eq!(summary.frames, 0);
+        assert_eq!(
+            summary
+                .stage(VideoStage::DecodeToHandoff)
+                .map(|stage| stage.count),
+            Some(1)
+        );
+        let delivered = sink.pop(Duration::from_millis(10)).expect("pushed frame");
+        assert_eq!(delivered.pts_seconds, 1.0);
+        assert!(delivered.trace.and_then(|trace| trace.handoff_at).is_some());
+        sink.close();
     }
 }

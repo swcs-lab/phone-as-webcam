@@ -13,9 +13,12 @@ use std::{
     },
 };
 
-use crate::media::{
-    AccessUnitInfo,
-    AccessUnitKind,
+use crate::{
+    latency::FrameTrace,
+    media::{
+        AccessUnitInfo,
+        AccessUnitKind,
+    },
 };
 
 /// A compressed `0x08` access unit waiting for the video worker.
@@ -25,6 +28,8 @@ pub struct VideoChunk {
     pub data: Vec<u8>,
     pub info: AccessUnitInfo,
     pub received_at: Instant,
+    /// Per-frame latency trace (only set when `--profile-latency` is enabled).
+    pub trace: Option<FrameTrace>,
 }
 
 /// Work item consumed by the video worker.
@@ -317,6 +322,7 @@ mod tests {
             data: vec![0u8; len],
             info: AccessUnitInfo::simple(kind),
             received_at: Instant::now(),
+            trace: None,
         }
     }
 

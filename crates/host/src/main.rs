@@ -33,6 +33,10 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => failure_exit(&err),
         },
+        Ok(CliCommand::Doctor(options)) => {
+            let code = phone_as_webcam_host::run_doctor_cli(&options);
+            ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(1))
+        }
         Ok(CliCommand::Direct(cfg)) => match run_session(&cfg) {
             Ok(_) => ExitCode::SUCCESS,
             Err(err) => failure_exit(&err),
