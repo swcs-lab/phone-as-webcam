@@ -76,7 +76,7 @@ public:
     HRESULT Initialize(IMFAttributes* activateAttributes);
 
 private:
-    enum class SourceState { Stopped, Started, Shutdown };
+    enum class SourceState { Stopped, Started, Paused, Shutdown };
     HRESULT CheckShutdownLocked() const;
 
     std::atomic<ULONG> refCount_{1};

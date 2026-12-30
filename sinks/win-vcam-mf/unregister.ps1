@@ -4,7 +4,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $registrarName = 'phone-as-webcam-vcam-mf.exe'
-$installDir = Join-Path $env:ProgramFiles 'phone-as-webcam'
+$programFiles = if (-not [string]::IsNullOrWhiteSpace($env:ProgramW6432)) {
+    $env:ProgramW6432
+} else {
+    $env:ProgramFiles
+}
+$installDir = Join-Path $programFiles 'phone-as-webcam'
 $ipcParent = Join-Path $env:ProgramData 'phone-as-webcam'
 $ipcDir = Join-Path $ipcParent 'shm'
 $comClsidKey = 'HKLM\Software\Classes\CLSID\{6D8E2A4C-1F5B-4A7E-9C3D-2B8F1E7A5C90}'

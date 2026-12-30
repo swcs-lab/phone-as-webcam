@@ -603,6 +603,42 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(got70);
     CHECK(std::abs(frame.MeanUv() - 200.0) <= 2.0);
 
+    // FrameServer can pause a live source when a consumer stops reading; pause
+    // must succeed and a subsequent Start() must resume cleanly.
+    CHECK_HR(source->Pause());
+    CHECK(PullEvent(source, MESourcePaused));
+    MF_STREAM_STATE pausedState = MF_STREAM_STATE_STOPPED;
+    CHECK_HR(stream->GetStreamState(&pausedState));
+    CHECK(pausedState == MF_STREAM_STATE_PAUSED);
+    CHECK(stream->RequestSample(nullptr) == MF_E_MEDIA_SOURCE_WRONGSTATE);
+    CHECK_HR(source->Start(pd, nullptr, &startPos));
+    CHECK(PullEvent(source, MENewStream));
+    CHECK(PullEvent(source, MESourceStarted));
+    CHECK(PullEvent(stream, MEStreamStarted));
+
+    // FrameServer can also reuse the same source instance for a new client
+    // without an explicit Stop() from the previous consumer; Start() while
+    // already running must restart the stream instead of failing with
+    // MF_E_INVALID_STATE_TRANSITION.
+    CHECK_HR(source->Start(pd, nullptr, &startPos));
+    CHECK(PullEvent(source, MENewStream));
+    CHECK(PullEvent(source, MESourceStarted));
+    CHECK(PullEvent(stream, MEStreamStarted));
+    MF_STREAM_STATE runningState = MF_STREAM_STATE_STOPPED;
+    CHECK_HR(stream->GetStreamState(&runningState));
+    CHECK(runningState == MF_STREAM_STATE_RUNNING);
+    bool reopened70 = false;
+    const auto reopenFrameDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < reopenFrameDeadline) {
+        CHECK_HR(ReadSampleFrame(stream, 640, 480, nullptr, &frame));
+        if (std::abs(frame.MeanY() - 70.0) <= 3.0 && std::abs(frame.MeanUv() - 200.0) <= 3.0) {
+            reopened70 = true;
+            break;
+        }
+        Sleep(20);
+    }
+    CHECK(reopened70);
+
     // A paused stream must reject allocator exchange (guards the active
     // allocator against release while still referenced).
     CHECK_HR(stream->SetStreamState(MF_STREAM_STATE_PAUSED));

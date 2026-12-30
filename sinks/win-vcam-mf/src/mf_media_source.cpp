@@ -304,7 +304,21 @@ HRESULT STDMETHODCALLTYPE MfVcamMediaSource::Start(IMFPresentationDescriptor* pP
     if (pvarStartPosition->vt != VT_EMPTY && pvarStartPosition->vt != VT_I8) {
         return MF_E_UNSUPPORTED_TIME_FORMAT;
     }
-    if (state_ != SourceState::Stopped) {
+    // FrameServer may reuse the same media source instance for a new client
+    // without calling Stop() after the previous client disconnects. Treat a
+    // new Start() while already started/paused as a fresh client session:
+    // stop the existing stream silently and deselect it so the normal start
+    // path below can select and start it again.
+    if (state_ == SourceState::Started || state_ == SourceState::Paused) {
+        const HRESULT stop_hr = stream_->Stop(false);
+        if (FAILED(stop_hr)) {
+            return stop_hr;
+        }
+        if (presentationDescriptor_ != nullptr) {
+            (void)presentationDescriptor_->DeselectStream(0);
+        }
+        state_ = SourceState::Stopped;
+    } else if (state_ != SourceState::Stopped) {
         return MF_E_INVALID_STATE_TRANSITION;
     }
     DWORD count = 0;
@@ -394,7 +408,7 @@ HRESULT STDMETHODCALLTYPE MfVcamMediaSource::Stop() {
     if (FAILED(shutdown)) {
         return shutdown;
     }
-    if (state_ != SourceState::Started) {
+    if (state_ != SourceState::Started && state_ != SourceState::Paused) {
         return MF_E_INVALID_STATE_TRANSITION;
     }
     state_ = SourceState::Stopped;
@@ -421,8 +435,23 @@ HRESULT STDMETHODCALLTYPE MfVcamMediaSource::Pause() {
     if (FAILED(shutdown)) {
         return shutdown;
     }
-    // Live camera source: pause is not supported.
-    return MF_E_INVALID_STATE_TRANSITION;
+    // Live camera source: pause is supported by pausing the stream. FrameServer
+    // may pause a camera when a consumer temporarily stops reading.
+    if (state_ == SourceState::Paused) {
+        return S_OK;
+    }
+    if (state_ != SourceState::Started) {
+        return MF_E_INVALID_STATE_TRANSITION;
+    }
+    HRESULT hr = stream_->SetStreamState(MF_STREAM_STATE_PAUSED);
+    if (FAILED(hr)) {
+        return hr;
+    }
+    state_ = SourceState::Paused;
+    if (eventQueue_ != nullptr) {
+        hr = eventQueue_->QueueEventParamVar(MESourcePaused, GUID_NULL, S_OK, nullptr);
+    }
+    return hr;
 }
 
 HRESULT STDMETHODCALLTYPE MfVcamMediaSource::Shutdown() {

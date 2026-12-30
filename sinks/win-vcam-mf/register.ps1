@@ -9,7 +9,15 @@ $binDir = Join-Path $root 'build\bin'
 $registrarName = 'phone-as-webcam-vcam-mf.exe'
 $dllName = 'phone_as_webcam_mf_vcam.dll'
 $readerName = 'mf-vcam-reader.exe'
-$installDir = Join-Path $env:ProgramFiles 'phone-as-webcam'
+# The virtual-camera DLL is x64 and always belongs in the 64-bit Program Files
+# directory. Prefer ProgramW6432 so the script behaves the same from a 32-bit
+# PowerShell process (where $env:ProgramFiles points at Program Files (x86)).
+$programFiles = if (-not [string]::IsNullOrWhiteSpace($env:ProgramW6432)) {
+    $env:ProgramW6432
+} else {
+    $env:ProgramFiles
+}
+$installDir = Join-Path $programFiles 'phone-as-webcam'
 $ipcParent = Join-Path $env:ProgramData 'phone-as-webcam'
 $ipcDir = Join-Path $ipcParent 'shm'
 

@@ -95,12 +95,14 @@ protocol as the primary SHM:
   `IMFMediaBuffer::Lock`), sets `MFGetSystemTime()` timestamps, 333333 (100 ns)
   duration, `MFSampleExtension_CleanPoint`, optional `MFSampleExtension_Token`,
   and queues `MEMediaSample`.
-- **Lifecycle**: `Start` accepts only state Stopped and a single selected stream
-  with a supported NV12 media type, starts the stream (`MEStreamStarted` on the
-  stream queue), queues `MENewStream` on the source queue, then queues
-  `MESourceStarted`. `Stop` (only from Started) stops/deselects the stream
-  (`MEStreamStopped`, closes the cross-session reader lock), queues
-  `MESourceStopped`. `Pause` returns `MF_E_INVALID_STATE_TRANSITION`.
+- **Lifecycle**: `Start` accepts Stopped, and also tolerates FrameServer
+  reusing the same source instance for a new client while Started/Paused: it
+  silently stops/deselects the previous stream and restarts cleanly with fresh
+  `MEStreamStarted`, `MENewStream`, and `MESourceStarted` events instead of
+  failing with `MF_E_INVALID_STATE_TRANSITION`. `Pause` pauses the stream
+  (queues `MESourcePaused`); a following `Start` resumes it. `Stop` accepts
+  Started/Paused, stops/deselects the stream, closes the cross-session reader
+  lock, and queues `MEStreamStopped` then `MESourceStopped`.
   `RequestSample` while not running returns `MF_E_MEDIA_SOURCE_WRONGSTATE`.
   `Shutdown` releases resources and unblocks pending `GetEvent` calls with
   `MF_E_SHUTDOWN`. Event-generator methods snapshot the queue pointer under
@@ -198,8 +200,10 @@ and the IPC directory. It does not touch the legacy DirectShow filter in
 - In-process `mf-vcam-selftest.exe`: PASS (black 640x480 `meanY=16.00`,
   `meanUV=128.00`; live quadrants TL=50/TR=100/BL=150/BR=200 and UV=120 exact
   after scaling from 1280x720; token propagated; stop released the lock;
-  restart and host restart delivered new frames; `Shutdown` unblocked a thread
-  waiting in `GetEvent` with `MF_E_SHUTDOWN`).
+  restart and host restart delivered new frames; 2026-12-30: Pause + Start
+  resume and a second Start while already running without Stop restarts the
+  stream cleanly; `Shutdown` unblocked a thread waiting in `GetEvent` with
+  `MF_E_SHUTDOWN`).
 - Registered camera enumerates as `phone-as-webcam (Windows Virtual Camera)`
   in `MFEnumDeviceSources` and in DirectShow (`ffmpeg -f dshow -list_devices`).
 - `mf-vcam-reader.exe` (FrameServer + `MFCreateSourceReaderFromMediaSource`):
