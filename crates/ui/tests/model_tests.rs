@@ -19,6 +19,9 @@ use phone_as_webcam_host::{
     BatteryLevel,
     ControlCommand,
     DecoderKind,
+    DoctorCheck,
+    DoctorReport,
+    DoctorStatus,
     PhoneBattery,
     SelectedFormat,
     UiAudioStatus,
@@ -31,7 +34,10 @@ use phone_as_webcam_proto::{
     FormatEntry,
 };
 use phone_as_webcam_sinks::AudioDeviceInfo;
-use phone_as_webcam_ui::model::*;
+use phone_as_webcam_ui::{
+    model::*,
+    shell::*,
+};
 
 fn device(name: &str, is_default: bool) -> AudioDeviceInfo {
     AudioDeviceInfo {
@@ -919,4 +925,622 @@ fn saved_devices_round_trip_upsert_and_labels() {
         uid: None,
     }])
     .is_empty());
+}
+
+fn advertised(width: u32, height: u32, fps: f32) -> FormatEntry {
+    FormatEntry::new(width, height, fps)
+}
+
+#[test]
+fn resolutions_group_dedupe_order_and_skip_invalid() {
+    let formats = vec![
+        advertised(640, 480, 30.0),
+        advertised(1280, 720, 30.0),
+        advertised(1280, 720, 60.0),
+        advertised(1280, 720, 59.98), // within tolerance of 60
+        advertised(1920, 1080, 30.0),
+        advertised(1920, 1080, 29.97),
+        advertised(1920, 1080, 24.0),
+        advertised(0, 720, 30.0),
+        advertised(1280, 0, 30.0),
+        advertised(1280, 720, f32::NAN),
+        advertised(1280, 720, 0.0),
+        advertised(1280, 720, -30.0),
+    ];
+    let grouped = resolutions(&formats);
+    assert_eq!(
+        grouped,
+        vec![
+            Resolution {
+                width: 1920,
+                height: 1080
+            },
+            Resolution {
+                width: 1280,
+                height: 720
+            },
+            Resolution {
+                width: 640,
+                height: 480
+            },
+        ]
+    );
+    assert_eq!(grouped[1].label(), "1280x720");
+    assert_eq!(Resolution::parse("1280x720"), Some(grouped[1]));
+    assert_eq!(Resolution::parse("1280*720"), None);
+
+    assert_eq!(fps_for(&formats, 1280, 720), vec![60.0, 30.0]);
+    assert_eq!(fps_for(&formats, 1920, 1080), vec![30.0, 24.0]);
+    assert!(fps_for(&formats, 0, 720).is_empty());
+    assert!(fps_for(&formats, 800, 600).is_empty());
+}
+
+#[test]
+fn format_cascade_keeps_or_falls_back_to_nearest_advertised_fps() {
+    let formats = vec![
+        advertised(640, 480, 30.0),
+        advertised(1280, 720, 30.0),
+        advertised(1280, 720, 60.0),
+        advertised(1920, 1080, 24.0),
+        advertised(1920, 1080, 30.0),
+    ];
+    let resolution = Resolution {
+        width: 1920,
+        height: 1080,
+    };
+    // Keeps the previously selected fps when advertised.
+    assert_eq!(
+        resolve_format(&formats, resolution, 30.0),
+        Some(advertised(1920, 1080, 30.0))
+    );
+    // Falls back to the nearest advertised rate (ties toward the higher one).
+    assert_eq!(
+        resolve_format(&formats, resolution, 60.0),
+        Some(advertised(1920, 1080, 30.0))
+    );
+    let tie = vec![advertised(640, 480, 20.0), advertised(640, 480, 40.0)];
+    assert_eq!(
+        resolve_format(
+            &tie,
+            Resolution {
+                width: 640,
+                height: 480
+            },
+            30.0
+        ),
+        Some(advertised(640, 480, 40.0))
+    );
+    assert_eq!(
+        resolve_format(
+            &tie,
+            Resolution {
+                width: 640,
+                height: 480
+            },
+            25.0
+        ),
+        Some(advertised(640, 480, 20.0))
+    );
+    // Non-finite preference picks the highest advertised rate; missing pair is None.
+    assert_eq!(
+        resolve_format(
+            &tie,
+            Resolution {
+                width: 640,
+                height: 480
+            },
+            f32::NAN
+        ),
+        Some(advertised(640, 480, 40.0))
+    );
+    assert_eq!(
+        resolve_format(
+            &formats,
+            Resolution {
+                width: 800,
+                height: 600
+            },
+            30.0
+        ),
+        None
+    );
+    assert_eq!(
+        resolve_format(
+            &[],
+            Resolution {
+                width: 1280,
+                height: 720
+            },
+            30.0
+        ),
+        None
+    );
+}
+
+#[test]
+fn dropdown_state_follows_active_selection_and_falls_back() {
+    let formats = vec![
+        advertised(640, 480, 30.0),
+        advertised(1280, 720, 30.0),
+        advertised(1280, 720, 60.0),
+    ];
+    let selected = SelectedInfo {
+        width: 1280,
+        height: 720,
+        fps: 60.0,
+        codec_raw: 1,
+        audio_enable: true,
+    };
+    let res = current_resolution(&formats, Some(&selected));
+    assert_eq!(
+        res,
+        Some(Resolution {
+            width: 1280,
+            height: 720
+        })
+    );
+    assert_eq!(
+        current_fps(&formats, Some(&selected), res.unwrap()),
+        Some(60.0)
+    );
+
+    // Active resolution gone after a refreshed 0x0a list: fall back to the
+    // first advertised resolution and its resolved nearest fps.
+    let refreshed = vec![advertised(640, 480, 30.0)];
+    let res = current_resolution(&refreshed, Some(&selected));
+    assert_eq!(
+        res,
+        Some(Resolution {
+            width: 640,
+            height: 480
+        })
+    );
+    assert_eq!(
+        current_fps(&refreshed, Some(&selected), res.unwrap()),
+        Some(30.0)
+    );
+
+    // No selected format yet still shows the first advertised resolution and
+    // its highest rate.
+    let res = current_resolution(&formats, None);
+    assert_eq!(
+        res,
+        Some(Resolution {
+            width: 1280,
+            height: 720
+        })
+    );
+    assert_eq!(current_fps(&formats, None, res.unwrap()), Some(60.0));
+
+    assert_eq!(current_resolution(&[], None), None);
+    assert_eq!(current_resolution(&[], Some(&selected)), None);
+}
+
+#[test]
+fn shell_settings_defaults_roundtrip_and_corrupt_fallback() {
+    let defaults = ShellSettings::default();
+    assert_eq!(defaults.close_behavior, CloseBehavior::HideToTray);
+    assert_eq!(
+        defaults.hotkeys.get(HotkeyAction::ShowHideWindow),
+        Some("ctrl+alt+w")
+    );
+    assert_eq!(
+        defaults.hotkeys.get(HotkeyAction::ToggleStreaming),
+        Some("ctrl+alt+s")
+    );
+    assert_eq!(
+        defaults.hotkeys.get(HotkeyAction::ToggleMic),
+        Some("ctrl+alt+m")
+    );
+
+    let mut settings = ShellSettings {
+        close_behavior: CloseBehavior::QuitApplication,
+        ..ShellSettings::default()
+    };
+    settings
+        .hotkeys
+        .assign_normalized(
+            HotkeyAction::ToggleMic,
+            Some(normalize_hotkey("Win+Shift+M").unwrap()),
+        )
+        .unwrap();
+    settings
+        .hotkeys
+        .set_raw(HotkeyAction::ToggleStreaming, None);
+    let text = settings.serialize();
+    let round_trip = ShellSettings::parse(&text);
+    assert_eq!(round_trip, settings);
+    assert!(text.contains("close=quit"));
+    assert!(text.contains("toggle_streaming=\n"));
+
+    // Garbage and invalid values fall back safely instead of failing.
+    let corrupt =
+        "close=explode\nshow_hide=notakey\ntoggle_streaming=w\ntoggle_mic=shift+a\nunknown=1\n";
+    let parsed = ShellSettings::parse(corrupt);
+    assert_eq!(parsed.close_behavior, CloseBehavior::HideToTray);
+    assert_eq!(
+        parsed.hotkeys,
+        phone_as_webcam_ui::shell::HotkeyBindings::default()
+    );
+
+    // A corrupt close value keeps the default while valid hotkeys survive.
+    let partial = ShellSettings::parse("close=maybe\nshow_hide=ctrl+shift+h\n");
+    assert_eq!(partial.close_behavior, CloseBehavior::HideToTray);
+    assert_eq!(
+        partial.hotkeys.get(HotkeyAction::ShowHideWindow),
+        Some("ctrl+shift+h")
+    );
+
+    // Colliding bindings are resolved deterministically (first action wins).
+    let colliding = ShellSettings::parse("show_hide=ctrl+alt+k\ntoggle_streaming=ctrl+alt+k\n");
+    assert_eq!(
+        colliding.hotkeys.get(HotkeyAction::ShowHideWindow),
+        Some("ctrl+alt+k")
+    );
+    assert_eq!(colliding.hotkeys.get(HotkeyAction::ToggleStreaming), None);
+}
+
+#[test]
+fn hotkey_validation_conflict_and_capture() {
+    assert_eq!(normalize_hotkey("Ctrl+Alt+W").unwrap(), "ctrl+alt+w");
+    assert_eq!(normalize_hotkey(" win+shift+m ").unwrap(), "shift+win+m");
+    assert_eq!(normalize_hotkey("F10").unwrap(), "f10");
+    assert_eq!(hotkey_label("ctrl+alt+w"), "Ctrl+Alt+W");
+    assert!(normalize_hotkey("").is_err());
+    assert!(normalize_hotkey("notakey").is_err());
+    assert!(normalize_hotkey("w").is_err(), "bare typing key refused");
+    assert!(normalize_hotkey("shift+a").is_err(), "Shift alone refused");
+
+    let mut bindings = HotkeyBindings::default();
+    let conflict = bindings
+        .assign_normalized(
+            HotkeyAction::ToggleMic,
+            Some(normalize_hotkey("ctrl+alt+w").unwrap()),
+        )
+        .unwrap_err();
+    assert!(conflict.contains("Show / hide window"), "{conflict}");
+    assert_eq!(
+        bindings.get(HotkeyAction::ToggleMic),
+        Some("ctrl+alt+m"),
+        "failed conflict leaves the old binding intact"
+    );
+    bindings
+        .assign_normalized(HotkeyAction::ToggleMic, None)
+        .unwrap();
+    assert_eq!(bindings.get(HotkeyAction::ToggleMic), None);
+
+    let modifiers = nsh_core::keymap::Modifiers {
+        ctrl: true,
+        alt: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        hotkey_from_key_event("KeyW", "w", &modifiers).as_deref(),
+        Some("ctrl+alt+w")
+    );
+    assert_eq!(
+        hotkey_from_key_event("F5", "F5", &nsh_core::keymap::Modifiers::default()).as_deref(),
+        Some("f5")
+    );
+    assert_eq!(
+        hotkey_from_key_event("KeyA", "a", &nsh_core::keymap::Modifiers::default()),
+        None,
+        "unmodified letter is not a global hotkey"
+    );
+    assert_eq!(
+        hotkey_from_key_event("ControlLeft", "Control", &modifiers),
+        None,
+        "modifier-only press is ignored"
+    );
+    let alt_gr = nsh_core::keymap::Modifiers {
+        ctrl: true,
+        alt: true,
+        alt_graph: true,
+        ..Default::default()
+    };
+    assert_eq!(hotkey_from_key_event("KeyQ", "@", &alt_gr), None);
+}
+
+fn shell_state(phase: UiPhase, active: bool) -> ShellState {
+    ShellState {
+        phase,
+        active,
+        stopping: false,
+        endpoint: "192.168.1.8:4699".to_owned(),
+        peer_name: Some("Pixel 7".to_owned()),
+        selected_label: Some("1280x720 @ 30".to_owned()),
+        mic_on: true,
+        mic_available: active && matches!(phase, UiPhase::Connected | UiPhase::Streaming),
+        saved_devices: Vec::new(),
+        window_visible: true,
+        last_error: None,
+    }
+}
+
+#[test]
+fn tray_model_maps_live_state_and_enabled_actions() {
+    let hotkeys = HotkeyBindings::default();
+    let idle = shell_state(UiPhase::Idle, false);
+    let idle_model = tray_model(&idle, &hotkeys);
+    assert!(
+        idle_model.tooltip.contains("Idle"),
+        "{}",
+        idle_model.tooltip
+    );
+    assert!(idle_model.tooltip.len() <= TRAY_TOOLTIP_MAX_UTF16 * 4);
+    assert!(idle_model.tooltip.contains("Mic on"));
+    let idle_entry = |label: &str| {
+        idle_model
+            .entries
+            .iter()
+            .any(|entry| matches!(entry, TrayEntry::Action { label: l, .. } if l == label))
+    };
+    assert!(idle_entry("Hide window"));
+    assert!(idle_entry("Start streaming"));
+    assert!(idle_entry("Mute microphone"));
+    assert!(idle_entry("Quit"));
+    let mic_entry = idle_model.entries.iter().find_map(|entry| match entry {
+        TrayEntry::Action {
+            label,
+            action: action @ ShellAction::ToggleMic { .. },
+            enabled,
+            ..
+        } if label == "Mute microphone" => Some((*enabled, action.clone())),
+        _ => None,
+    });
+    let (mic_enabled, mic_action) = mic_entry.unwrap();
+    assert!(!mic_enabled, "mic is disabled while idle");
+    assert!(!action_enabled(&idle, &mic_action));
+
+    let mut streaming = shell_state(UiPhase::Streaming, true);
+    streaming.window_visible = false;
+    streaming.mic_on = false;
+    let model = tray_model(&streaming, &hotkeys);
+    assert!(model.status.contains("phone-as-webcam"));
+    assert!(model.status.contains("Streaming"));
+    assert!(model.status.contains("Pixel 7"));
+    assert!(model.status.contains("1280x720 @ 30"));
+    let entries = |label: &str| {
+        model
+            .entries
+            .iter()
+            .any(|entry| matches!(entry, TrayEntry::Action { label: l, .. } if l == label))
+    };
+    assert!(entries("Show window"));
+    assert!(entries("Stop streaming"));
+    assert!(entries("Unmute microphone"));
+    let stop = model.entries.iter().find_map(|entry| match entry {
+        TrayEntry::Action {
+            label,
+            action,
+            enabled,
+            shortcut,
+        } if label == "Stop streaming" => Some((*enabled, action.clone(), shortcut.clone())),
+        _ => None,
+    });
+    let (enabled, action, shortcut) = stop.unwrap();
+    assert!(enabled);
+    assert!(action_enabled(&streaming, &action));
+    assert_eq!(shortcut.as_deref(), Some("ctrl+alt+s"));
+
+    // Stopping disables streaming/mic toggles and never double-dispatches.
+    let mut stopping = streaming.clone();
+    stopping.stopping = true;
+    let action = ShellAction::ToggleStreaming { device_id: None };
+    assert!(!action_enabled(&stopping, &action));
+    let stop_model = tray_model(&stopping, &hotkeys);
+    assert!(stop_model.status.contains("stopping"));
+    assert!(stop_model.tooltip.contains("stopping"));
+    assert!(matches!(
+        stop_model.entries.get(3),
+        Some(TrayEntry::Action { label, enabled: false, .. }) if label == "Stopping…"
+    ));
+
+    // Errors and long names are surfaced safely within the tooltip limit.
+    let mut error_state = shell_state(UiPhase::Error, false);
+    error_state.last_error = Some("connection timed out".to_owned());
+    error_state.peer_name = Some("x".repeat(300));
+    let error_model = tray_model(&error_state, &hotkeys);
+    assert!(error_model.status.contains("error: connection timed out"));
+    assert!(error_model.tooltip.encode_utf16().count() <= TRAY_TOOLTIP_MAX_UTF16);
+}
+
+#[test]
+fn tray_model_includes_saved_device_selection_when_idle() {
+    let hotkeys = HotkeyBindings::default();
+    let mut state = shell_state(UiPhase::Idle, false);
+    state.saved_devices = vec![
+        SavedDevice {
+            endpoint: "192.168.1.8:4699".to_owned(),
+            name: Some("Pixel 7".to_owned()),
+            uid: None,
+        },
+        SavedDevice {
+            endpoint: "192.168.1.9:4699".to_owned(),
+            name: None,
+            uid: None,
+        },
+    ];
+    let model = tray_model(&state, &hotkeys);
+    let devices = model.entries.iter().find_map(|entry| match entry {
+        TrayEntry::Submenu {
+            label,
+            enabled,
+            entries,
+        } if label == "Devices" => Some((*enabled, entries.clone())),
+        _ => None,
+    });
+    let (enabled, entries) = devices.expect("devices submenu");
+    assert!(enabled);
+    assert_eq!(entries.len(), 2);
+    let first = entries.first().unwrap();
+    match first {
+        TrayEntry::Action {
+            label,
+            action,
+            enabled,
+            ..
+        } => {
+            assert_eq!(label, "Pixel 7 — 192.168.1.8:4699");
+            assert!(*enabled);
+            assert_eq!(
+                action,
+                &ShellAction::ConnectSaved {
+                    device_id: None,
+                    endpoint: "192.168.1.8:4699".to_owned(),
+                }
+            );
+        }
+        other => panic!("expected action, got {other:?}"),
+    }
+
+    // While a session is active the saved-device list is disabled, and an
+    // active device action is not enabled.
+    state.active = true;
+    state.phase = UiPhase::Streaming;
+    let active_model = tray_model(&state, &hotkeys);
+    assert!(active_model.entries.iter().any(|entry| matches!(
+        entry,
+        TrayEntry::Submenu { label, enabled: false, .. } if label == "Devices"
+    )));
+    assert!(!action_enabled(
+        &state,
+        &ShellAction::ConnectSaved {
+            device_id: None,
+            endpoint: "192.168.1.9:4699".to_owned(),
+        }
+    ));
+}
+
+#[test]
+fn utf16_truncation_preserves_boundaries() {
+    assert_eq!(truncate_utf16("hello", 10), "hello");
+    assert_eq!(truncate_utf16("hello world", 8), "hello w…");
+    assert!(truncate_utf16(&"😀".repeat(10), 5).encode_utf16().count() <= 5);
+    assert_eq!(truncate_utf16("abc", 0), "");
+}
+
+fn doctor_check(
+    label: &str,
+    status: DoctorStatus,
+    detail: &str,
+    fix: Option<&str>,
+    fixed: bool,
+) -> DoctorCheck {
+    DoctorCheck {
+        label: label.to_owned(),
+        status,
+        detail: detail.to_owned(),
+        fix: fix.map(str::to_owned),
+        fixed,
+    }
+}
+
+#[test]
+fn doctor_summary_and_activity_messages() {
+    let clean = DoctorReport {
+        checks: vec![doctor_check(
+            "Windows build",
+            DoctorStatus::Ok,
+            "Windows 11",
+            None,
+            false,
+        )],
+    };
+    assert_eq!(doctor_summary(&clean), "No issues found");
+    assert_eq!(
+        doctor_activity_message(&clean, false),
+        "Camera doctor: no issues found"
+    );
+    assert_eq!(
+        doctor_activity_message(&clean, true),
+        "Camera doctor: repair ran — no issues found"
+    );
+
+    let repaired = DoctorReport {
+        checks: vec![doctor_check(
+            "Per-user virtual camera registration",
+            DoctorStatus::Ok,
+            "visible — re-registered by --fix",
+            None,
+            true,
+        )],
+    };
+    assert_eq!(
+        doctor_activity_message(&repaired, true),
+        "Camera doctor: virtual camera re-registered — no issues found"
+    );
+
+    let mixed = DoctorReport {
+        checks: vec![
+            doctor_check("Windows build", DoctorStatus::Ok, "Windows 11", None, false),
+            doctor_check(
+                "COM registration",
+                DoctorStatus::Fail,
+                "missing",
+                Some("Run register.ps1"),
+                false,
+            ),
+            doctor_check(
+                "Legacy DirectShow camera",
+                DoctorStatus::Warn,
+                "registered",
+                None,
+                false,
+            ),
+        ],
+    };
+    assert_eq!(doctor_summary(&mixed), "1 issue(s), 1 warning(s)");
+    assert_eq!(
+        doctor_activity_message(&mixed, false),
+        "Camera doctor: 1 issue(s), 1 warning(s) — open Settings to inspect"
+    );
+    assert_eq!(
+        doctor_activity_message(&mixed, true),
+        "Camera doctor: repair still failing — 1 issue(s), 1 warning(s) — open Settings to inspect"
+    );
+
+    let partial_repair = DoctorReport {
+        checks: vec![
+            doctor_check(
+                "Per-user virtual camera registration",
+                DoctorStatus::Ok,
+                "visible",
+                None,
+                true,
+            ),
+            doctor_check(
+                "COM registration",
+                DoctorStatus::Fail,
+                "missing",
+                None,
+                false,
+            ),
+            doctor_check(
+                "Legacy DirectShow camera",
+                DoctorStatus::Warn,
+                "registered",
+                None,
+                false,
+            ),
+        ],
+    };
+    assert_eq!(
+        doctor_activity_message(&partial_repair, true),
+        "Camera doctor: camera re-registered, but 1 issue(s), 1 warning(s) remain — open Settings to inspect"
+    );
+    assert_eq!(DoctorStatus::Ok.symbol(), "[✓]");
+    assert_eq!(DoctorStatus::Warn.symbol(), "[!]");
+    assert_eq!(DoctorStatus::Fail.symbol(), "[✗]");
+    assert_eq!(DoctorStatus::Info.symbol(), "[i]");
+}
+
+#[test]
+fn doctor_fix_text_collapses_command_hints() {
+    let fix = "Build and register the Media Foundation virtual camera as Administrator:\n         powershell -ExecutionPolicy Bypass -File sinks\\win-vcam-mf\\register.ps1";
+    assert_eq!(
+        doctor_fix_text(fix),
+        "Build and register the Media Foundation virtual camera as Administrator: powershell -ExecutionPolicy Bypass -File sinks\\win-vcam-mf\\register.ps1"
+    );
+    assert_eq!(doctor_fix_text("  "), "");
 }

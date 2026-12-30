@@ -18,6 +18,7 @@ use phone_as_webcam_host::{
     BatteryLevel,
     ControlCommand,
     DecoderKind,
+    DoctorReport,
     HostConfig,
     PhoneBattery,
     SelectedFormat,
@@ -859,6 +860,170 @@ pub fn format_entry_label(entry: &FormatEntry) -> String {
     format_label(entry.width, entry.height, entry.fps)
 }
 
+/// FPS values closer than this are treated as the same advertised rate
+/// (matching [`SelectedInfo::matches`]).
+pub const FPS_TOLERANCE: f32 = 0.05;
+
+/// A distinct advertised frame size `(width, height)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Resolution {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Resolution {
+    /// Label shown in the Resolution dropdown (`1280x720`).
+    pub fn label(self) -> String {
+        format!("{}x{}", self.width, self.height)
+    }
+
+    /// Stable dropdown value (`1280x720`).
+    pub fn value(self) -> String {
+        self.label()
+    }
+
+    /// Parses a dropdown value produced by [`Resolution::value`].
+    pub fn parse(value: &str) -> Option<Self> {
+        let (width, height) = value.split_once('x')?;
+        Some(Self {
+            width: width.parse().ok()?,
+            height: height.parse().ok()?,
+        })
+    }
+}
+
+/// Whether an advertised format entry is usable by the dropdowns.
+pub fn valid_format_entry(entry: &FormatEntry) -> bool {
+    entry.width > 0 && entry.height > 0 && entry.fps.is_finite() && entry.fps > 0.0
+}
+
+/// Distinct advertised resolutions, ordered by descending pixel count with
+/// width as the tie-break. Invalid or duplicate entries are skipped.
+pub fn resolutions(formats: &[FormatEntry]) -> Vec<Resolution> {
+    let mut list: Vec<Resolution> = formats
+        .iter()
+        .filter(|entry| valid_format_entry(entry))
+        .map(|entry| Resolution {
+            width: entry.width,
+            height: entry.height,
+        })
+        .collect();
+    list.sort_by(|a, b| {
+        let pixels_a = u64::from(a.width) * u64::from(a.height);
+        let pixels_b = u64::from(b.width) * u64::from(b.height);
+        pixels_b
+            .cmp(&pixels_a)
+            .then_with(|| b.width.cmp(&a.width))
+            .then_with(|| b.height.cmp(&a.height))
+    });
+    list.dedup();
+    list
+}
+
+/// Distinct advertised FPS values for one resolution, highest first.
+/// Rates within [`FPS_TOLERANCE`] collapse into one option; invalid entries
+/// are skipped.
+pub fn fps_for(formats: &[FormatEntry], width: u32, height: u32) -> Vec<f32> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let mut rates: Vec<f32> = formats
+        .iter()
+        .filter(|entry| valid_format_entry(entry) && entry.width == width && entry.height == height)
+        .map(|entry| entry.fps)
+        .collect();
+    rates.sort_by(|a, b| b.total_cmp(a));
+    rates.dedup_by(|next, kept| (*next - *kept).abs() < FPS_TOLERANCE);
+    rates
+}
+
+/// Nearest advertised rate to `target`; ties go toward the higher rate.
+pub fn nearest_fps(options: &[f32], target: f32) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for &fps in options {
+        let Some(current) = best else {
+            best = Some(fps);
+            continue;
+        };
+        let distance = (fps - target).abs();
+        let best_distance = (current - target).abs();
+        if distance < best_distance - f32::EPSILON
+            || ((distance - best_distance).abs() <= f32::EPSILON && fps > current)
+        {
+            best = Some(fps);
+        }
+    }
+    best
+}
+
+/// Resolves an advertised `(resolution, fps)` pair: keeps `preferred_fps`
+/// when it is advertised (within tolerance), otherwise falls back to the
+/// nearest advertised rate (ties toward the higher rate). A non-finite
+/// preference selects the highest advertised rate.
+pub fn resolve_format(
+    formats: &[FormatEntry],
+    resolution: Resolution,
+    preferred_fps: f32,
+) -> Option<FormatEntry> {
+    let rates = fps_for(formats, resolution.width, resolution.height);
+    let chosen = if preferred_fps.is_finite() && preferred_fps > 0.0 {
+        rates
+            .iter()
+            .copied()
+            .find(|fps| (fps - preferred_fps).abs() < FPS_TOLERANCE)
+            .or_else(|| nearest_fps(&rates, preferred_fps))?
+    } else {
+        *rates.first()?
+    };
+    Some(FormatEntry::new(
+        resolution.width,
+        resolution.height,
+        chosen,
+    ))
+}
+
+/// Resolution currently shown in the Resolution dropdown: the active
+/// selection when still advertised, otherwise the first advertised one.
+pub fn current_resolution(
+    formats: &[FormatEntry],
+    selected: Option<&SelectedInfo>,
+) -> Option<Resolution> {
+    let list = resolutions(formats);
+    if let Some(selected) = selected {
+        let active = Resolution {
+            width: selected.width,
+            height: selected.height,
+        };
+        if list.contains(&active) {
+            return Some(active);
+        }
+    }
+    list.into_iter().next()
+}
+
+/// FPS value currently shown in the FPS dropdown for `resolution`: follows
+/// the active selection when it is for that resolution, otherwise the
+/// resolved fallback (nearest advertised or highest).
+pub fn current_fps(
+    formats: &[FormatEntry],
+    selected: Option<&SelectedInfo>,
+    resolution: Resolution,
+) -> Option<f32> {
+    let preferred = selected.map_or(f32::NAN, |selected| {
+        if selected.width == resolution.width && selected.height == resolution.height {
+            selected.fps
+        } else {
+            f32::NAN
+        }
+    });
+    let resolved = if preferred.is_nan() {
+        resolve_format(formats, resolution, f32::NAN)?
+    } else {
+        resolve_format(formats, resolution, preferred)?
+    };
+    Some(resolved.fps)
+}
+
 /// Snapshot-friendly copy of the selected format (`SelectedFormat` only
 /// derives `Debug + Clone`).
 #[derive(Debug, Clone, PartialEq)]
@@ -1024,6 +1189,56 @@ pub fn battery_display(battery: Option<PhoneBattery>, now: Instant) -> Option<Ba
         age_secs,
         fill_segments,
     })
+}
+
+/// Summary line for the Camera doctor results in Settings (`No issues found`
+/// or `N issue(s), M warning(s)`).
+#[must_use]
+pub fn doctor_summary(report: &DoctorReport) -> String {
+    let failures = report.failures();
+    let warnings = report.warnings();
+    if failures == 0 && warnings == 0 {
+        "No issues found".to_owned()
+    } else {
+        format!("{failures} issue(s), {warnings} warning(s)")
+    }
+}
+
+/// Collapses multi-line doctor fix hints (including indented commands) into
+/// one compact line for the Settings drawer.
+#[must_use]
+pub fn doctor_fix_text(fix: &str) -> String {
+    fix.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Short activity-log entry after running the Camera doctor, with or without
+/// `--fix` style repair.
+#[must_use]
+pub fn doctor_activity_message(report: &DoctorReport, fix: bool) -> String {
+    let failures = report.failures();
+    let warnings = report.warnings();
+    let repaired = report.checks.iter().any(|check| check.fixed);
+    if failures == 0 && warnings == 0 {
+        if fix && repaired {
+            "Camera doctor: virtual camera re-registered — no issues found".to_owned()
+        } else if fix {
+            "Camera doctor: repair ran — no issues found".to_owned()
+        } else {
+            "Camera doctor: no issues found".to_owned()
+        }
+    } else if fix && repaired {
+        format!(
+            "Camera doctor: camera re-registered, but {failures} issue(s), {warnings} warning(s) remain — open Settings to inspect"
+        )
+    } else if fix {
+        format!(
+            "Camera doctor: repair still failing — {failures} issue(s), {warnings} warning(s) — open Settings to inspect"
+        )
+    } else {
+        format!(
+            "Camera doctor: {failures} issue(s), {warnings} warning(s) — open Settings to inspect"
+        )
+    }
 }
 
 /// Placeholder title shown over the dark preview while no frame is displayed.

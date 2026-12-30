@@ -4,24 +4,36 @@
 use nsh_base::{
     dialog,
     input,
+    select,
     theme,
+    SelectEntry,
+    SelectItem,
 };
 use nsh_core::prelude::*;
-use phone_as_webcam_host::UiPhase;
+use phone_as_webcam_host::{
+    DoctorCheck,
+    DoctorStatus,
+    UiPhase,
+};
 
 use crate::{
     controller::Ui,
     model::{
         audio_choice_label,
         audio_choices,
+        current_fps,
+        current_resolution,
+        doctor_fix_text,
+        doctor_summary,
         encode_qr_matrix,
-        format_entry_label,
+        format_fps,
         format_pairing_countdown,
         has_microphone_target,
         is_microphone_route,
         microphone_capture_hint,
         microphone_route_default_playback_warning,
         microphone_status,
+        resolutions,
         saved_device_label,
         suggested_microphone_choice,
         truncate_label,
@@ -30,12 +42,18 @@ use crate::{
         MicObservation,
         MicState,
         MicStatus,
+        Resolution,
         DEFAULT_ENDPOINT,
         SHM_HINT,
         SHM_NAME,
         SIDEBAR_MIN_W,
         ZOOM_STEP,
         ZOOM_TRACK_W,
+    },
+    shell::{
+        hotkey_label,
+        CloseBehavior,
+        HotkeyAction,
     },
     widgets::{
         action_button,
@@ -436,11 +454,96 @@ fn build_formats_panel(ui: &Ui) -> View {
     panel("Formats").child(
         view()
             .w_full()
-            .flex_row()
-            .flex_wrap()
-            .gap(px(6.0))
+            .flex_col()
+            .gap(px(8.0))
             .child(dynamic(move || build_format_rows(&u_list))),
     )
+}
+
+fn select_trigger(label: String, enabled: bool) -> View {
+    view()
+        .w_full()
+        .h(px(32.0))
+        .px(px(10.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .rounded(px(7.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().secondary)
+        .style_when(!enabled, |s| s.opacity(0.6))
+        .child(
+            text(label)
+                .font_family("Space Grotesk")
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || theme().secondary_foreground),
+        )
+        .child(
+            text("▾")
+                .text_size(px(11.0))
+                .text_color(move || theme().secondary_foreground),
+        )
+}
+
+fn build_format_select(
+    label: &'static str,
+    items: Vec<SelectItem>,
+    current_value: Option<SharedString>,
+    enabled: bool,
+    on_change: impl Fn(&Option<SharedString>) + 'static,
+) -> View {
+    let display = items
+        .iter()
+        .find(|item| {
+            current_value
+                .as_ref()
+                .is_some_and(|value| value == &item.value)
+        })
+        .map_or_else(|| "—".to_owned(), |item| item.title.to_string());
+    let value_for_state = current_value.clone();
+    let value_for_mark = current_value;
+    view()
+        .w_full()
+        .flex_col()
+        .gap(px(4.0))
+        .child(field_label(label))
+        .child(
+            select()
+                .w_full()
+                .items(items)
+                .value(move || value_for_state.clone())
+                .disabled(!enabled)
+                .accessibility_label(label)
+                .trigger(select_trigger(display, enabled))
+                .popup_style(|s| {
+                    s.p(px(4.0))
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().background)
+                })
+                .item_style(|s| {
+                    s.px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(move || theme().foreground)
+                })
+                .render_item(move |entry: &SelectEntry| {
+                    let mark = if value_for_mark
+                        .as_ref()
+                        .is_some_and(|value| value == &entry.value)
+                    {
+                        "✓ "
+                    } else {
+                        "  "
+                    };
+                    text(format!("{mark}{}", entry.title))
+                })
+                .on_change(on_change),
+        )
 }
 
 fn build_format_rows(ui: &Ui) -> Vec<AnyElement> {
@@ -449,7 +552,8 @@ fn build_format_rows(ui: &Ui) -> Vec<AnyElement> {
     let active = ui.active.get();
     let stopping = ui.stopping.get();
     let phase = ui.phase.get();
-    if formats.is_empty() {
+    let resolution_list = resolutions(&formats);
+    if resolution_list.is_empty() {
         let hint = if active {
             "Waiting for the phone's format list…"
         } else {
@@ -458,22 +562,338 @@ fn build_format_rows(ui: &Ui) -> Vec<AnyElement> {
         return vec![hint_text(hint).into_element()];
     }
     let enabled = active && !stopping && matches!(phase, UiPhase::Connected | UiPhase::Streaming);
-    formats
+    let Some(current_resolution) = current_resolution(&formats, selected.as_ref()) else {
+        return vec![hint_text("Waiting for the phone's format list…").into_element()];
+    };
+    let fps_options = crate::model::fps_for(
+        &formats,
+        current_resolution.width,
+        current_resolution.height,
+    );
+    let current_fps_value = current_fps(&formats, selected.as_ref(), current_resolution);
+
+    let resolution_items = resolution_list
         .iter()
-        .map(|entry| {
-            let entry = *entry;
-            let is_selected = selected
-                .as_ref()
-                .is_some_and(|selected| selected.matches(&entry));
-            let on_press = {
-                let ui = ui.clone();
-                move || ui.select_format(entry)
-            };
-            action_button(format_entry_label(&entry), is_selected)
-                .selected(is_selected)
-                .disabled(!enabled)
-                .style_when(!enabled, |s| s.opacity(0.6))
-                .on_press(on_press)
+        .map(|resolution| SelectItem::new(resolution.value(), resolution.label()))
+        .collect();
+    let fps_items = fps_options
+        .iter()
+        .map(|&fps| {
+            let value = format_fps(fps);
+            let title = format!("{} fps", format_fps(fps));
+            SelectItem::new(value, title)
+        })
+        .collect();
+
+    let on_resolution = {
+        let ui = ui.clone();
+        move |value: &Option<SharedString>| {
+            if let Some(resolution) = value.as_deref().and_then(Resolution::parse) {
+                ui.select_resolution(resolution);
+            }
+        }
+    };
+    let on_fps = {
+        let ui = ui.clone();
+        move |value: &Option<SharedString>| {
+            if let Some(fps) = value.as_deref().and_then(|value| value.parse::<f32>().ok()) {
+                ui.select_fps(fps);
+            }
+        }
+    };
+
+    let row = view()
+        .w_full()
+        .flex_row()
+        .gap(px(8.0))
+        .child(view().flex_1().min_w(px(0.0)).child(build_format_select(
+            "Resolution",
+            resolution_items,
+            Some(SharedString::from(current_resolution.value())),
+            enabled,
+            on_resolution,
+        )))
+        .child(
+            view()
+                .w(px(110.0))
+                .flex_shrink_0()
+                .child(build_format_select(
+                    "FPS",
+                    fps_items,
+                    current_fps_value.map(|fps| SharedString::from(format_fps(fps))),
+                    enabled,
+                    on_fps,
+                )),
+        );
+    vec![row.into_element()]
+}
+
+pub(crate) fn build_settings_drawer(ui: &Ui) -> View {
+    let u_rows = ui.clone();
+    let u_hide = ui.clone();
+    let u_quit = ui.clone();
+    let u_close = ui.clone();
+    let u_backdrop = ui.clone();
+    let u_doctor = ui.clone();
+    let u_doctor_run = ui.clone();
+    let u_doctor_fix = ui.clone();
+    view()
+        .absolute()
+        .inset_0()
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .bg(hsla(0.0, 0.0, 0.0, 0.45))
+                .on_press(move || u_backdrop.close_settings()),
+        )
+        .child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .w(px(380.0))
+                .flex_col()
+                .border_l_1()
+                .border_color(move || theme().border)
+                .bg(move || theme().card)
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px(px(14.0))
+                        .py(px(12.0))
+                        .border_b_1()
+                        .border_color(move || theme().border)
+                        .child(
+                            text("Settings")
+                                .font_family("Space Grotesk")
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground),
+                        )
+                        .child(
+                            action_button("Close", false)
+                                .h(px(26.0))
+                                .px(px(10.0))
+                                .on_press(move || u_close.close_settings()),
+                        ),
+                )
+                .child(
+                    scroll().flex_1().min_h(px(0.0)).w_full().child(
+                        view()
+                            .w_full()
+                            .flex_col()
+                            .gap(px(10.0))
+                            .p(px(14.0))
+                            .child(field_label("Close button"))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap(px(8.0))
+                                    .child(
+                                        toggle_button(
+                                            "Hide to tray",
+                                            move || {
+                                                u_hide.shell.get().close_behavior
+                                                    == CloseBehavior::HideToTray
+                                            },
+                                            {
+                                                let u_hide = ui.clone();
+                                                move || {
+                                                    u_hide
+                                                        .set_close_behavior(CloseBehavior::HideToTray);
+                                                }
+                                            },
+                                        )
+                                        .flex_1(),
+                                    )
+                                    .child(
+                                        toggle_button(
+                                            "Quit application",
+                                            move || {
+                                                u_quit.shell.get().close_behavior
+                                                    == CloseBehavior::QuitApplication
+                                            },
+                                            {
+                                                let u_quit = ui.clone();
+                                                move || {
+                                                    u_quit.set_close_behavior(
+                                                        CloseBehavior::QuitApplication,
+                                                    );
+                                                }
+                                            },
+                                        )
+                                        .flex_1(),
+                                    ),
+                            )
+                            .child(hint_text(
+                                "Hide to tray keeps streaming, audio and the virtual camera running; Quit from the tray ends the app.",
+                            ))
+                            .child(field_label("Global hotkeys"))
+                            .child(dynamic(move || build_hotkey_rows(&u_rows)))
+                            .child(hint_text(
+                                "Defaults: Ctrl+Alt+W show/hide, Ctrl+Alt+S streaming, Ctrl+Alt+M mute. Press Capture, then the keys; Esc cancels.",
+                            ))
+                            .child(field_label("Camera doctor"))
+                            .child(hint_text(
+                                "Checks Windows 11 Media Foundation virtual-camera files, COM registration, SHM directory and per-user visibility. Repair camera re-registers the per-user camera without admin; missing files, COM registration or the SHM directory still need the elevated register.ps1.",
+                            ))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap(px(8.0))
+                                    .child(
+                                        action_button("Run doctor", true)
+                                            .flex_1()
+                                            .on_press(move || u_doctor_run.run_doctor(false)),
+                                    )
+                                    .child(
+                                        action_button("Repair camera", false)
+                                            .flex_1()
+                                            .on_press(move || u_doctor_fix.run_doctor(true)),
+                                    ),
+                            )
+                            .child(dynamic(move || build_doctor_results(&u_doctor))),
+                    ),
+                ),
+        )
+}
+
+/// Colour for a doctor check row: failures destructive, warnings amber
+/// (matching the battery/mic warning colour), ok foreground, info muted.
+fn doctor_status_color(status: DoctorStatus) -> AdaptiveColor {
+    match status {
+        DoctorStatus::Ok => theme().foreground,
+        DoctorStatus::Warn => AdaptiveColor::rgb(0x92400e, 0xfbbf24),
+        DoctorStatus::Fail => theme().destructive,
+        DoctorStatus::Info => theme().muted_foreground,
+    }
+}
+
+fn build_doctor_results(ui: &Ui) -> Vec<AnyElement> {
+    let Some(report) = ui.doctor_report.get() else {
+        return vec![hint_text(
+            "Run the doctor to check the virtual-camera install, registration and visibility.",
+        )
+        .into_element()];
+    };
+    let failures = report.failures();
+    let warnings = report.warnings();
+    let summary = doctor_summary(&report);
+    let summary_color = move || {
+        if failures > 0 {
+            theme().destructive
+        } else if warnings > 0 {
+            AdaptiveColor::rgb(0x92400e, 0xfbbf24)
+        } else {
+            theme().foreground
+        }
+    };
+    let mut rows = vec![text(summary)
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(summary_color)
+        .into_element()];
+    rows.extend(report.checks.into_iter().map(build_doctor_check_row));
+    rows
+}
+
+fn build_doctor_check_row(check: DoctorCheck) -> AnyElement {
+    let status = check.status;
+    let mut row = view()
+        .flex_col()
+        .gap(px(2.0))
+        .p(px(7.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().secondary)
+        .child(
+            text(format!("{} {}", status.symbol(), check.label))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || doctor_status_color(status)),
+        )
+        .child(
+            text(check.detail)
+                .text_size(px(11.0))
+                .text_color(move || doctor_status_color(status)),
+        );
+    if let Some(fix) = check.fix {
+        row = row.child(
+            text(format!("Fix: {}", doctor_fix_text(&fix)))
+                .text_size(px(11.0))
+                .text_color(move || doctor_status_color(status)),
+        );
+    }
+    row.into_element()
+}
+
+fn build_hotkey_rows(ui: &Ui) -> Vec<AnyElement> {
+    let bindings = ui.shell.get().hotkeys;
+    let errors = ui.hotkey_errors.get();
+    HotkeyAction::ALL
+        .iter()
+        .map(|&action| {
+            let binding = bindings.get(action).map(hotkey_label);
+            let display = binding.clone().unwrap_or_else(|| "Not set".to_owned());
+            let has_binding = binding.is_some();
+            let error = errors.get(&action).cloned();
+            let ui_capture = ui.clone();
+            let ui_clear = ui.clone();
+            view()
+                .flex_col()
+                .gap(px(3.0))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.0))
+                        .child(
+                            view()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(
+                                    text(action.label())
+                                        .text_size(px(12.0))
+                                        .text_color(move || theme().foreground),
+                                )
+                                .child(hint_text(display)),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap(px(4.0))
+                                .child(
+                                    action_button("Capture", false)
+                                        .h(px(24.0))
+                                        .px(px(8.0))
+                                        .on_press(move || {
+                                            ui_capture.begin_hotkey_capture(action);
+                                        }),
+                                )
+                                .child(
+                                    action_button("Clear", false)
+                                        .h(px(24.0))
+                                        .px(px(8.0))
+                                        .disabled(!has_binding)
+                                        .style_when(!has_binding, |s| s.opacity(0.5))
+                                        .on_press(move || ui_clear.clear_hotkey(action)),
+                                ),
+                        ),
+                )
+                .when(error.is_some(), |row| {
+                    row.child(
+                        text(error.unwrap_or_default())
+                            .text_size(px(11.0))
+                            .text_color(move || theme().destructive),
+                    )
+                })
                 .into_element()
         })
         .collect()

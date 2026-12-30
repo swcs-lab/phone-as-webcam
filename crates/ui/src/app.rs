@@ -13,11 +13,16 @@ use std::{
 use nsh_base::theme;
 use nsh_core::{
     color::rgb,
+    desktop::{
+        QuitMode,
+        WindowAttributes,
+    },
     element::desktop::{
         self,
         window as app_window,
     },
     prelude::*,
+    KeyCapture,
 };
 use nsh_gpu::GpuViewExt;
 use phone_as_webcam_host::BatteryLevel;
@@ -44,10 +49,19 @@ use crate::{
     panels::{
         build_pairing_modal,
         build_passcode_modal,
+        build_settings_drawer,
         build_sidebar,
     },
     renderer::Nv12Renderer,
-    widgets::phase_color,
+    shell::{
+        tray_model,
+        ShellAction,
+        TrayEntry,
+    },
+    widgets::{
+        action_button,
+        phase_color,
+    },
 };
 
 /// P.A.W. horizontal lockup rendered from `brand/logo/phone-as-webcam-horizontal-color.svg`
@@ -80,8 +94,20 @@ pub fn App() -> impl IntoElement {
         }
     });
 
-    // Tray icon with a Quit item (same pattern as the nsh video spike).
-    effect(|| {
+    // FR-008: the app stays alive when its window hides/closes to tray; only
+    // an explicit Quit ends the process.
+    desktop::set_quit_mode(QuitMode::Explicit);
+
+    // Tray icon with live tooltip and state-aware menu (Show/Hide, Start/Stop,
+    // Mute/Unmute, saved devices, Quit), routed through the same controller.
+    let ui_tray = ui.clone();
+    let tray_hotkeys = computed(move || ui_tray.shell.get().hotkeys);
+    effect(move || {
+        let state = ui_tray.shell_state();
+        let hotkeys = tray_hotkeys.get();
+        let model = tray_model(&state, &hotkeys);
+        let ui_menu = ui_tray.clone();
+        let ui_click = ui_tray.clone();
         desktop::set_tray(
             desktop::tray()
                 .icon(nsh_core::element::ImageSrc::rgba(
@@ -89,13 +115,46 @@ pub fn App() -> impl IntoElement {
                     TRAY_H,
                     TRAY_RGBA.to_vec(),
                 ))
-                .tooltip(format!("{APP_TITLE} — {BRAND_TAGLINE}"))
-                .menu([desktop::MenuItem::new("Quit").on_select(desktop::quit)]),
+                .tooltip(model.tooltip)
+                .menu(tray_menu_items(model.entries, &ui_menu))
+                .on_click(move |_| {
+                    ui_click.dispatch_shell_action(ShellAction::ToggleWindow);
+                }),
         );
     });
 
-    // Clean shutdown on every quit path (window close, tray Quit, system quit):
-    // send Stop and wait briefly for the session thread to finish.
+    // Global hotkeys: re-register whenever bindings change or capture starts
+    // (capture unregisters all so the shortcut being configured does not fire).
+    let ui_hotkeys = ui.clone();
+    let hotkey_bindings = computed(move || ui_hotkeys.shell.get().hotkeys);
+    effect(move || {
+        let capturing = ui_hotkeys.capture_hotkey.get().is_some();
+        let bindings = hotkey_bindings.get();
+        desktop::unregister_all_global_shortcuts();
+        if capturing {
+            return;
+        }
+        for (action, keystroke) in bindings.entries() {
+            let ui_handler = ui_hotkeys.clone();
+            let answer = desktop::register_global_shortcut(keystroke, move || {
+                ui_handler.dispatch_hotkey(action);
+            });
+            let ui_result = ui_hotkeys.clone();
+            let keystroke_result = keystroke.to_owned();
+            spawn(async move {
+                let registered = answer.await;
+                ui_result.record_hotkey_registration(action, &keystroke_result, registered);
+            });
+        }
+    });
+
+    // A second launch forwards to this instance and fires reopen: bring the
+    // existing window forward instead of spawning another tray icon/session.
+    let ui_reopen = ui.clone();
+    desktop::on_reopen(move || ui_reopen.handle_reopen());
+
+    // Clean shutdown on every quit path (tray/window Quit, system quit):
+    // stop the session and release hotkeys/tray.
     let ui_quit = ui.clone();
     desktop::on_app_quit(move || {
         // `shutdown` is synchronous and idempotent, so call it in place and
@@ -104,10 +163,52 @@ pub fn App() -> impl IntoElement {
         std::future::ready(())
     });
 
-    let ui_build = ui;
+    let ui_build = ui.clone();
+    let ui_content = ui;
+    let ui_close = ui_build.clone();
     let slot_build = preview_slot;
-    let content = move || build_root(ui_build.clone(), Arc::clone(&slot_build));
-    app_window().id("main").title(APP_TITLE).content(content)
+    let content = move || {
+        ui_content.attach_window(desktop::current_window());
+        build_root(ui_build.clone(), Arc::clone(&slot_build))
+    };
+    let mut attributes = WindowAttributes::default();
+    attributes.close_on_press = Some(false);
+    app_window()
+        .id("main")
+        .title(APP_TITLE)
+        .attributes(attributes)
+        .on_close_press(move |_| ui_close.handle_close_request())
+        .content(content)
+}
+
+fn tray_menu_items(entries: Vec<TrayEntry>, ui: &Ui) -> Vec<desktop::MenuItem> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            TrayEntry::Status(text) => desktop::MenuItem::new(text).disabled(true),
+            TrayEntry::Separator => desktop::MenuItem::separator(),
+            TrayEntry::Action {
+                label,
+                action,
+                enabled,
+                shortcut,
+            } => {
+                let ui = ui.clone();
+                let mut item = desktop::MenuItem::new(label)
+                    .disabled(!enabled)
+                    .on_select(move || ui.dispatch_shell_action(action.clone()));
+                if let Some(shortcut) = shortcut {
+                    item = item.shortcut(&shortcut);
+                }
+                item
+            }
+            TrayEntry::Submenu {
+                label,
+                enabled,
+                entries,
+            } => desktop::MenuItem::submenu(label, tray_menu_items(entries, ui)).disabled(!enabled),
+        })
+        .collect()
 }
 
 fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
@@ -115,6 +216,17 @@ fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
     let ui_modal = ui.clone();
     let ui_pair_cond = ui.clone();
     let ui_pair_modal = ui.clone();
+    let ui_settings_cond = ui.clone();
+    let ui_settings_drawer = ui.clone();
+    let ui_capture_cond = ui.clone();
+    let ui_capture_modal = ui.clone();
+    let capture_ref = element_ref();
+    let ui_focus = ui.clone();
+    effect(move || {
+        if ui_focus.capture_hotkey.get().is_some() {
+            capture_ref.focus();
+        }
+    });
     view()
         .size_full()
         .relative()
@@ -140,6 +252,67 @@ fn build_root(ui: Ui, slot: Arc<PreviewSlot>) -> View {
             move || ui_cond.passcode_prompt.get(),
             move || build_passcode_modal(&ui_modal),
         ))
+        .child(when(
+            move || ui_settings_cond.settings_open.get(),
+            move || build_settings_drawer(&ui_settings_drawer),
+        ))
+        .child(when(
+            move || ui_capture_cond.capture_hotkey.get().is_some(),
+            move || build_hotkey_capture_overlay(&ui_capture_modal, capture_ref),
+        ))
+}
+
+fn build_hotkey_capture_overlay(ui: &Ui, capture_ref: nsh_core::element::ElementRef) -> View {
+    let action = ui.capture_hotkey.get_untracked();
+    let label = action.map_or("hotkey", |action| action.label());
+    let ui_key = ui.clone();
+    let ui_cancel_button = ui.clone();
+    view()
+        .absolute()
+        .inset_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .bg(hsla(0.0, 0.0, 0.0, 0.55))
+        .focusable(true)
+        .element_ref(&capture_ref)
+        .capture_keys(KeyCapture::All)
+        .on_key_down(move |event: &KeyEvent| ui_key.capture_hotkey_event(event))
+        .child(
+            view()
+                .flex_col()
+                .items_center()
+                .gap(px(10.0))
+                .w(px(360.0))
+                .p(px(18.0))
+                .rounded(px(10.0))
+                .border_1()
+                .border_color(move || theme().border)
+                .bg(move || theme().card)
+                .child(
+                    text("Set global hotkey")
+                        .font_family("Space Grotesk")
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().foreground),
+                )
+                .child(
+                    text(format!("Press the shortcut for: {label}"))
+                        .text_size(px(12.5))
+                        .text_color(move || theme().foreground),
+                )
+                .child(
+                    text("Requires Ctrl, Alt, Win or F1–F24 · Esc cancels")
+                        .text_size(px(11.0))
+                        .text_color(move || theme().muted_foreground)
+                        .text_center(),
+                )
+                .child(
+                    action_button("Cancel", false)
+                        .px(px(18.0))
+                        .on_press(move || ui_cancel_button.cancel_hotkey_capture()),
+                ),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -163,6 +336,7 @@ fn build_left_column(ui: &Ui, slot: Arc<PreviewSlot>) -> View {
 fn build_header(ui: &Ui) -> View {
     let u_dot = ui.clone();
     let u_text = ui.clone();
+    let u_settings = ui.clone();
     // P.A.W. horizontal lockup (Ink wordmark, Ink brackets, Signal paw) followed
     // by the brand tagline. It replaces the old plain-text title/subtitle; the
     // product name is in the lockup, so AT still gets it via the image label
@@ -199,25 +373,37 @@ fn build_header(ui: &Ui) -> View {
             view()
                 .flex_row()
                 .items_center()
-                .gap(px(7.0))
-                .px(px(11.0))
-                .py(px(6.0))
-                .rounded_full()
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().card)
+                .gap(px(8.0))
                 .child(
                     view()
-                        .size(px(8.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(7.0))
+                        .px(px(11.0))
+                        .py(px(6.0))
                         .rounded_full()
-                        .bg(move || phase_color(u_dot.phase.get())),
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().card)
+                        .child(
+                            view()
+                                .size(px(8.0))
+                                .rounded_full()
+                                .bg(move || phase_color(u_dot.phase.get())),
+                        )
+                        .child(
+                            text(move || phase_label(u_text.phase.get()))
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_family("Space Grotesk")
+                                .text_color(move || theme().foreground),
+                        ),
                 )
                 .child(
-                    text(move || phase_label(u_text.phase.get()))
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .font_family("Space Grotesk")
-                        .text_color(move || theme().foreground),
+                    action_button("Settings", false)
+                        .h(px(30.0))
+                        .px(px(12.0))
+                        .on_press(move || u_settings.open_settings()),
                 ),
         )
 }

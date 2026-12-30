@@ -21,9 +21,14 @@ use nsh_base::{
     alert_dialog,
     AlertDialogInput,
 };
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::desktop,
+    prelude::*,
+};
 use phone_as_webcam_host::{
     ControlCommand,
+    DoctorOptions,
+    DoctorReport,
     HostStats,
     PairingListener,
     PhoneBattery,
@@ -44,6 +49,8 @@ use crate::{
         audio_output_summary_label,
         battery_display,
         codec_name,
+        current_resolution,
+        doctor_activity_message,
         focus_auto_command,
         focus_tap_command,
         format_elapsed,
@@ -53,6 +60,7 @@ use crate::{
         parse_audio_settings,
         parse_saved_devices,
         resolve_audio_choice,
+        resolve_format,
         saved_audio_choice_for,
         saved_device_label,
         serialize_audio_settings,
@@ -65,6 +73,7 @@ use crate::{
         ClientState,
         ConnectForm,
         RateMeter,
+        Resolution,
         SavedAudioChoice,
         SavedDevice,
         SelectedInfo,
@@ -80,6 +89,17 @@ use crate::{
         PREVIEW_W,
         ZOOM_MAX,
         ZOOM_TRACK_W,
+    },
+    shell::{
+        action_enabled,
+        hotkey_from_key_event,
+        hotkey_label,
+        normalize_hotkey,
+        CloseBehavior,
+        HotkeyAction,
+        ShellAction,
+        ShellSettings,
+        ShellState,
     },
 };
 
@@ -125,6 +145,25 @@ fn audio_pairings_path() -> Option<PathBuf> {
 
 fn saved_devices_path() -> Option<PathBuf> {
     config_file_path("devices.txt")
+}
+
+fn shell_settings_path() -> Option<PathBuf> {
+    config_file_path("shell-settings.txt")
+}
+
+fn is_modifier_key(key: &str) -> bool {
+    matches!(
+        key,
+        "Control"
+            | "Shift"
+            | "Alt"
+            | "Meta"
+            | "AltGraph"
+            | "OS"
+            | "CapsLock"
+            | "Fn"
+            | "ContextMenu"
+    )
 }
 
 /// All reactive state and actions of the application.
@@ -184,6 +223,14 @@ pub struct Ui {
     pub pairing_qr: Signal<Option<String>>,
     pub pairing_error: Signal<Option<String>>,
     pub pairing_remaining: Signal<u64>,
+    // Shell / background integration (FR-008).
+    pub shell: Signal<ShellSettings>,
+    pub hotkey_errors: Signal<BTreeMap<HotkeyAction, String>>,
+    pub capture_hotkey: Signal<Option<HotkeyAction>>,
+    pub settings_open: Signal<bool>,
+    pub doctor_report: Signal<Option<DoctorReport>>,
+    pub window_visible: Signal<bool>,
+    window_handle: Rc<RefCell<Option<desktop::WindowRef>>>,
     pairing_listener: Rc<RefCell<Option<PairingListener>>>,
     fps_meter: Rc<RefCell<RateMeter>>,
     mic_tracker: Rc<RefCell<MicTracker>>,
@@ -242,6 +289,13 @@ impl Ui {
             pairing_qr: signal(None),
             pairing_error: signal(None),
             pairing_remaining: signal(0),
+            shell: signal(Self::load_shell_settings()),
+            hotkey_errors: signal(BTreeMap::new()),
+            capture_hotkey: signal(None),
+            settings_open: signal(false),
+            doctor_report: signal(None),
+            window_visible: signal(true),
+            window_handle: Rc::new(RefCell::new(None)),
             pairing_listener: Rc::new(RefCell::new(None)),
             fps_meter: Rc::new(RefCell::new(RateMeter::default())),
             mic_tracker: Rc::new(RefCell::new(MicTracker::default())),
@@ -533,6 +587,38 @@ impl Ui {
         if let Err(error) = std::fs::rename(&temp, &path) {
             let _ = std::fs::remove_file(&temp);
             log::warn!("failed to replace device list: {error}");
+        }
+    }
+
+    fn load_shell_settings() -> ShellSettings {
+        let Some(path) = shell_settings_path() else {
+            return ShellSettings::default();
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return ShellSettings::default();
+        };
+        ShellSettings::parse(&text)
+    }
+
+    fn persist_shell_settings(settings: &ShellSettings) {
+        let Some(path) = shell_settings_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                log::warn!("failed to create shell settings directory: {error}");
+                return;
+            }
+        }
+        let temp = path.with_extension("tmp");
+        if let Err(error) = std::fs::write(&temp, settings.serialize()) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to save shell settings: {error}");
+            return;
+        }
+        if let Err(error) = std::fs::rename(&temp, &path) {
+            let _ = std::fs::remove_file(&temp);
+            log::warn!("failed to replace shell settings: {error}");
         }
     }
 
@@ -1122,6 +1208,14 @@ impl Ui {
             ));
             return;
         }
+        if self
+            .selected
+            .get_untracked()
+            .as_ref()
+            .is_some_and(|selected| selected.matches(&entry))
+        {
+            return;
+        }
         let label = format_label(entry.width, entry.height, entry.fps);
         self.send_raw(
             ControlCommand::ChangeFormat {
@@ -1131,6 +1225,32 @@ impl Ui {
             },
             format!("Format change → {label}"),
         );
+    }
+
+    /// Selects a resolution from the Resolution dropdown: keeps the current
+    /// fps when advertised for the new resolution, otherwise falls back to
+    /// the nearest advertised rate (ties toward the higher rate).
+    pub fn select_resolution(&self, resolution: Resolution) {
+        let formats = self.formats.get_untracked();
+        let preferred = self
+            .selected
+            .get_untracked()
+            .map_or(f32::NAN, |selected| selected.fps);
+        if let Some(entry) = resolve_format(&formats, resolution, preferred) {
+            self.select_format(entry);
+        }
+    }
+
+    /// Selects an fps from the FPS dropdown for the current resolution.
+    pub fn select_fps(&self, fps: f32) {
+        let formats = self.formats.get_untracked();
+        let selected = self.selected.get_untracked();
+        let Some(resolution) = current_resolution(&formats, selected.as_ref()) else {
+            return;
+        };
+        if let Some(entry) = resolve_format(&formats, resolution, fps) {
+            self.select_format(entry);
+        }
     }
 
     /// Selects a camera by index (button 14).
@@ -1216,6 +1336,11 @@ impl Ui {
     /// text input (Windows/Linux) resolve with `value = None`; in that case the
     /// in-app passcode modal is opened so the user can still type the code.
     fn prompt_passcode(&self) {
+        // A background/hidden session that needs a passcode must be visible so
+        // the dialog is not lost behind other windows.
+        if !self.window_visible.get_untracked() {
+            self.set_window_visible(true);
+        }
         let endpoint = self.endpoint_connected.get_untracked();
         let description = if endpoint.is_empty() {
             "The phone requires a passcode to connect. Enter it to reconnect.".to_owned()
@@ -1327,8 +1452,11 @@ impl Ui {
             self.has_preview.set(outcome.preview_dims.is_some());
             // New frame published or preview cleared (session ended): one
             // render is enough; the renderer re-uploads only when its slot
-            // sequence changed.
-            self.tick.update(|tick| *tick = tick.wrapping_add(1));
+            // sequence changed. While hidden to tray, skip the preview redraw:
+            // the host session, audio and SHM/virtual-camera path keep running.
+            if self.window_visible.get_untracked() {
+                self.tick.update(|tick| *tick = tick.wrapping_add(1));
+            }
         }
         if let Some(completion) = outcome.completion {
             self.on_completion(completion);
@@ -1422,10 +1550,364 @@ impl Ui {
         }
     }
 
+    // ----- shell / background integration (FR-008) -----------------------
+
+    /// Stores the native window handle used by hide/show and close-to-tray.
+    pub fn attach_window(&self, window: desktop::WindowRef) {
+        let mut slot = self.window_handle.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(window);
+        }
+    }
+
+    /// Projects reactive state for the tray menu/tooltip. Reads are tracked so
+    /// an `effect` using it updates whenever the projected state changes.
+    pub fn shell_state(&self) -> ShellState {
+        let phase = self.phase.get();
+        let active = self.active.get();
+        let stopping = self.stopping.get();
+        let connected = self.endpoint_connected.get();
+        let endpoint = if active && !connected.is_empty() {
+            connected
+        } else {
+            self.endpoint.get()
+        };
+        let peer_name = self.peer_name.get();
+        let selected_label = self
+            .selected
+            .get()
+            .map(|selected| format_label(selected.width, selected.height, selected.fps));
+        let mic_on = self
+            .phone_mic_echo
+            .get()
+            .unwrap_or_else(|| self.client.get().mic_on);
+        let mic_available = active
+            && !stopping
+            && matches!(phase, UiPhase::Connected | UiPhase::Streaming)
+            && self.format_audio_available.get() != Some(false);
+        ShellState {
+            phase,
+            active,
+            stopping,
+            endpoint,
+            peer_name,
+            selected_label,
+            mic_on,
+            mic_available,
+            saved_devices: self.saved_devices.get(),
+            window_visible: self.window_visible.get(),
+            last_error: self.last_error.get(),
+        }
+    }
+
+    fn shell_state_untracked(&self) -> ShellState {
+        let phase = self.phase.get_untracked();
+        let active = self.active.get_untracked();
+        let stopping = self.stopping.get_untracked();
+        let connected = self.endpoint_connected.get_untracked();
+        let endpoint = if active && !connected.is_empty() {
+            connected
+        } else {
+            self.endpoint.get_untracked()
+        };
+        let selected_label = self
+            .selected
+            .get_untracked()
+            .map(|selected| format_label(selected.width, selected.height, selected.fps));
+        let mic_on = self
+            .phone_mic_echo
+            .get_untracked()
+            .unwrap_or_else(|| self.client.get_untracked().mic_on);
+        let mic_available = active
+            && !stopping
+            && matches!(phase, UiPhase::Connected | UiPhase::Streaming)
+            && self.format_audio_available.get_untracked() != Some(false);
+        ShellState {
+            phase,
+            active,
+            stopping,
+            endpoint,
+            peer_name: self.peer_name.get_untracked(),
+            selected_label,
+            mic_on,
+            mic_available,
+            saved_devices: self.saved_devices.get_untracked(),
+            window_visible: self.window_visible.get_untracked(),
+            last_error: self.last_error.get_untracked(),
+        }
+    }
+
+    /// Shows/restores and focuses or hides the main window. Hiding only pauses
+    /// preview redraws; the session and SHM/virtual-camera path keep running.
+    pub fn set_window_visible(&self, visible: bool) {
+        let changed = self.window_visible.get_untracked() != visible;
+        let handle = self.window_handle.borrow().clone();
+        if let Some(window) = handle {
+            if visible {
+                window.show();
+                window.focus();
+            } else {
+                window.hide();
+            }
+        }
+        self.window_visible.set(visible);
+        if visible && self.has_preview.get_untracked() {
+            self.tick.update(|tick| *tick = tick.wrapping_add(1));
+        }
+        if changed {
+            self.log(if visible {
+                "Window shown"
+            } else {
+                "Window hidden to tray — streaming continues; Quit from the tray to exit"
+            });
+        }
+    }
+
+    pub fn toggle_window(&self) {
+        let visible = self.window_visible.get_untracked();
+        self.set_window_visible(!visible);
+    }
+
+    /// Second launch / OS reopen: bring the existing window back instead of
+    /// starting another instance.
+    pub fn handle_reopen(&self) {
+        self.log("Second launch requested — showing the existing window");
+        self.set_window_visible(true);
+    }
+
+    /// Applies the persisted close-button preference.
+    pub fn handle_close_request(&self) {
+        match self.shell.get_untracked().close_behavior {
+            CloseBehavior::HideToTray => self.set_window_visible(false),
+            CloseBehavior::QuitApplication => self.request_quit(),
+        }
+    }
+
+    /// Explicit Quit (tray item, window close with Quit preference, shortcut).
+    pub fn request_quit(&self) {
+        self.log("Quit requested");
+        desktop::quit();
+    }
+
+    fn toggle_streaming(&self) {
+        if self.stopping.get_untracked() {
+            self.log("Streaming toggle ignored: session is stopping");
+            return;
+        }
+        if self.active.get_untracked() {
+            self.disconnect();
+        } else {
+            self.connect(None);
+        }
+    }
+
+    fn toggle_mic_action(&self) {
+        if self.controls_ready() {
+            self.toggle_mic();
+        } else {
+            self.log("Microphone toggle ignored: no active stream");
+        }
+    }
+
+    /// Single dispatch path for tray items and global hotkeys.
+    pub fn dispatch_shell_action(&self, action: ShellAction) {
+        let state = self.shell_state_untracked();
+        if !action_enabled(&state, &action) {
+            self.log("Tray/hotkey action ignored in the current state");
+            return;
+        }
+        match action {
+            ShellAction::ToggleWindow => self.toggle_window(),
+            ShellAction::ToggleStreaming { .. } => self.toggle_streaming(),
+            ShellAction::ToggleMic { .. } => self.toggle_mic_action(),
+            ShellAction::ConnectSaved { endpoint, .. } => self.connect_saved_device(endpoint),
+            ShellAction::Quit => self.request_quit(),
+        }
+    }
+
+    /// Dispatch for a registered global hotkey.
+    pub fn dispatch_hotkey(&self, action: HotkeyAction) {
+        let shell_action = match action {
+            HotkeyAction::ShowHideWindow => ShellAction::ToggleWindow,
+            HotkeyAction::ToggleStreaming => ShellAction::ToggleStreaming { device_id: None },
+            HotkeyAction::ToggleMic => ShellAction::ToggleMic { device_id: None },
+        };
+        self.dispatch_shell_action(shell_action);
+    }
+
+    pub fn set_close_behavior(&self, behavior: CloseBehavior) {
+        let mut settings = self.shell.get_untracked();
+        if settings.close_behavior == behavior {
+            return;
+        }
+        settings.close_behavior = behavior;
+        self.shell.set(settings.clone());
+        Self::persist_shell_settings(&settings);
+        self.log(match behavior {
+            CloseBehavior::HideToTray => "Close button preference: hide to tray",
+            CloseBehavior::QuitApplication => "Close button preference: quit application",
+        });
+    }
+
+    pub fn open_settings(&self) {
+        self.settings_open.set(true);
+        if self.doctor_report.get_untracked().is_none() {
+            self.run_doctor(false);
+        }
+    }
+
+    /// Runs the host's Windows virtual-camera doctor and stores the latest
+    /// report for the Settings drawer. Synchronous and fast (hidden `reg` /
+    /// registrar probes on Windows); `fix` attempts the unelevated per-user
+    /// camera re-registration.
+    pub fn run_doctor(&self, fix: bool) {
+        let report = phone_as_webcam_host::run_doctor(&DoctorOptions { fix, json: false });
+        let message = doctor_activity_message(&report, fix);
+        self.doctor_report.set(Some(report));
+        self.log(message);
+    }
+
+    pub fn close_settings(&self) {
+        if !self.settings_open.get_untracked() {
+            return;
+        }
+        self.cancel_hotkey_capture();
+        self.settings_open.set(false);
+    }
+
+    pub fn begin_hotkey_capture(&self, action: HotkeyAction) {
+        self.capture_hotkey.set(Some(action));
+        self.log(format!(
+            "Capturing hotkey for {} — press the shortcut, Esc to cancel",
+            action.label()
+        ));
+    }
+
+    pub fn cancel_hotkey_capture(&self) {
+        if self.capture_hotkey.get_untracked().is_some() {
+            self.capture_hotkey.set(None);
+            self.log("Hotkey capture cancelled");
+        }
+    }
+
+    pub fn capture_hotkey_event(&self, event: &KeyEvent) {
+        let Some(action) = self.capture_hotkey.get_untracked() else {
+            return;
+        };
+        if event.repeat {
+            return;
+        }
+        let key = event.key.as_ref();
+        if key == "Escape" || key == "Esc" {
+            self.cancel_hotkey_capture();
+            return;
+        }
+        let Some(candidate) = hotkey_from_key_event(event.code.as_ref(), key, &event.modifiers)
+        else {
+            if !is_modifier_key(key) {
+                self.log("Global hotkeys need Ctrl, Alt, Win or a function key (F1–F24)");
+            }
+            return;
+        };
+        if self.assign_hotkey(action, &candidate).is_ok() {
+            self.capture_hotkey.set(None);
+        }
+    }
+
+    /// Validates, normalizes and saves a binding; conflicts are reported and
+    /// leave the previous binding unchanged.
+    pub fn assign_hotkey(&self, action: HotkeyAction, raw: &str) -> Result<(), String> {
+        let normalized = normalize_hotkey(raw).inspect_err(|error| {
+            self.record_hotkey_error(action, error.clone());
+        })?;
+        let mut settings = self.shell.get_untracked();
+        if let Err(error) = settings
+            .hotkeys
+            .assign_normalized(action, Some(normalized.clone()))
+        {
+            self.record_hotkey_error(action, error.clone());
+            return Err(error);
+        }
+        self.shell.set(settings.clone());
+        Self::persist_shell_settings(&settings);
+        self.clear_hotkey_error(action);
+        self.log(format!(
+            "Hotkey set: {} = {}",
+            action.label(),
+            hotkey_label(&normalized)
+        ));
+        Ok(())
+    }
+
+    pub fn clear_hotkey(&self, action: HotkeyAction) {
+        let mut settings = self.shell.get_untracked();
+        if settings.hotkeys.get(action).is_none() {
+            return;
+        }
+        settings.hotkeys.set_raw(action, None);
+        self.shell.set(settings.clone());
+        Self::persist_shell_settings(&settings);
+        self.clear_hotkey_error(action);
+        self.log(format!("Hotkey cleared: {}", action.label()));
+    }
+
+    fn record_hotkey_error(&self, action: HotkeyAction, message: String) {
+        let mut errors = self.hotkey_errors.get_untracked();
+        if errors.get(&action) != Some(&message) {
+            errors.insert(action, message.clone());
+            self.hotkey_errors.set(errors);
+            self.log(format!("Hotkey error ({}): {message}", action.label()));
+            log::warn!("hotkey {}: {message}", action.label());
+        }
+    }
+
+    fn clear_hotkey_error(&self, action: HotkeyAction) {
+        let mut errors = self.hotkey_errors.get_untracked();
+        if errors.remove(&action).is_some() {
+            self.hotkey_errors.set(errors);
+        }
+    }
+
+    /// Records the OS registration result for a binding (from the shortcut
+    /// registration effect). Results for stale bindings are ignored.
+    pub fn record_hotkey_registration(
+        &self,
+        action: HotkeyAction,
+        keystroke: &str,
+        registered: bool,
+    ) {
+        if self.capture_hotkey.get_untracked().is_some() {
+            return;
+        }
+        if self.shell.get_untracked().hotkeys.get(action) != Some(keystroke) {
+            return;
+        }
+        if registered {
+            self.clear_hotkey_error(action);
+            self.log(format!(
+                "Global hotkey active: {} = {}",
+                action.label(),
+                hotkey_label(keystroke)
+            ));
+        } else {
+            self.record_hotkey_error(
+                action,
+                format!(
+                    "{} ({}) could not be registered — already in use by another app or reserved by Windows",
+                    hotkey_label(keystroke),
+                    action.label()
+                ),
+            );
+        }
+    }
+
     /// Called from the app-quit listener: asks the session to stop and waits
     /// briefly for the thread to finish (bounded by the nsh quit timeout).
     pub fn shutdown(&self) {
+        desktop::unregister_all_global_shortcuts();
         *self.pairing_listener.borrow_mut() = None;
+        self.settings_open.set(false);
+        self.capture_hotkey.set(None);
         self.pairing_open.set(false);
         self.pairing_qr.set(None);
         self.pairing_error.set(None);

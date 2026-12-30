@@ -107,9 +107,14 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   name (`phone_as_webcam_nv12_v1`) with a hint that the `phone-as-webcam Virtual Camera` shim consumes it.
 - **Activity log**: timestamped in-app history (last 40 entries) in a scrollable pane; the newest entry is on top and
   long entries wrap onto a second line.
-- **Formats**: advertised formats from `snapshot.formats` as clickable buttons (`WxH @ fps`). Clicking sends
-  `ControlCommand::ChangeFormat { width, height, fps }` while connected/streaming; the current
-  `snapshot.selected` format is highlighted.
+- **Formats**: cascading **Resolution** and **FPS** dropdowns populated only from the phone's advertised
+  `snapshot.formats` (`0x0a`): resolutions are deduplicated and ordered by descending pixel count, fps options are the
+  distinct advertised rates for the chosen resolution (highest first, rates within 0.05 collapsed) and include the
+  maximum advertised rate. Changing resolution keeps the current fps when advertised, otherwise picks the nearest
+  advertised rate (ties toward higher); changing either dropdown sends exactly one
+  `ControlCommand::ChangeFormat { width, height, fps }` while connected/streaming (a matching selection is a no-op).
+  Both dropdowns follow `snapshot.selected` so mid-stream refreshes and reconnects stay in sync and show deterministic
+  fallbacks. Advertised capability may exceed sustained fps; live stats show the real rate.
 - **Cameras**: camera list as buttons (`index: name`, current index highlighted) sending
   `Button { button: 14, value: index }`, plus **Next camera** (`button: 5`). An empty list shows
   "Phone did not report a camera list".
@@ -121,11 +126,40 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   - Focus auto/unlock -> `FocusDistance { flags: 0, distance: -1.0 }`
   - Focus point -> `FocusPoint { x, y, TapLock }`
 - **Lifecycle**: each Connect spawns a supervisor thread running `run_session_ui`; the UI thread polls
-  `UiHandle` without blocking. Finished session threads are joined on a detached reaper thread. The tray icon has
-  **Quit**; `desktop::on_app_quit` sends `Stop` and waits up to 150 ms (nsh's quit timeout is 200 ms) for the session
-  thread so the connection and shared-memory publisher normally close first. If the wait times out (for example a
-  slow WASAPI teardown or a stalled connect), the join is handed to a detached reaper and the process exits.
-  Closing the window follows the nsh quit path as well.
+  `UiHandle` without blocking. Finished session threads are joined on a detached reaper thread. The app runs
+  with nsh `QuitMode::Explicit`; the window is created with `close_on_press: false` so the close button follows the
+  persisted **Close button** preference in the Settings drawer: **Hide to tray** (default) hides the window while the
+  session, audio and SHM/virtual-camera path keep running (preview redraw ticks pause while hidden and resume on
+  show), and **Quit application** requests an explicit quit. `desktop::on_app_quit` unregisters global
+  hotkeys, sends `Stop` and waits up to 150 ms (nsh's quit timeout is 200 ms) for the session thread so the
+  connection and shared-memory publisher normally close first. If the wait times out (for example a slow WASAPI
+  teardown or a stalled connect), the join is handed to a detached reaper and the process exits.
+- **Tray / background integration (FR-008)**: a persistent P.A.W. tray icon with live tooltip and state-aware menu
+  (**Show/Hide window**, **Start/Stop streaming**, **Mute/Unmute microphone**, saved-**Devices** submenu when idle,
+  **Quit**), plus primary-click window toggle. Tray items and global hotkeys dispatch through
+  `Ui::dispatch_shell_action`/`dispatch_hotkey` and the pure `shell::action_enabled` gate so disabled actions are
+  not fired and double presses while connecting/stopping are ignored. Pure state/mapping lives in `src/shell.rs`
+  (`ShellSettings`, `HotkeyBindings`, `tray_model`, `action_enabled`, `normalize_hotkey`, `hotkey_from_key_event`,
+  `truncate_utf16`).
+- **Settings drawer**: the header **Settings** button opens a right-side drawer over a backdrop with the close-button
+  preference, global hotkeys and **Camera doctor**; the backdrop or **Close** dismisses it (an active capture is
+  cancelled first). **Camera doctor** surfaces the host's virtual-camera diagnostics: it checks the Windows 11 Media
+  Foundation virtual-camera files, COM registration, cross-session SHM directory and per-user camera visibility, showing
+  a summary (`No issues found` or `N issue(s), M warning(s)`) and a compact row per check with `[✓]`/`[!]`/`[✗]`/`[i]`
+  status, detail and fix hint (failures destructive, warnings amber, info muted). **Run doctor** refreshes the report;
+  **Repair camera** runs the same check with `fix = true` (unelevated per-user `register-camera` re-registration,
+  equivalent to `phone-as-webcam doctor --fix`; missing files, COM registration or the SHM directory still need the
+  elevated `register.ps1`). The first time Settings opens it runs the doctor automatically if no report is cached; each
+  run also logs a short summary in the activity log.
+- **Global hotkeys**: defaults **Ctrl+Alt+W** (show/hide), **Ctrl+Alt+S** (toggle streaming), **Ctrl+Alt+M**
+  (mute); parsed/validated with nsh's `Shortcut` syntax and requiring Ctrl, Alt, Win or F1–F24. The Settings drawer
+  shows each binding with **Capture** and **Clear**; capture opens a focus-trapped overlay (`KeyCapture::All`)
+  and unregisters all hotkeys while active so the keys being configured never fire. Registration failures/conflicts
+  are shown per action; bindings are persisted with the close preference in
+  `%APPDATA%\phone-as-webcam\shell-settings.txt` (corrupt/invalid values fall back safely). Hotkeys unregister on
+  change and quit. Launching a second instance enables nsh `single_instance`, forwards to the running instance and
+  fires `on_reopen`, which shows/focuses the existing window. A passcode-required prompt also shows a hidden
+  window rather than waiting invisibly.
 
 ## Threading model
 
@@ -145,7 +179,10 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
 | UI control | Wire effect |
 |---|---|
 | Connect / Disconnect | starts session / `ControlCommand::Stop` |
-| Format button | `ControlCommand::ChangeFormat { width, height, fps }` |
+| Resolution / FPS dropdowns | `ControlCommand::ChangeFormat { width, height, fps }` |
+| Settings drawer: close button / hotkeys | persisted in `shell-settings.txt`; hotkeys use `RegisterHotKey` via nsh |
+| Settings drawer: Camera doctor (Run doctor / Repair camera) | host doctor checks; Repair runs the per-user virtual-camera `register-camera` repair |
+| Tray menu / global hotkeys | same controller actions as window controls (`Show/Hide`, Start/Stop, Mute/Unmute, Connect saved, Quit) |
 | Camera button / Next camera | `Button 14 (index)` / `Button 5 (0)` |
 | Mic (Audio & microphone panel) / Mirror / Flash | `Button 10 / 3 / 2` (value 0; phone toggles) |
 | AE/AWB lock | `Button 1` with `1` (lock) or `0` (unlock) |
@@ -157,6 +194,11 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
 ## Limitations
 
 - **Windows only** in this crate (uses `nsh-platform-windows` 0.10; nsh 0.10.1 sources were the compile target).
+- **Tray/hotkey limits**: global hotkeys are OS-registered shortcuts; elevated/UAC apps may receive keys first, and
+  registration conflicts are reported rather than retried. Default hotkeys are documented above; clear or rebind
+  them if another app owns the combination. Single-instance focus across virtual desktops/elevation boundaries
+  follows nsh/Windows behavior. Manual Windows verification of hide-to-tray streaming, live tray actions, hotkeys
+  while another app is focused, conflict feedback, second-launch focus and clean Quit remains a release check.
 - **HEVC**: selecting HEVC sends `codec_raw = 2` and uses the host's native Media Foundation decoder (auto
   preference: hardware Direct3D 11 first, software fallback). It requires a registered Windows HEVC decoder MFT such
   as Microsoft HEVC Video Extensions; without one, session start fails before the handshake and the failure is shown
@@ -195,6 +237,10 @@ Screenshot: [`brand/applications/windows-ui.png`](../../brand/applications/windo
   letterboxed/pillarboxed inside it.
 - **No minimum window size**: nsh 0.10's `AppOptions` has no `min_size`; shrinking the window below about 1084 px
   width clips the sidebar (content is `overflow_hidden`).
+- **Camera doctor is synchronous**: opening Settings for the first time or pressing **Run doctor**/**Repair camera**
+  runs `phone_as_webcam_host::run_doctor` on the UI thread (typically ~0.1–0.5 s; hidden `reg` and registrar subprocesses
+  on Windows), so the window may pause briefly during the check. The latest report stays cached until the next run, and
+  the repair only covers the per-user camera registration; elevated install/COM/IPC fixes remain manual.
 - Zoom/toggle states are optimistic UI state for the current session and reset on every Connect; the phone does not
   report zoom/AE/mirror state back over this UI bridge. `snapshot.last_button` is shown separately.
 - Passcodes are masked in the inputs and never logged (only character counts); leading/trailing whitespace is trimmed

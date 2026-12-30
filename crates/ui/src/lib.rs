@@ -39,6 +39,7 @@ pub mod controller;
 pub mod model;
 mod panels;
 pub mod renderer;
+pub mod shell;
 pub mod widgets;
 
 pub use app::App;

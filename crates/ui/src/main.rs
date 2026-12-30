@@ -41,6 +41,9 @@ fn main() -> impl std::process::Termination {
             size: (1120, 800),
             icon: materialize_app_icon(),
             appearance: platform::Appearance::Light,
+            // A second launch forwards to the running instance and fires
+            // `reopen`, which shows/focuses the existing window.
+            single_instance: true,
             ..Default::default()
         },
     )
