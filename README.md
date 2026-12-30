@@ -63,6 +63,9 @@ nsh Windows backend); the virtual cameras need VS 2022 Build Tools + Windows SDK
 macOS host pieces (VideoToolbox decode, native AppKit app, CoreMediaIO camera extension and
 CoreAudio HAL microphone plug-in) build on macOS 12.3+ with Xcode Command Line Tools; see
 [`macos/README.md`](macos/README.md) for the build/install/signing path and IPC contracts.
+macOS users can install the release with the free `curl` installer or Homebrew:
+`brew tap swcs-lab/phone-as-webcam https://github.com/swcs-lab/phone-as-webcam.git`
+then `brew install --cask phone-as-webcam` (Cask at [`Casks/phone-as-webcam.rb`](Casks/phone-as-webcam.rb)).
 The Media Foundation virtual camera (`sinks/win-vcam-mf`) requires Windows 11 build 22000+
 (`MFCreateVirtualCamera`) and a one-time administrator approval for registration; the
 legacy DirectShow filter (`sinks/win-vcam`) stays per-user with no admin rights.
@@ -88,6 +91,13 @@ cargo run -p phone-as-webcam-ui
 # outputs are tagged [microphone] with their matching capture endpoint)
 cargo run -p phone-as-webcam-host -- audio-devices
 
+# Diagnose the Windows virtual-camera stack (Flutter-style checks: OS build,
+# installed DLLs, COM registration, IPC dir, per-user MF camera visibility,
+# legacy DirectShow state). --fix re-registers the per-user MF camera.
+cargo run -p phone-as-webcam-host -- doctor
+cargo run -p phone-as-webcam-host -- doctor --fix
+cargo run -p phone-as-webcam-host -- doctor --json
+
 # Direct TCP: native H.264/Opus decode (Media Foundation hardware with software fallback),
 # play audio to an output device and publish NV12 frames to triple-buffered shared memory
 cargo run -p phone-as-webcam-host -- --connect 192.168.1.8:4699 --seconds 10 --audio-output default --video-sink shm --shm-name phone_as_webcam_nv12_v1 --dump out\capture
@@ -108,11 +118,17 @@ cargo run -p phone-as-webcam-sinks --example shm_reader -- phone_as_webcam_nv12_
 # register the HKLM COM class, and create the C:\ProgramData\phone-as-webcam\shm IPC dir
 # (the host automatically mirrors decoded frames there); it then registers the per-user
 # virtual camera, shown in apps as "phone-as-webcam (Windows Virtual Camera)".
+# The GUI Settings drawer also has Camera doctor (Run doctor / Repair camera).
 cd sinks\win-vcam-mf
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
 powershell -ExecutionPolicy Bypass -File .\register.ps1
 .\build\bin\mf-vcam-selftest.exe
 cd ..\..
+
+# If Discord/apps show no phone-as-webcam camera, run the doctor; --fix is an
+# unelevated per-user camera re-registration (no UAC required).
+cargo run -p phone-as-webcam-host -- doctor
+cargo run -p phone-as-webcam-host -- doctor --fix
 
 # Legacy/fallback Windows 10+ per-user DirectShow virtual camera ("phone-as-webcam Virtual
 # Camera", HKCU + HKCU video-input category, no admin). On Windows 11 22H2+ the MF camera
@@ -205,6 +221,34 @@ and a **Rescan** button without pretending the phone is a system microphone. Aud
 require reconnecting (the selector is locked while streaming). See
 [`packaging/windows/README.md`](packaging/windows/README.md) for the installer, VB-Audio licensing
 gate, rename helper backup/restore behavior and limitations.
+
+### Tray, background mode and global hotkeys
+
+The desktop GUI keeps a P.A.W. tray icon whose tooltip and menu follow live state: status line
+(phase, phone name/endpoint, active format and error), **Show/Hide window**, **Start/Stop
+streaming**, **Mute/Unmute microphone**, a **Devices** submenu of saved phones when idle, and
+**Quit**. Primary-clicking the tray icon toggles the window. Actions take the same controller path
+as the window controls, so state stays in sync.
+
+- **Settings drawer** (header **Settings** button): holds the close-button preference and global hotkey
+  bindings, with a backdrop/Close button; Esc cancels an active hotkey capture.
+- **Close button preference**: *Hide to tray* (default) keeps the session, audio and
+  virtual-camera/SHM path running while hiding the window (preview redraws pause); *Quit
+  application* exits cleanly, stopping the session and releasing hotkeys/tray. Explicit **Quit**
+  from the tray always exits.
+- **Global hotkeys** (Settings drawer): defaults **Ctrl+Alt+W** show/hide window, **Ctrl+Alt+S**
+  toggle streaming (connect using the current remembered connection when idle, stop when active),
+  **Ctrl+Alt+M** mute/unmute microphone. Press **Capture** to record a new shortcut (hotkeys are
+  unregistered while capturing, so the keys do not trigger their own action; Esc cancels) or
+  **Clear** to disable one. Global hotkeys require Ctrl, Alt, Win or F1–F24. Registration failures
+  (in use by another app / reserved by Windows) are shown in the drawer and log; conflicting
+  bindings between actions are rejected. Hotkeys unregister on change and quit. Elevated apps/UAC
+  may still capture keys before the hotkey.
+- **Single instance**: launching the app again forwards to the running instance and shows/focuses
+  its window. Preferences and bindings persist per user in
+  `%APPDATA%\phone-as-webcam\shell-settings.txt`; invalid/corrupt values fall back to defaults.
+- **Passcode prompts** bring a hidden window forward so the dialog is not lost. Hotkeys/tray
+  actions share the same connecting/stopping guards and do not double-dispatch.
 Phase 0 capture probe:
 
 ```powershell
@@ -232,7 +276,9 @@ The built-in audio output also plays to any `cpal` output device (selectable in 
 The desktop host shows the phone battery percentage persistently while connected (`0x10`
 button 13, low/critical labels and a stale indicator after 5 s) without any sender change, and
 Android orientation detection follows device gravity sensors even when auto-rotate is off or
-the screen is off, with display rotation as fallback.
+the screen is off, with display rotation as fallback. The desktop GUI also supports a live tray
+menu/tooltip, hide-to-tray background mode, configurable global hotkeys with key capture,
+single-instance launch and the cascading Resolution/FPS format dropdowns (FR-004, FR-008).
 
 ## Brand
 
