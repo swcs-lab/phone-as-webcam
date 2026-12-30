@@ -1,0 +1,78 @@
+{
+  "host_cmd": ["cargo", "run", "-p", "phone-as-webcam-host", "--"],
+  "connect": "127.0.0.1:14699",
+  "out_dir": "results",
+  "warmup_seconds": 30,
+  "warmup_runs": 1,
+  "duration_seconds": 60,
+  "repeats": 5,
+  "timeout_margin_seconds": 60,
+  "profile_latency": false,
+  "phone_sampling": {
+    "enabled": false,
+    "adb_cmd": ["adb"],
+    "adb_serial_env": "PAW_BENCH_ADB_SERIAL",
+    "interval_seconds": 5.0
+  },
+  "host_sampling": {
+    "enabled": false,
+    "interval_seconds": 1.0
+  },
+  "metadata": {
+    "device": "PLACEHOLDER: verified baseline Android phone (sanitized model, Android version/API)",
+    "host": {
+      "os": "PLACEHOLDER: Windows 11 22H2+ build",
+      "cpu_gpu": "PLACEHOLDER: host CPU / GPU / RAM",
+      "power_plan": "PLACEHOLDER: fixed power plan"
+    },
+    "commit": "PLACEHOLDER: git commit under test",
+    "network": "PLACEHOLDER: same-AP Wi-Fi band or USB ADB forwarding",
+    "placeholder_notice": "connect values are documentation placeholders; replace locally and never commit real LAN IPs, UIDs, passcodes, or personal captures"
+  },
+  "cases": [
+    {
+      "name": "tierA_h264_720p30_none",
+      "codec": 1,
+      "width": 1280,
+      "height": 720,
+      "fps": 30,
+      "audio": 0,
+      "video_sink": "none",
+      "decoder": "native",
+      "video_decoder": "auto",
+      "audio_output": "none",
+      "extra_args": [],
+      "tags": ["tierA", "h264", "usb-placeholder", "decode-only"]
+    },
+    {
+      "name": "tierA_h264_1080p30_shm",
+      "codec": 1,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "audio": 0,
+      "video_sink": "shm",
+      "decoder": "native",
+      "video_decoder": "auto",
+      "audio_output": "none",
+      "extra_args": [],
+      "tags": ["tierA", "h264", "usb-placeholder", "shm"]
+    },
+    {
+      "name": "tierB_h264_1080p30_shm_wifi",
+      "connect": "192.0.2.10:4699",
+      "codec": 1,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "audio": 0,
+      "video_sink": "shm",
+      "decoder": "native",
+      "video_decoder": "auto",
+      "audio_output": "none",
+      "repeats": 3,
+      "extra_args": [],
+      "tags": ["tierB", "h264", "wifi-placeholder", "shm"]
+    }
+  ]
+}
